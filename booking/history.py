@@ -2,6 +2,7 @@ import os
 import re
 import unicodedata
 from collections import Counter
+from contextlib import nullcontext, ExitStack
 from datetime import datetime, date
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
@@ -9,13 +10,14 @@ from playwright.sync_api import sync_playwright
 def norm(s):
     return unicodedata.normalize("NFKC", s).replace("−", "-").strip()
 
-def read_history(*, include_eligibility=False):
+def read_history(*, include_eligibility=False, playwright=None):
     today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
     counts = Counter()
     seen = set()
     blocked = set()
-    with sync_playwright() as p:
+    with (nullcontext(playwright) if playwright is not None else sync_playwright()) as p, ExitStack() as cleanup:
         browser = p.chromium.launch()
+        cleanup.callback(browser.close)
         page = browser.new_page(timezone_id="Asia/Tokyo")
         page.goto("https://www.net.city.nagoya.jp/cgi-bin/sp06001")
         page.locator('input[name="id"][type="text"]').fill(os.environ["NAGOYA_USER_ID"])
