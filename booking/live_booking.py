@@ -114,23 +114,49 @@ def history_dry_run():
         count = sum(n for v,n in same if norm(v) == norm(target[1]))
         conflict = any(norm(v) != norm(target[1]) and n > 0 for v,n in same)
         return count, conflict, any(d == target[0] for d,v,t in blocked)
+    import time
+    from playwright.sync_api import TimeoutError as PlaywrightTimeout
+    stage = "初始化"
+    def query(label, action):
+        nonlocal stage
+        stage = label
+        for attempt in range(1, 4):
+            print(f"{label}: attempt {attempt}/3", flush=True)
+            try:
+                value = action()
+                print(f"{label}: OK", flush=True)
+                return value
+            except (Exception, SystemExit) as exc:
+                reason = "官网等待超时" if isinstance(exc, PlaywrightTimeout) else type(exc).__name__
+                if isinstance(exc, SystemExit):
+                    allowed = ("Search form differs", "Target unavailable or ambiguous", "Confirmation mismatch", "Date or form mismatch")
+                    reason = next((x for x in allowed if str(exc).startswith(x)), reason)
+                print(f"{label}: {reason}", flush=True)
+                if attempt == 3:
+                    raise RuntimeError(reason) from None
+                notify(f"⚠️ 只读诊断｜{label}｜{reason}｜第{attempt}次失败，10秒后从官网入口重新查询｜未预约")
+                time.sleep(10)
     try:
-        before = read_target()
+        before = query("首次读取个人预约表格", read_target)
         cap = min(4, cfg["max_courts_per_session"])
         if before[0] >= cap or before[1] or before[2]:
             notify(f"🧪 只读测试｜12/07 枇杷島 18–21｜已有{before[0]}面｜达到上限或存在预约限制，停止。未预约")
             return
-        single_booking()
-        after = read_target()
+        query("首次查询当天场地及确认页", single_booking)
+        after = query("第二次读取个人预约表格", read_target)
+        stage = "首次预约记录一致性核对"
         if before != after:
             raise ValueError("History changed during read-only test")
-        single_booking()
-        final = read_target()
+        query("重新从官网查询当天场地", single_booking)
+        final = query("第三次读取个人预约表格", read_target)
+        stage = "最终预约记录一致性核对"
         if final != after:
             raise ValueError("History changed during second check")
         notify(f"🧪 智能预约只读验证｜12/07 枇杷島 18–21｜预约表已有{final[0]}面｜本地上限{cap}面｜最多可补{cap-final[0]}面（未核实官网上限及实际空余数量）｜两次确认页及三次预约表核对一致｜未真实预约")
-    except (Exception, SystemExit):
-        notify("⚠️ 智能预约只读验证停止｜预约记录或空场确认异常｜禁止重试｜未真实预约")
+    except (Exception, SystemExit) as exc:
+        reason = "预约记录不一致" if isinstance(exc, ValueError) else str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+        print(f"STOP: {stage} | {reason}", flush=True)
+        notify(f"⚠️ 智能预约只读验证停止｜失败阶段：{stage}｜原因：{reason}｜禁止继续｜自动预约OFF｜未真实预约")
         raise SystemExit("Read-only verification stopped") from None
 
 def main():
