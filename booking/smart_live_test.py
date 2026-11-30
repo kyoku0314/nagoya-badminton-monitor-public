@@ -35,15 +35,23 @@ def main():
         raise ValueError("No verified dates")
     groups=defaultdict(dict)
     diag=Counter()
+    details=[]
+    def reason(row, why):
+        line=f"{row['date']} {row['time']}｜{row['area']}｜{row['venue']}｜{why}"
+        details.append(line)
+        print("FILTER:",line,flush=True)
     for row in snapshot["slots"]:
         day=dt.date.fromisoformat(row["date"])
         diag["rows"]+=1
         if not today <= day < today + dt.timedelta(days=cfg["days_ahead"]) or row["date"] not in snapshot["verified_dates"]:
             diag["unverified"]+=1
+            reason(row,"日期未验证或超出范围")
         elif row["area"] not in cfg["priority_areas"]:
             diag["area"]+=1
+            reason(row,"非重点区域")
         elif day.weekday()<5 and row["time"]!="18:00-21:00":
             diag["time"]+=1
+            reason(row,"工作日时段不符")
         else:
             groups[(row["date"],row["time"])][venue_key(row["venue"])]=row
     print("Stage: reservation history", flush=True)
@@ -66,6 +74,17 @@ def main():
     probe_done=False
     probe_report="未找到可验证候选"
     shadow=Counter({(d,venue_key(v),t):n for (d,v,t),n in history.items()})
+    independent="无可测试记录"
+    eligible=[r for r in snapshot["slots"] if r["date"] in snapshot["verified_dates"] and today < dt.date.fromisoformat(r["date"]) < today+dt.timedelta(days=cfg["days_ahead"])]
+    if eligible:
+        row=sorted(eligible,key=lambda r:(r["area"] not in cfg["priority_areas"],r["date"],r["venue"]))[0]
+        try:
+            single_booking(real=False,probe=True,target=(row["date"],row["venue"],row["time"],"20","07"))
+            independent="确认页通过"
+        except (Exception,SystemExit) as exc:
+            independent="确认页未核实："+type(exc).__name__
+        independent += f"｜{row['date']} {row['time']} {row['venue']}"
+    print("Independent probe:",independent,flush=True)
     budget=4
     skipped=0
     lines=[]
@@ -73,6 +92,7 @@ def main():
     for (day,slot), venues in sorted(groups.items()):
         if day in blocked_dates:
             skipped+=1
+            for row in venues.values(): reason(row,"该日存在电话预约疑似限制")
             continue
         existing=defaultdict(int)
         for (d,v,t),n in history.items():
@@ -80,20 +100,26 @@ def main():
                 existing[venue_key(v)]+=n
         if len(existing)>1:
             diag['conflict']+=1
+            for row in venues.values(): reason(row,"不同场馆时间冲突")
             continue
         options=[(v,row) for v,row in venues.items() if (not existing or v in existing) and not any(d==day and n>0 and other!=v and overlaps(t,slot) for (d,other,t),n in shadow.items())]
         if not options:
             diag['conflict']+=1
             continue
         v,row=sorted(options,key=lambda x:(cfg["priority_areas"].index(x[1]["area"]),x[0]))[0]
+        for other, candidate in venues.items():
+            if other != v:
+                reason(candidate,"同时间场馆冲突或未被优先选中")
         n=existing.get(v,0)
         limit=min(4,cfg["max_courts_per_session"])
         room=max(0,limit-n)
         if not room:
             diag['full']+=1
+            reason(row,f"已有{n}面，达到上限")
             d=dt.date.fromisoformat(day)
             full_details.append(f"{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}） {slot}｜{row['area']}・{row['venue']}｜已达预约上限（已有{n}面，上限{limit}面）")
         if room:
+            reason(row,f"候选通过，已有{n}面")
             if not probe_done:
                 probe_done=True
                 try:
@@ -116,6 +142,7 @@ def main():
             d=dt.date.fromisoformat(day)
             lines.append(f"**{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}）** {slot.replace(':00','')}\n{row['area']}｜{row['venue']}｜已有{n}面｜最多可补{room}面｜假设持续有空场，模拟新增{simulated}面")
     header=f"🧪 **智能预约联合测试｜未预约**\n查询覆盖 {checked}/{cfg['days_ahead']} 天\n电话预约疑似日期已排除（{skipped}个候选时段）。\n以下为候选；实际空余面数及官网上限尚未核实。"
+    header += f"\n独立只读验证：{independent}"
     header += f"\n只读验证：{probe_report}｜模拟总新增：{4-budget}面（非实际预约）"
     header += f"\n空场记录：{diag['rows']}｜非重点区域：{diag['area']}｜时段不符：{diag['time']}｜未验证：{diag['unverified']}\n筛选时段：{len(groups)}｜电话过滤：{skipped}｜场馆冲突：{diag['conflict']}｜已达预约上限：{diag['full']}｜候选：{len(lines)}"
     if checked != cfg["days_ahead"]:
@@ -125,6 +152,8 @@ def main():
             header += "\n跳过：" + "、".join(failed)
     batches=[header+"\n\n"+ "\n\n".join(lines[i:i+8]) for i in range(0,len(lines),8)] or [header+"\n无符合条件的候选"]
     batches.extend("\n".join(full_details[i:i+8]) for i in range(0,len(full_details),8))
+    batches.extend("🔎 筛选明细｜未预约\n"+"\n".join(details[i:i+6]) for i in range(0,len(details),6))
+    print("Filter totals:",dict(diag),flush=True)
     print("Stage: Discord delivery", flush=True)
     for message in batches:
         req=urllib.request.Request(os.environ["DISCORD_WEBHOOK_URL"],data=json.dumps({"content":message,"allowed_mentions":{"parse":[]}}).encode(),headers={"Content-Type":"application/json","User-Agent":"BookingLiveTest/1.0"})
