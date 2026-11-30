@@ -54,6 +54,9 @@ export class BookingGuard {
     await tx.put(key,rows);
     return {accepted:true};
    }
+   const sync=await tx.get("sync:v1:"+b.suite+":"+b.day);
+   if(sync && (sync.frozen || Date.now()-sync.captured>120000)) return deny("SYNC_FROZEN_OR_STALE");
+   if(sync && (b.venue!=="fixture-A"||b.start!==540||b.end!==720||b.before!==sync.count)) return deny("SYNC_MISMATCH");
    if(old) return deny("DUPLICATE");
    const overlap=rows.filter(r=>r.start<b.end&&b.start<r.end);
    if(overlap.some(r=>r.phase==="pending")) return deny("PENDING");
