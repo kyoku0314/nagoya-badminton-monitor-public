@@ -1,6 +1,9 @@
 name: Nagoya Badminton Monitor
 
 on:
+  push:
+    paths:
+      - '.github/workflows/monitor.yml'
   workflow_dispatch:
     inputs:
       test_discord_only:
@@ -42,13 +45,16 @@ jobs:
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           DISCORD_USER_ID: ${{ secrets.DISCORD_USER_ID }}
-          BOOKING_SHARED_TEST: ${{ inputs.smart_shared_test == true && 'YES' || 'NO' }}
+          BOOKING_SHARED_TEST: ${{ (inputs.smart_shared_test == true || github.event_name == 'push') && 'YES' || 'NO' }}
         run: |
           rm -f booking_shared_run.json
           python3 monitor.py
       - name: Shared smart planning (no reservations)
-        if: ${{ inputs.smart_shared_test == true }}
+        if: ${{ (inputs.smart_shared_test == true || github.event_name == 'push') }}
         env:
+          BOOKING_MODE: 'OFF'
+          BOOKING_SUBMIT: 'NO'
+          BOOKING_SINGLE_TEST: 'NO'
           NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
           NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
