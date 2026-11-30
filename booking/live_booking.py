@@ -64,32 +64,11 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
         print("Confirmation date fields found:", len(dates))
         if form.count() != 1 or not dates or set(dates) != {"20261207"}:
             raise SystemExit("Date or form mismatch; no booking.")
-        fees = []
-        for label in ("使用料", "附属料金"):
-            cell = page.locator(".RESLABEL2").filter(has_text=re.compile("^\\s*" + label + "\\s*$"))
-            if cell.count() != 1:
-                raise SystemExit("Missing or ambiguous fee label: " + label)
-            value = cell.locator("xpath=following-sibling::td[contains(@class,'RESOUTPUT2')][1]")
-            if value.count() != 1:
-                value = cell.locator("xpath=following-sibling::td[1]")
-            if value.count() != 1:
-                raise SystemExit("Missing fee value: " + label)
-            raw = norm(value.inner_text())
-            print("Fee cell:", label, repr(raw) if re.fullmatch(r"[0-9,円¥.]+", raw) else "unrecognized format")
-            m = re.fullmatch(r"¥?([0-9,]+)円?", raw)
-            if not m:
-                raise SystemExit("Unrecognized fee amount: " + label)
-            fees.append(int(m.group(1).replace(",", "")))
-        total = sum(fees)
-        print(f"Target confirmation matched. Total: JPY {total}")
+        print("Target confirmation matched; price is not a booking condition.")
         if not submit:
-            if probe:
-                return total
-            if os.getenv("BOOKING_HISTORY_DRY_RUN") == "YES":
-                return total
-            notify(f"【联机测试｜未预约】枇杷島SC第1競技場 12/07 18:00–21:00，页面费用 ¥{total:,}")
-            print("DRY_RUN: no credentials entered, no booking submitted.")
-            return
+            if not probe and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES":
+                notify("【联机测试｜未预约】枇杷島SC第1競技場 12/07 18:00–21:00")
+            return 1
         uid, password = os.environ["NAGOYA_USER_ID"], os.environ["NAGOYA_PASSWORD"]
         user_field = page.locator('input[name="id"][type="text"]')
         pass_field = page.locator('input[name="pass"][type="password"]')
@@ -123,7 +102,7 @@ def history_dry_run():
         history, blocked = read_history(include_eligibility=True)
         same = [(v,n) for (d,v,t),n in history.items() if d == target[0] and t == target[2]]
         count = sum(n for v,n in same if norm(v) == norm(target[1]))
-        conflict = any(norm(v) != norm(target[1]) and n > 0 for v,n in same)
+        conflict = False  # Other venues and overlapping times are allowed.
         return count, conflict, any(d == target[0] for d,v,t in blocked)
     import time
     from playwright.sync_api import TimeoutError as PlaywrightTimeout
@@ -174,7 +153,7 @@ def history_dry_run():
         if status != "DONE" or shadow[0] != cap:
             raise ValueError("Controller simulation mismatch")
         notify(f"🧪 联合控制器模拟｜官网已有{final[0]}面｜假设持续有空场，模拟最终{shadow[0]}面｜未真实预约")
-        notify(f"🧪 智能预约只读验证｜12/07 枇杷島 18–21｜预约表已有{final[0]}面｜本地上限{cap}面｜最多可补{cap-final[0]}面（未核实官网上限及实际空余数量）｜两次确认页及三次预约表核对一致｜未真实预约")
+        notify(f"🧪 智能预约只读验证｜12/07 枇杷島 18–21｜预约表已有{final[0]}面｜本地上限{cap}面｜最多可补{cap-final[0]}面（实际空余数量未核实）｜两次确认页及三次预约表核对一致｜未真实预约")
     except (Exception, SystemExit) as exc:
         reason = "预约记录不一致" if isinstance(exc, ValueError) else str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
         print(f"STOP: {stage} | {reason}", flush=True)
@@ -194,8 +173,6 @@ def single_live_test():
         history, blocked = read_history(include_eligibility=True)
         if any(d == target[0] for d,v,t in blocked):
             raise ValueError("History restriction")
-        if any(d == target[0] and t == target[2] and norm(v) != norm(target[1]) and n > 0 for (d,v,t),n in history.items()):
-            raise ValueError("Venue conflict")
         return sum(n for (d,v,t),n in history.items() if d == target[0] and t == target[2] and norm(v) == norm(target[1]))
     try:
         initial = count()
