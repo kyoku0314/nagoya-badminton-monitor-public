@@ -1,0 +1,21 @@
+name: Booking History Sync Simulation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BOOKING_MODE: "OFF"
+      BOOKING_SUBMIT: "NO"
+      GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+      GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python booking/history_sync_test.py
