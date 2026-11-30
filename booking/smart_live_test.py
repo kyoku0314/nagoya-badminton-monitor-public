@@ -10,7 +10,7 @@ import os
 import time
 from collections import defaultdict, Counter
 from monitor import main as scan_monitor, JST
-from history import read_history, norm
+from history import read_history_retry, HistoryReadError, norm
 
 def venue_key(s):
     return "".join(norm(s).split())
@@ -21,12 +21,14 @@ def main():
     if cfg["mode"] != "OFF" or cfg.get("single_live_test_enabled") is not False or os.getenv("BOOKING_SUBMIT") != "NO" or os.getenv("BOOKING_MODE") != "OFF":
         raise ValueError("Test requires OFF")
     if "--cloud-readonly" in sys.argv and dt.datetime.now(JST).hour < 8:
-        print("SKIPPED_CLOSED: official history not verified; no reservation submitted")
-        return
+        raise HistoryReadError("SKIPPED_CLOSED: official history not verified")
     today=dt.datetime.now(JST).date()
     min_days=cfg["min_days_ahead"]
     if type(min_days) is not int or not 3 <= min_days < cfg["days_ahead"]:
         raise ValueError("Invalid booking lead time")
+    print("Stage: reservation history priority verification", flush=True)
+    initial_history, initial_blocked=read_history_retry(include_eligibility=True)
+    print("Priority history verified; sessions:",len(initial_history),flush=True)
     if "--shared" in sys.argv:
         print("Stage: shared snapshot", flush=True)
         snapshot=json.loads(Path("booking_shared_run.json").read_text())
@@ -63,18 +65,10 @@ def main():
             reason(row,"工作日时段不符")
         else:
             groups[(row["date"],row["time"])][venue_key(row["venue"])]=row
-    print("Stage: reservation history", flush=True)
-    from playwright.sync_api import TimeoutError as BrowserTimeout
-    for attempt in range(3):
-        try:
-            history, blocked=read_history(include_eligibility=True)
-            break
-        except (BrowserTimeout, TimeoutError):
-            print(f"History timeout: attempt {attempt+1}/3", flush=True)
-            if attempt == 2:
-                print("Smart planning skipped: history unavailable; no reservation submitted.", flush=True)
-                return
-            time.sleep(10)
+    print("Stage: reservation history refresh after scan", flush=True)
+    history, blocked=read_history_retry(include_eligibility=True)
+    if history != initial_history or blocked != initial_blocked:
+        raise HistoryReadError("Reservation records changed during scan; rehearsal frozen")
     print("Stage: candidate planning", flush=True)
     blocked_dates={d for d,v,t in blocked}
     from live_booking import single_booking, overlaps
@@ -184,5 +178,11 @@ if __name__=="__main__":
     try:
         main()
     except Exception as exc:
-        print("Failure category:", type(exc).__name__, flush=True)
+        detail = str(exc) if isinstance(exc, HistoryReadError) else type(exc).__name__
+        print("Failure category:", detail, flush=True)
+        try:
+            from remote_guard_test import notify
+            notify("⚠️ 智能预约只读演练失败｜"+detail+"｜未执行真实预约")
+        except Exception:
+            print("Discord alert delivery failed", flush=True)
         raise SystemExit("Read-only test failed; no reservation submitted.") from None
