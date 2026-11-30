@@ -97,12 +97,14 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
         if read_count is None or type(expected_count) is not int or expected_count >= 4 or read_count() != expected_count:
             raise SystemExit("Pre-submit history mismatch")
         try:
+            print("STAGE: submission click starting; do not retry", flush=True)
             submit_button.click(timeout=10000)
             page.wait_for_url("**/sp04004", timeout=15000)
             if "上記の内容で予約を受付けました。" not in page.locator("body").inner_text():
                 raise RuntimeError("Unconfirmed")
         except Exception:
             raise SystemExit("RESULT_UNKNOWN: check official reservation history manually; do not retry.")
+        print("STAGE: receipt recognized; history verification required", flush=True)
         return "SUCCESS"
 
 def history_dry_run():
@@ -184,6 +186,7 @@ def single_live_test():
         raise SystemExit("Single live test disabled or permission unverified")
     target = ("2026-12-07", "枇杷島SC第1競技場", "18:00-21:00")
     def count():
+        print("STAGE: read official history", flush=True)
         history, blocked = read_history(include_eligibility=True)
         if any(d == target[0] for d,v,t in blocked):
             raise ValueError("History restriction")
@@ -192,6 +195,7 @@ def single_live_test():
         return sum(n for (d,v,t),n in history.items() if d == target[0] and t == target[2] and norm(v) == norm(target[1]))
     try:
         initial = count()
+        print(f"STAGE: initial count={initial}", flush=True)
         if initial >= 4:
             notify(f"已达预约上限（已有{initial}面，上限4面）")
             return
@@ -200,6 +204,7 @@ def single_live_test():
             # Fresh confirmation page, not a cached vacancy count.
             if attempted:
                 return 0  # Independent live test is strictly one submission.
+            print("STAGE: fresh availability probe", flush=True)
             single_booking(real=False, probe=True)
             return 1
         def submit_one():
@@ -207,19 +212,43 @@ def single_live_test():
             if attempted:
                 raise ValueError("Duplicate live test submission")
             attempted = True
+            print("STAGE: entering submission adapter; result not yet known", flush=True)
             return single_booking(real=True, expected_count=initial, read_count=count)
         status = topup_controller(count, query_free, submit_one, lambda m: print(m), Lock(), 4)
         if status != "DONE":
             raise ValueError("Unverified result")
         final = count()
+        print(f"STAGE: final count={final}", flush=True)
         if final != initial + int(attempted):
             raise ValueError("History mismatch")
         notify(f"单次实战核对完成｜12/07 枇杷島 18–21｜原有{initial}面｜实际已有{final}面")
-    except (Exception, SystemExit):
+    except (Exception, SystemExit) as exc:
+        print(f"STOP: {type(exc).__name__}; submission adapter entered={locals().get('attempted', False)}", flush=True)
         notify("⚠️ 单次实战停止｜预约结果或记录异常｜禁止自动重试，请人工核对")
         raise SystemExit("Live test stopped") from None
 
+def history_only_reconcile():
+    from pathlib import Path
+    from history import read_history
+    cfg = json.loads(Path(__file__).with_name("config.json").read_text())
+    if cfg.get("mode") != "OFF" or cfg.get("single_live_test_enabled") is not False or os.getenv("BOOKING_SUBMIT") != "NO" or os.getenv("BOOKING_MODE") != "OFF":
+        raise SystemExit("Reconciliation requires all submission switches OFF")
+    try:
+        print("STAGE: read official reservation history once", flush=True)
+        history, blocked = read_history(include_eligibility=True)
+        target = ("2026-12-07", "枇杷島SC第1競技場", "18:00-21:00")
+        n = sum(n for (d,v,t),n in history.items() if d == target[0] and norm(v) == norm(target[1]) and t == target[2])
+        print(f"STAGE: official target count={n}", flush=True)
+        notify(f"🔎 只读预约核对｜12/07 枇杷島SC第1競技場 18–21｜官网当前已有{n}面｜本次未提交预约｜实战OFF")
+    except (Exception, SystemExit) as exc:
+        print(f"STOP: history reconciliation failed: {type(exc).__name__}", flush=True)
+        notify("⚠️ 只读预约核对失败｜禁止重试｜请人工核对官网｜本次未提交")
+        raise SystemExit("History reconciliation stopped") from None
+
 def main():
+    if os.getenv("BOOKING_HISTORY_ONLY") == "YES":
+        history_only_reconcile()
+        return
     if os.getenv("BOOKING_SINGLE_TEST") == "YES":
         single_live_test()
     elif os.getenv("BOOKING_HISTORY_DRY_RUN") == "YES":
