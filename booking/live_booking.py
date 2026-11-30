@@ -10,12 +10,12 @@ HOME = "https://www.net.city.nagoya.jp/cgi-bin/sp04001"
 def norm(s):
     return unicodedata.normalize("NFKC", s).replace("−", "-").replace(" ", "").replace("\n", "")
 
-def notify(message):
+def notify(message, embed=None):
     url = os.getenv("DISCORD_WEBHOOK_URL")
     if not url:
         raise SystemExit("Discord webhook not configured.")
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=json.dumps({"content":message}).encode(), headers={"Content-Type":"application/json","User-Agent":"BookingCheck/1.0"}), timeout=15) as response:
+        with urllib.request.urlopen(urllib.request.Request(url, data=json.dumps({"content":message, "embeds":[embed]} if embed else {"content":message}).encode(), headers={"Content-Type":"application/json","User-Agent":"BookingCheck/1.0"}), timeout=15) as response:
             print("Discord notification sent", response.status)
     except Exception:
         raise SystemExit("Discord delivery failed; check logs without retrying booking.")
@@ -95,7 +95,7 @@ def main():
                 raise RuntimeError("Unconfirmed")
         except Exception:
             raise SystemExit("RESULT_UNKNOWN: check official reservation history manually; do not retry.")
-        notify(f"【预约成功】枇杷島SC第1競技場 12/07 18:00–21:00，确认页费用 ¥{total:,}")
+        notify("🏸 **抢场成功！**", {"title":"🎫  COURT SECURED  |  预约完成","description":"**枇杷島SC第1競技場** · 西区","color": 3066993,"fields":[{"name":"📅 日期","value":"12/07（星期一）","inline":True},{"name":"⏰ 时间","value":"18:00–21:00","inline":True},{"name":"💴 费用明细","value":f"场地 ¥{fees[0]:,}  ＋  附属 ¥{fees[1]:,}","inline":False},{"name":"💰 合计","value":f"**¥{total:,}**","inline":False}],"footer":{"text":"NAGOYA BADMINTON • 官网已受理 · 金额来自确认页"}})
         print("BOOKING_SUCCESS")
         browser.close()
 
