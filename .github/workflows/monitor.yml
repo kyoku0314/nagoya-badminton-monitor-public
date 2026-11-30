@@ -99,3 +99,5 @@ jobs:
           PY
 
 # Trigger candidate diagnostics and browser recovery regression.
+
+# Trigger regression for minimum three-day booking lead time.
