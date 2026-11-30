@@ -1,0 +1,24 @@
+name: Booking live dry run
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/booking-live-test.yml'
+permissions:
+  contents: read
+jobs:
+  dry-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BOOKING_SUBMIT: "NO"
+      BOOKING_MODE: "OFF"
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python booking/live_booking.py
