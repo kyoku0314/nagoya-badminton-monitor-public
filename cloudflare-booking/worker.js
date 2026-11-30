@@ -11,6 +11,7 @@ export class BookingGuard {
   const action=new URL(req.url).pathname;
   let b;
   try { b=await req.json(); } catch { return new Response("Bad JSON",{status:400}); }
+  if (action.startsWith("/sync/")) return this.reconcile(action,b);
   if (action.startsWith("/joint/")) return this.joint(action,b);
   if (!/^test-[0-9]+$/.test(b.id||"")) return new Response("Test ID required",{status:400});
   const result=await this.ctx.storage.transaction(async tx=>{
@@ -66,5 +67,26 @@ export class BookingGuard {
    return {accepted:true};
   });
   return Response.json(result);
+ }
+ async reconcile(action,b) {
+  if(!/^test-[0-9]{1,30}$/.test(b?.suite||"")||!/^2099-01-(0[1-9]|[12][0-9]|3[01])$/.test(b.day||"")) return new Response("Synthetic only",{status:400});
+  const key="sync:v1:"+b.suite+":"+b.day, ledger="joint:v1:"+b.suite+":"+b.day;
+  const now=Date.now();
+  return Response.json(await this.ctx.storage.transaction(async tx=>{
+   const old=await tx.get(key)||null;
+   const rows=await tx.get(ledger)||[];
+   if(action==="/sync/status") return {state:old,eligible:false};
+   if(action!=="/sync/observe") return {accepted:false,reason:"UNKNOWN_ACTION"};
+   if(b.complete!==true||!Number.isSafeInteger(b.captured)||b.captured>now||now-b.captured>120000|| (old&&b.captured<=old.captured))
+    return {accepted:false,reason:"STALE_OR_INCOMPLETE",eligible:false};
+   if(!Number.isInteger(b.count)||b.count<0||b.count>100||b.venue!=="fixture-A"||b.start!==540||b.end!==720) return {accepted:false,reason:"INVALID",eligible:false};
+   const relevant=rows.filter(r=>r.start<720&&540<r.end);
+   const confirmed=relevant.filter(r=>r.phase==="confirmed"&&r.venue===b.venue&&r.start===540&&r.end===720);
+   const expected=confirmed.length?Math.max(...confirmed.map(r=>r.before+1)):null;
+   const reason=old?.frozen?"PREVIOUS_FREEZE":relevant.some(r=>r.phase==="pending")?"PENDING":relevant.some(r=>r.venue!==b.venue||r.start!==540||r.end!==720)?"CONFLICT":expected!==null&&b.count!==expected?"LEDGER_MISMATCH":old&&old.count!==b.count?"MANUAL_CHANGE":b.count>=4?"CAP":null;
+   const state={captured:b.captured,count:b.count,frozen:!!reason,reason};
+   await tx.put(key,state);
+   return {accepted:true,state,eligible:false};
+  }));
  }
 }
