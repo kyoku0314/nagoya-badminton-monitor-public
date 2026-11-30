@@ -1,0 +1,39 @@
+name: Booking Single Live Test
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: 'Type BOOK-ONE-2026-12-07 to authorize exactly one court'
+        required: true
+        default: 'OFF'
+        type: string
+concurrency:
+  group: nagoya-booking-shared
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  single-test:
+    if: ${{ github.event.inputs.authorization == 'BOOK-ONE-2026-12-07' && github.run_attempt == 1 && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BOOKING_MODE: 'OFF'
+      BOOKING_SINGLE_TEST: 'YES'
+      BOOKING_SUBMIT: 'YES'
+      BOOKING_RULES_CONFIRMED: 'YES'
+      BOOKING_HISTORY_DRY_RUN: 'NO'
+      NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
+      NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify independent enable switch
+        run: |
+          python -c "import json; c=json.load(open('booking/config.json')); assert c.get('mode') == 'OFF' and c.get('single_live_test_enabled') is True, 'Single test disabled'"
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python booking/live_booking.py
