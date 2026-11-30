@@ -18,8 +18,8 @@ class BrowserSession:
     def query(self, day, fields):
         page = self.context.new_page()
         try:
-            page.set_default_timeout(12000)
-            page.goto(HOME, wait_until="domcontentloaded", timeout=15000)
+            page.set_default_timeout(20000)
+            page.goto(HOME, wait_until="domcontentloaded", timeout=40000)
             # Prefer the actual menu button visible on the homepage.
             link = page.get_by_role("link", name="利用日ごとの検索・予約")
             if not link.count():
@@ -28,8 +28,8 @@ class BrowserSession:
                 link.first.click(timeout=15000)
             else:
                 print("Homepage button not found; opening known search URL", flush=True)
-                page.goto(SEARCH, wait_until="domcontentloaded", timeout=15000)
-            page.locator('form[name="user"]').wait_for(timeout=12000)
+                page.goto(SEARCH, wait_until="domcontentloaded", timeout=40000)
+            page.locator('form[name="user"]').wait_for(state="attached", timeout=20000)
             # The site's markup contains multiple forms; the visible date
             # selects are not necessarily descendants of form[name="user"].
             # Resolve visible controls globally rather than by form ancestry.
@@ -39,6 +39,8 @@ class BrowserSession:
                     continue
                 candidates = page.locator(f'select[name="{name}"], input[name="{name}"]')
                 visible = candidates.filter(visible=True)
+                if name != "kyoyo2":
+                    visible.first.wait_for(state="visible", timeout=15000)
                 if not visible.count():
                     if name == "kyoyo2":
                         continue
