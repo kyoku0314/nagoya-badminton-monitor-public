@@ -1,12 +1,22 @@
 name: Booking Smart Simulation
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/booking-smart-simulation.yml'
+      - 'booking/smart_simulation.py'
+concurrency:
+  group: nagoya-booking-simulation
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
   simulate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      BOOKING_MODE: 'OFF'
+      BOOKING_SUBMIT: 'NO'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
