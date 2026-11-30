@@ -60,12 +60,22 @@ def main():
         counts = read_history()
         print("History read successfully; sessions:", len(counts), "courts:", sum(counts.values()))
         import json, urllib.request
-        lines = ["📋 预约行程核对（只读）"]
+        from collections import defaultdict
+        grouped = defaultdict(list)
+        weekdays = "一二三四五六日"
         for (day, venue, time), count in sorted(counts.items()):
-            lines.append(f"{day} | {venue} | {time} | {count}面")
+            d = date.fromisoformat(day)
+            short = venue.replace("第1競技場", "").replace("競技場", "")
+            compact = time.replace(":00", "")
+            grouped[d].append(f"{compact}｜{short}｜**{count}面**")
+        fields = []
+        for d, rows in grouped.items():
+            for i in range(0, len(rows), 15):
+                fields.append({"name": f"{d:%m/%d}（星期{weekdays[d.weekday()]}）" + ("（续）" if i else ""), "value": "\n".join(rows[i:i+15]), "inline": False})
         url = os.environ["DISCORD_WEBHOOK_URL"]
-        for i in range(0,len(lines),15):
-            req = urllib.request.Request(url, data=json.dumps({"content":"\n".join(lines[i:i+15]),"allowed_mentions":{"parse":[]}}).encode(), headers={"Content-Type":"application/json","User-Agent":"BookingHistory/1.0"})
+        for i in range(0, max(1,len(fields)), 5):
+            embed = {"title":"🏸 我的预约行程", "color":3447003, "fields":fields[i:i+5], "footer":{"text":f"合计：{len(grouped)}天 · {len(counts)}个时段 · {sum(counts.values())}面"}}
+            req = urllib.request.Request(url, data=json.dumps({"embeds":[embed],"allowed_mentions":{"parse":[]}}).encode(), headers={"Content-Type":"application/json","User-Agent":"BookingHistory/1.0"})
             with urllib.request.urlopen(req,timeout=15):
                 pass
     except Exception:
