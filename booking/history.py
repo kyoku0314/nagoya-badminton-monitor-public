@@ -1,0 +1,75 @@
+import os
+import re
+import unicodedata
+from collections import Counter
+from datetime import datetime, date
+from zoneinfo import ZoneInfo
+from playwright.sync_api import sync_playwright
+
+def norm(s):
+    return unicodedata.normalize("NFKC", s).replace("−", "-").strip()
+
+def read_history():
+    today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
+    counts = Counter()
+    seen = set()
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(timezone_id="Asia/Tokyo")
+        page.goto("https://www.net.city.nagoya.jp/cgi-bin/sp06001")
+        page.locator('input[name="id"][type="text"]').fill(os.environ["NAGOYA_USER_ID"])
+        page.locator('input[name="pass"][type="password"]').fill(os.environ["NAGOYA_PASSWORD"])
+        for field, value in (("year", today.year), ("month", today.month), ("day", today.day)):
+            page.locator(f'select[name="{field}"]').select_option(label=str(value))
+        page.locator('input[name="B1"][type="submit"]').click()
+        page.wait_for_url("**/sp06002")
+        for _ in range(100):
+            rows = page.locator("tr").evaluate_all("(rows) => rows.map(r => Array.from(r.children).filter(c => c.tagName === 'TD').map(c => c.innerText))")
+            found = 0
+            for raw in rows:
+                cells = [norm(c) for c in raw]
+                if len(cells) != 11 or not cells[0].isdigit():
+                    continue
+                found += 1
+                number = int(cells[0])
+                if number in seen or number != len(seen)+1:
+                    raise ValueError("History pagination inconsistent")
+                seen.add(number)
+                if cells[2] != "バドミントン":
+                    continue
+                m = re.fullmatch(r"(\d+)月(\d+)日", cells[3].replace(" ", ""))
+                t = re.search(r"\d{2}:\d{2}-\d{2}:\d{2}", cells[4].replace(" ", ""))
+                if not m or not t or not cells[5].isdigit() or cells[8] != "予約状態":
+                    raise ValueError("Unrecognized reservation row")
+                month, day = map(int, m.groups())
+                d = date(today.year + ((month,day)<(today.month,today.day)),month,day)
+                counts[(d.isoformat(), cells[1], t.group())] += int(cells[5])
+            if not found:
+                raise ValueError("No verified reservation rows")
+            next_page = page.locator('input[name="afimage"][type="image"]')
+            if next_page.count() == 0:
+                return counts
+            if next_page.count() != 1:
+                raise ValueError("Ambiguous pagination")
+            with page.expect_navigation():
+                next_page.click()
+        raise ValueError("Pagination limit exceeded")
+
+def main():
+    try:
+        counts = read_history()
+        print("History read successfully; sessions:", len(counts), "courts:", sum(counts.values()))
+        import json, urllib.request
+        lines = ["📋 预约行程核对（只读）"]
+        for (day, venue, time), count in sorted(counts.items()):
+            lines.append(f"{day} | {venue} | {time} | {count}面")
+        url = os.environ["DISCORD_WEBHOOK_URL"]
+        for i in range(0,len(lines),15):
+            req = urllib.request.Request(url, data=json.dumps({"content":"\n".join(lines[i:i+15]),"allowed_mentions":{"parse":[]}}).encode(), headers={"Content-Type":"application/json","User-Agent":"BookingHistory/1.0"})
+            with urllib.request.urlopen(req,timeout=15):
+                pass
+    except Exception:
+        raise SystemExit("History test failed; no booking or cancellation performed.") from None
+
+if __name__ == "__main__":
+    main()
