@@ -29,5 +29,5 @@
     "time"
   ],
   "refresh_history_after_each_submission": true,
-  "single_live_test_enabled": false
+  "single_live_test_enabled": true
 }
