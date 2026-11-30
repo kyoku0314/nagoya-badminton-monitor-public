@@ -8,6 +8,10 @@ on:
         required: false
         type: boolean
         default: false
+      smart_shared_test:
+        description: "Run read-only smart planning using this scan"
+        type: boolean
+        default: false
   schedule:
     - cron: '2,17,32,47 23,0-14 * * *'
 
@@ -38,7 +42,20 @@ jobs:
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           DISCORD_USER_ID: ${{ secrets.DISCORD_USER_ID }}
-        run: python3 monitor.py
+          BOOKING_SHARED_TEST: ${{ inputs.smart_shared_test == true && 'YES' || 'NO' }}
+        run: |
+          rm -f booking_shared_run.json
+          python3 monitor.py
+      - name: Shared smart planning (no reservations)
+        if: ${{ inputs.smart_shared_test == true }}
+        env:
+          NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
+          NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 booking/smart_live_test.py --shared
+      - name: Remove temporary shared snapshot
+        if: always()
+        run: rm -f booking_shared_run.json
       - name: Save notified slots and failed-date backlog
         if: always()
         run: python3 save_monitor_state.py
