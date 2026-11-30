@@ -14,41 +14,36 @@ def simulate(history, availability, limit, *, verified=True, outcomes=(), refres
     prechecks = iter(prechecks)
     submitted = set()
     for session, venues in sorted(availability.items()):
-        existing = {v for (s,v), n in counts.items() if s == session and n > 0}
-        if len(existing) > 1:
-            continue
-        choices = {v:n for v,n in venues.items() if n > 0 and (not existing or v in existing)}
-        if not choices:
-            continue
-        venue = sorted(choices, key=lambda v: (-choices[v], v))[0]
-        key = (session, venue)
-        free = choices[venue]
-        while counts[key] < cap and free > 0:
-            if sum(results.values()) >= 4:
-                return list(results.items()), "RUN_LIMIT"
-            # Mock independent fresh read before each submission.
-            check = next(prechecks, (counts[key], free, results[key]))
-            if check is None or check[0] != counts[key]:
-                return list(results.items()), "STOP_PRECHECK_HISTORY"
-            if check[1] <= 0 or check[0] >= cap:
-                break
-            identity = (key, check[2])
-            if identity in submitted:
-                return list(results.items()), "STOP_DUPLICATE"
-            submitted.add(identity)
-            outcome = next(outcomes, "SUCCESS")
-            if outcome != "SUCCESS":
-                return list(results.items()), "STOP_" + outcome
-            # Mock a fresh history and availability read after each single submission.
-            expected = counts[key] + 1
-            fresh = next(refreshes, (expected, check[1]-1))
-            if fresh is None or fresh[0] != expected:
-                return list(results.items()), "STOP_UNVERIFIED_HISTORY"
-            counts[key] = fresh[0]
-            free = fresh[1]
-            results[key] += 1
-            if fresh[1] <= 0 or counts[key] >= cap:
-                break
+        choices = {v:n for v,n in venues.items() if n > 0}
+        for venue in sorted(choices, key=lambda v: (counts[(session,v)] == 0, -choices[v], v)):
+            key = (session, venue)
+            free = choices[venue]
+            while counts[key] < cap and free > 0:
+                if sum(results.values()) >= 4:
+                    return list(results.items()), "RUN_LIMIT"
+                # Mock independent fresh read before each submission.
+                check = next(prechecks, (counts[key], free, results[key]))
+                if check is None or check[0] != counts[key]:
+                    return list(results.items()), "STOP_PRECHECK_HISTORY"
+                if check[1] <= 0 or check[0] >= cap:
+                    break
+                identity = (key, check[2])
+                if identity in submitted:
+                    return list(results.items()), "STOP_DUPLICATE"
+                submitted.add(identity)
+                outcome = next(outcomes, "SUCCESS")
+                if outcome != "SUCCESS":
+                    return list(results.items()), "STOP_" + outcome
+                # Mock a fresh history and availability read after each single submission.
+                expected = counts[key] + 1
+                fresh = next(refreshes, (expected, check[1]-1))
+                if fresh is None or fresh[0] != expected:
+                    return list(results.items()), "STOP_UNVERIFIED_HISTORY"
+                counts[key] = fresh[0]
+                free = fresh[1]
+                results[key] += 1
+                if fresh[1] <= 0 or counts[key] >= cap:
+                    break
     return list(results.items()), "DONE"
 
 def notification(results, status="DONE"):
@@ -134,7 +129,7 @@ class Tests(unittest.TestCase):
                 result, status = simulate({self.k:existing},{self.s:{"東SC":free}},4)
                 self.assertEqual(sum(n for _,n in result),expected)
     def test_precheck_empty(self):
-        self.assertEqual(simulate({},self.a,4,prechecks=[(0,0,0)])[0],[])
+        self.assertEqual(simulate({}, {self.s:{"東SC":5}},4,prechecks=[(0,0,0)])[0],[])
     def test_precheck_changed(self):
         self.assertEqual(simulate({},self.a,4,prechecks=[(1,4,0)])[1],"STOP_PRECHECK_HISTORY")
     def test_duplicate(self):
@@ -145,28 +140,28 @@ class Tests(unittest.TestCase):
         result,status=simulate({},self.a,4,refreshes=[(0,4)])
         self.assertIn("禁止重试",notification(result,status))
     def test_topup(self):
-        self.assertEqual(simulate({self.k:3},self.a,4)[0],[(self.k,1)])
+        self.assertEqual(simulate({self.k:3},self.a,4)[0],[(self.k,1),((self.s,"別館"),2)])
     def test_full(self):
-        self.assertEqual(simulate({self.k:4},self.a,4)[0],[])
+        self.assertEqual(simulate({self.k:4},self.a,4)[0], [((self.s,"別館"),2)])
     def test_official_cap(self):
-        self.assertEqual(simulate({},self.a,2)[0],[(self.k,2)])
+        self.assertEqual(simulate({},self.a,2)[0],[(self.k,2),((self.s,"別館"),2)])
     def test_unverified(self):
         self.assertEqual(simulate({},self.a,None)[0],[])
     def test_unknown(self):
         self.assertEqual(simulate({},self.a,4,outcomes=["SUCCESS","UNKNOWN"]), ([(self.k,1)],"STOP_UNKNOWN"))
     def test_same_venue(self):
         k=(self.s,"別館")
-        self.assertEqual(simulate({k:1},self.a,4)[0],[(k,2)])
+        self.assertEqual(simulate({k:1},self.a,4)[0],[(k,2),(self.k,2)])
     def test_no_price(self):
         self.assertIn("已预约 4 面",notification(simulate({},self.a,4)[0]))
     def test_refresh_stops_when_empty(self):
-        self.assertEqual(simulate({},self.a,4,refreshes=[(1,0)])[0],[(self.k,1)])
+        self.assertEqual(simulate({}, {self.s:{"東SC":5}},4,refreshes=[(1,0)])[0],[(self.k,1)])
     def test_refresh_mismatch(self):
         self.assertEqual(simulate({},self.a,4,refreshes=[(0,4)])[1],"STOP_UNVERIFIED_HISTORY")
     def test_refresh_missing(self):
         self.assertEqual(simulate({},self.a,4,refreshes=[None])[0],[])
     def test_conflict(self):
-        self.assertEqual(simulate({self.k:1,(self.s,"別館"):1},self.a,4)[0],[])
+        self.assertEqual(sum(n for _,n in simulate({self.k:1,(self.s,"別館"):1},self.a,4)[0]),4)
 
 if __name__ == "__main__":
     unittest.main()
