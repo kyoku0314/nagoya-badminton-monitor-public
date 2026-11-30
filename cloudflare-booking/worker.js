@@ -11,6 +11,7 @@ export class BookingGuard {
   const action=new URL(req.url).pathname;
   let b;
   try { b=await req.json(); } catch { return new Response("Bad JSON",{status:400}); }
+  if (action.startsWith("/joint/")) return this.joint(action,b);
   if (!/^test-[0-9]+$/.test(b.id||"")) return new Response("Test ID required",{status:400});
   const result=await this.ctx.storage.transaction(async tx=>{
    const key="test:"+b.id;
@@ -29,6 +30,40 @@ export class BookingGuard {
     return {accepted:true,state};
    }
    return {accepted:false,state:old||null};
+  });
+  return Response.json(result);
+ }
+ async joint(action,b) {
+  // Synthetic fixtures only. No official booking endpoint or credentials.
+  if (!/^test-[0-9]{1,30}$/.test(b?.suite||"") || !/^2099-01-(0[1-9]|[12][0-9]|3[01])$/.test(b.day||""))
+   return new Response("Synthetic suite required",{status:400});
+  const key="joint:v1:"+b.suite+":"+b.day;
+  const result=await this.ctx.storage.transaction(async tx=>{
+   const rows=await tx.get(key)||[];
+   if(action==="/joint/status") return {rows};
+   const deny=reason=>({accepted:false,reason});
+   if(!["/joint/begin","/joint/verify"].includes(action)) return deny("UNKNOWN_ACTION");
+   if(!/^op-[0-9]{1,12}$/.test(b.op||"") || !["fixture-A","fixture-B"].includes(b.venue) ||
+      !Number.isInteger(b.start)||!Number.isInteger(b.end)||b.start<0||b.end>1440||b.start>=b.end ||
+      !Number.isInteger(b.before)||b.before<0||b.before>=4) return deny("INVALID");
+   const old=rows.find(r=>r.op===b.op);
+   if(action==="/joint/verify"){
+    if(!old||old.phase!=="pending"||old.venue!==b.venue||old.start!==b.start||old.end!==b.end||old.before!==b.before||b.ack!==true||b.observed!==old.before+1) return deny("UNVERIFIED");
+    old.phase="confirmed";
+    await tx.put(key,rows);
+    return {accepted:true};
+   }
+   if(old) return deny("DUPLICATE");
+   const overlap=rows.filter(r=>r.start<b.end&&b.start<r.end);
+   if(overlap.some(r=>r.phase==="pending")) return deny("PENDING");
+   if(overlap.some(r=>r.venue!==b.venue||r.start!==b.start||r.end!==b.end)) return deny("CONFLICT");
+   const count=overlap.length?Math.max(...overlap.map(r=>r.before+1)):b.before;
+   if(count!==b.before) return deny("STALE_HISTORY");
+   if(count>=4) return deny("CAP");
+   if(rows.length>=128) return deny("SUITE_LIMIT");
+   rows.push({op:b.op,venue:b.venue,start:b.start,end:b.end,before:b.before,phase:"pending"});
+   await tx.put(key,rows);
+   return {accepted:true};
   });
   return Response.json(result);
  }
