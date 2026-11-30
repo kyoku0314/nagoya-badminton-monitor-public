@@ -6,7 +6,7 @@ on:
       - '.github/workflows/booking-smart-simulation.yml'
       - 'booking/smart_simulation.py'
 concurrency:
-  group: nagoya-booking-simulation
+  group: nagoya-booking-shared
   cancel-in-progress: false
 permissions:
   contents: read
