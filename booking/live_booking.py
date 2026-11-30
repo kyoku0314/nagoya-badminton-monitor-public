@@ -1,0 +1,61 @@
+"""Manual single-slot booking. Default dry run; no automatic retries."""
+import os
+import re
+import unicodedata
+from playwright.sync_api import sync_playwright
+
+HOME = "https://www.net.city.nagoya.jp/cgi-bin/sp04001"
+def norm(s):
+    return unicodedata.normalize("NFKC", s).replace("−", "-").replace(" ", "").replace("\n", "")
+
+def main():
+    submit = os.getenv("BOOKING_SUBMIT") == "YES"
+    if submit and os.getenv("BOOKING_RULES_CONFIRMED") != "YES":
+        raise SystemExit("Official automation permission must be confirmed first.")
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(HOME, wait_until="domcontentloaded")
+        for name, value in {"syumoku":"024","month":"12","day":"07","joken":"1","kyoyo1":"07","chiiki":"20"}.items():
+            field = page.locator(f'select[name="{name}"]')
+            if field.count() != 1:
+                raise SystemExit("Search form differs; stopped without booking.")
+            field.select_option(value)
+        page.get_by_role("button", name="照会", exact=True).click()
+        page.wait_for_url("**/sp04002")
+        rows = page.locator("tr").filter(has=page.locator('input[value="予約画面へ"]'))
+        matches = []
+        for row in rows.all():
+            s = norm(row.inner_text())
+            if all(x in s for x in ("枇杷島SC第1競技場","12月7日","18:00-21:00")):
+                matches.append(row)
+        if len(matches) != 1:
+            raise SystemExit("Target unavailable or ambiguous; no booking.")
+        matches[0].locator('input[value="予約画面へ"]').click()
+        page.wait_for_url("**/sp04003")
+        s = norm(page.locator("body").inner_text())
+        if not all(x in s for x in ("枇杷島SC第1競技場","12月7日","18:00-21:00","バドミントン")):
+            raise SystemExit("Confirmation mismatch; no booking.")
+        form = page.locator('form[name="user"][action="sp04004"]')
+        if form.count() != 1 or form.locator('input[name="ymd"]').input_value() != "20261207":
+            raise SystemExit("Date or form mismatch; no booking.")
+        print("Target confirmation matched.")
+        if not submit:
+            print("DRY_RUN: no credentials entered, no booking submitted.")
+            return
+        uid, password = os.environ["NAGOYA_USER_ID"], os.environ["NAGOYA_PASSWORD"]
+        form.locator('input[name="id"]').fill(uid)
+        form.locator('input[name="pass"]').fill(password)
+        page.on("dialog", lambda d: d.accept() if d.type == "confirm" and d.message == "予約しますか？" else d.dismiss())
+        try:
+            form.locator('img.sp031a').click(timeout=10000)
+            page.wait_for_url("**/sp04004", timeout=15000)
+            if "上記の内容で予約を受付けました。" not in page.locator("body").inner_text():
+                raise RuntimeError("Unconfirmed")
+        except Exception:
+            raise SystemExit("RESULT_UNKNOWN: check official reservation history manually; do not retry.")
+        print("BOOKING_SUCCESS: verify fees on official reservation result.")
+        browser.close()
+
+if __name__ == "__main__":
+    main()
