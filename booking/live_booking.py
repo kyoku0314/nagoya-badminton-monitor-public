@@ -78,11 +78,18 @@ def main():
             print("DRY_RUN: no credentials entered, no booking submitted.")
             return
         uid, password = os.environ["NAGOYA_USER_ID"], os.environ["NAGOYA_PASSWORD"]
-        form.locator('input[name="id"]').fill(uid)
-        form.locator('input[name="pass"]').fill(password)
+        user_field = page.locator('input[name="id"][type="text"]')
+        pass_field = page.locator('input[name="pass"][type="password"]')
+        submit_button = page.locator('a[href*="Check()"] img.sp031a')
+        if any(x.count() != 1 for x in (user_field, pass_field, submit_button)):
+            raise SystemExit("Credential fields or submit button ambiguous; no booking.")
+        if not uid or not password:
+            raise SystemExit("Missing credentials; no booking.")
+        user_field.fill(uid, timeout=5000)
+        pass_field.fill(password, timeout=5000)
         page.on("dialog", lambda d: d.accept() if d.type == "confirm" and d.message == "予約しますか？" else d.dismiss())
         try:
-            form.locator('img.sp031a').click(timeout=10000)
+            submit_button.click(timeout=10000)
             page.wait_for_url("**/sp04004", timeout=15000)
             if "上記の内容で予約を受付けました。" not in page.locator("body").inner_text():
                 raise RuntimeError("Unconfirmed")
