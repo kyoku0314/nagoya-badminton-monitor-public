@@ -62,6 +62,7 @@ def main():
     blocked_dates={d for d,v,t in blocked}
     skipped=0
     lines=[]
+    full_details=[]
     for (day,slot), venues in sorted(groups.items()):
         if day in blocked_dates:
             skipped+=1
@@ -79,20 +80,24 @@ def main():
             continue
         v,row=sorted(options,key=lambda x:(cfg["priority_areas"].index(x[1]["area"]),x[0]))[0]
         n=existing.get(v,0)
-        room=max(0,min(4,cfg["max_courts_per_session"])-n)
+        limit=min(4,cfg["max_courts_per_session"])
+        room=max(0,limit-n)
         if not room:
             diag['full']+=1
+            d=dt.date.fromisoformat(day)
+            full_details.append(f"{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}） {slot}｜{row['area']}・{row['venue']}｜已达预约上限（已有{n}面，上限{limit}面）")
         if room:
             d=dt.date.fromisoformat(day)
             lines.append(f"**{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}）** {slot.replace(':00','')}\n{row['area']}｜{row['venue']}｜已有{n}面｜最多可补{room}面")
     header=f"🧪 **智能预约联合测试｜未预约**\n查询覆盖 {checked}/{cfg['days_ahead']} 天\n电话预约疑似日期已排除（{skipped}个候选时段）。\n以下为候选；实际空余面数及官网上限尚未核实。"
-    header += f"\n空场记录：{diag['rows']}｜非重点区域：{diag['area']}｜时段不符：{diag['time']}｜未验证：{diag['unverified']}\n筛选时段：{len(groups)}｜电话过滤：{skipped}｜场馆冲突：{diag['conflict']}｜已满：{diag['full']}｜候选：{len(lines)}"
+    header += f"\n空场记录：{diag['rows']}｜非重点区域：{diag['area']}｜时段不符：{diag['time']}｜未验证：{diag['unverified']}\n筛选时段：{len(groups)}｜电话过滤：{skipped}｜场馆冲突：{diag['conflict']}｜已达预约上限：{diag['full']}｜候选：{len(lines)}"
     if checked != cfg["days_ahead"]:
         header += "\n⚠️ 未验证日期已跳过，仅分析成功查询日期。"
         failed = sorted(set(snapshot["failed_dates"]))
         if failed:
             header += "\n跳过：" + "、".join(failed)
     batches=[header+"\n\n"+ "\n\n".join(lines[i:i+8]) for i in range(0,len(lines),8)] or [header+"\n无符合条件的候选"]
+    batches.extend("\n".join(full_details[i:i+8]) for i in range(0,len(full_details),8))
     print("Stage: Discord delivery", flush=True)
     for message in batches:
         req=urllib.request.Request(os.environ["DISCORD_WEBHOOK_URL"],data=json.dumps({"content":message,"allowed_mentions":{"parse":[]}}).encode(),headers={"Content-Type":"application/json","User-Agent":"BookingLiveTest/1.0"})
