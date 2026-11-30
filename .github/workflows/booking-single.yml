@@ -1,0 +1,38 @@
+name: Booking single reservation
+on:
+  workflow_dispatch:
+    inputs:
+      official_permission:
+        description: "Confirm official permission for automated booking"
+        type: boolean
+        default: false
+        required: true
+      submit:
+        description: "Submit one real reservation for Dec 7, 18:00-21:00"
+        type: boolean
+        default: false
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: booking-single-20261207
+  cancel-in-progress: false
+jobs:
+  booking:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BOOKING_MODE: "OFF"
+      BOOKING_SUBMIT: ${{ inputs.submit && inputs.official_permission && 'YES' || 'NO' }}
+      BOOKING_RULES_CONFIRMED: ${{ inputs.official_permission && 'YES' || 'NO' }}
+      NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
+      NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python booking/live_booking.py
