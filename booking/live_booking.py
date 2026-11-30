@@ -58,11 +58,15 @@ def main():
         fees = []
         for row in page.locator("tr").all():
             cells = row.locator(":scope > td, :scope > th").all_inner_texts()
-            if len(cells) == 2 and "使用料" in norm(cells[0]):
+            if len(cells) == 2 and re.search(r"(使用料|利用料|料金|付属|附属)", norm(cells[0])):
                 m = re.search(r"([0-9,]+)円", norm(cells[1]))
                 if m:
                     fees.append(int(m.group(1).replace(",", "")))
         if len(fees) != 2:
+            print("Fee table diagnostics (labels only):")
+            for cell in page.locator(".RESLABEL2").all_inner_texts():
+                if re.search(r"料|金|付属|附属", cell):
+                    print(norm(cell))
             raise SystemExit("Fee labels not recognized; no booking.")
         total = sum(fees)
         print(f"Target confirmation matched. Total: JPY {total}")
