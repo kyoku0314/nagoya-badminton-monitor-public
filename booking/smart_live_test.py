@@ -21,6 +21,9 @@ def main():
     if cfg["mode"] != "OFF" or cfg.get("single_live_test_enabled") is not False or os.getenv("BOOKING_SUBMIT") != "NO" or os.getenv("BOOKING_MODE") != "OFF":
         raise ValueError("Test requires OFF")
     today=dt.datetime.now(JST).date()
+    min_days=cfg["min_days_ahead"]
+    if type(min_days) is not int or not 3 <= min_days < cfg["days_ahead"]:
+        raise ValueError("Invalid booking lead time")
     if "--shared" in sys.argv:
         print("Stage: shared snapshot", flush=True)
         snapshot=json.loads(Path("booking_shared_run.json").read_text())
@@ -46,7 +49,7 @@ def main():
         if not today <= day < today + dt.timedelta(days=cfg["days_ahead"]) or row["date"] not in snapshot["verified_dates"]:
             diag["unverified"]+=1
             reason(row,"日期未验证或超出范围")
-        elif day < today + dt.timedelta(days=3):
+        elif day < today + dt.timedelta(days=min_days):
             diag["too_soon"]+=1
             reason(row,"当天、明天、后天不参与自动预约")
         elif row["area"] not in cfg["priority_areas"]:
@@ -78,7 +81,7 @@ def main():
     probe_report="未找到可验证候选"
     shadow=Counter({(d,venue_key(v),t):n for (d,v,t),n in history.items()})
     independent="无可测试记录"
-    eligible=[r for r in snapshot["slots"] if r["date"] in snapshot["verified_dates"] and today+dt.timedelta(days=3) <= dt.date.fromisoformat(r["date"]) < today+dt.timedelta(days=cfg["days_ahead"])]
+    eligible=[r for r in snapshot["slots"] if r["date"] in snapshot["verified_dates"] and today+dt.timedelta(days=min_days) <= dt.date.fromisoformat(r["date"]) < today+dt.timedelta(days=cfg["days_ahead"])]
     if eligible:
         row=sorted(eligible,key=lambda r:(r["area"] not in cfg["priority_areas"],r["date"],r["venue"]))[0]
         try:
