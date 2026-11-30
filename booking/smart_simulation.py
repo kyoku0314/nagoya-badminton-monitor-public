@@ -78,7 +78,7 @@ def notification(results, status="DONE"):
     return "\n".join(f"🧪 模拟预约成功（未真实预约）\n{session} | {venue} | 已预约 {n} 面（模拟新增）"
                      for ((session,venue),n) in results)
 
-def topup_controller(read_history, query_free, submit_one, notify, lock, official_limit):
+def topup_controller(read_history, query_free, submit_one, notify, lock, official_limit, *, remote=None):
     """Dependency-injected controller; only fake adapters are wired in tests."""
     if not lock.acquire(blocking=False):
         notify("STOP_BUSY")
@@ -105,11 +105,15 @@ def topup_controller(read_history, query_free, submit_one, notify, lock, officia
                 return "DONE"
             if count() != n:
                 raise ValueError("PRECHECK_HISTORY_CHANGED")
+            if remote is not None and not remote.begin(n):
+                raise ValueError("REMOTE_LOCK_REJECTED")
             if submit_one() != "SUCCESS":
                 raise ValueError("UNKNOWN_RESULT")
             fresh = count()
             if fresh != n + 1:
                 raise ValueError("HISTORY_MISMATCH")
+            if remote is not None and not remote.confirm(n, fresh):
+                raise ValueError("REMOTE_CONFIRM_REJECTED")
             n = fresh
         notify(f"DONE_HISTORY_{n}")
         return "DONE"
