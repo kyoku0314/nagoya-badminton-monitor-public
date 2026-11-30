@@ -193,5 +193,73 @@ class Tests(unittest.TestCase):
     def test_conflict(self):
         self.assertEqual(sum(n for _,n in simulate({self.k:1,(self.s,"別館"):1},self.a,4)[0]),0)
 
+class JointSafetyTests(unittest.TestCase):
+    def run_case(self, initial, free, outcomes=(), mismatch=False):
+        from threading import Lock
+        state=[initial,free]
+        calls=[]
+        notices=[]
+        events=[]
+        replies=iter(outcomes)
+        def history():
+            events.append("history")
+            return state[0]
+        def query():
+            events.append("query")
+            return state[1]
+        def submit():
+            events.append("submit")
+            calls.append(1)
+            result=next(replies,"SUCCESS")
+            if result=="SUCCESS" and not mismatch:
+                state[0]+=1
+                state[1]-=1
+            return result
+        status=topup_controller(history,query,submit,notices.append,Lock(),4)
+        return status,state,calls,notices,events
+
+    def test_joint_initial_zero_to_five(self):
+        for initial in range(6):
+            with self.subTest(initial=initial):
+                status,state,calls,notices,events=self.run_case(initial,8)
+                self.assertEqual(status,"DONE")
+                self.assertEqual(state[0],max(initial,4))
+                self.assertEqual(len(calls),max(0,4-initial))
+                for i,event in enumerate(events):
+                    if event=="submit":
+                        self.assertEqual(events[i-2:i+2],["query","history","submit","history"])
+
+    def test_joint_limited_availability(self):
+        for free in (0,1,2):
+            status,state,calls,_,_=self.run_case(1,free)
+            self.assertEqual((status,state[0],len(calls)),("DONE",1+free,free))
+
+    def test_joint_failure_or_unknown_no_retry(self):
+        for outcome in ("FAILURE","UNKNOWN"):
+            status,state,calls,notices,_=self.run_case(0,8,["SUCCESS",outcome])
+            self.assertEqual((status,state[0],len(calls)),("STOP_UNVERIFIED",1,2))
+            self.assertIn("禁止重试",notices[-1])
+
+    def test_joint_unconfirmed_history(self):
+        status,state,calls,_,_=self.run_case(0,8,mismatch=True)
+        self.assertEqual((status,state[0],len(calls)),("STOP_UNVERIFIED",0,1))
+
+    def test_joint_overlap_and_duplicate(self):
+        session="2026-12-06 09:00-12:00"
+        key=(session,"A")
+        for slot in ("09:00-12:00","11:00-14:00"):
+            self.assertEqual(simulate({key:1},{"2026-12-06 "+slot:{"B":4}},4)[0],[])
+        self.assertEqual(simulate({key:1},{session:{"A":4}},4)[0],[(key,3)])
+        self.assertEqual(simulate({}, {session:{"A":4}},4,prechecks=[(0,4,7),(1,3,7)]), ([(key,1)],"STOP_DUPLICATE"))
+
+    def test_safety_configuration(self):
+        import os,json
+        from pathlib import Path
+        cfg=json.loads(Path(__file__).with_name("config.json").read_text())
+        self.assertEqual(cfg["mode"],"OFF")
+        self.assertIs(cfg["single_live_test_enabled"],False)
+        self.assertEqual(os.getenv("BOOKING_MODE"),"OFF")
+        self.assertEqual(os.getenv("BOOKING_SUBMIT"),"NO")
+
 if __name__ == "__main__":
     unittest.main()
