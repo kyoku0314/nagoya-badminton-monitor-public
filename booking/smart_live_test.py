@@ -16,11 +16,13 @@ def venue_key(s):
     return "".join(norm(s).split())
 
 def main():
+    print("Stage: configuration", flush=True)
     cfg=json.loads(Path(__file__).with_name("config.json").read_text())
     if cfg["mode"] != "OFF":
         raise ValueError("Test requires OFF")
     today=dt.datetime.now(JST).date()
     if "--shared" in sys.argv:
+        print("Stage: shared snapshot", flush=True)
         snapshot=json.loads(Path("booking_shared_run.json").read_text())
         if not os.environ.get("GITHUB_RUN_ID") or snapshot.get("run_id") != os.environ["GITHUB_RUN_ID"] or snapshot.get("attempt") != os.environ.get("GITHUB_RUN_ATTEMPT"):
             raise ValueError("Snapshot not from current run")
@@ -36,7 +38,9 @@ def main():
         day=dt.date.fromisoformat(row["date"])
         if row["date"] in snapshot["verified_dates"] and row["area"] in cfg["priority_areas"] and (day.weekday()>=5 or row["time"]=="18:00-21:00"):
             groups[(row["date"],row["time"])][venue_key(row["venue"])]=row
+    print("Stage: reservation history", flush=True)
     history, blocked=read_history(include_eligibility=True)
+    print("Stage: candidate planning", flush=True)
     blocked_dates={d for d,v,t in blocked}
     skipped=0
     lines=[]
@@ -66,6 +70,7 @@ def main():
         if failed:
             header += "\n跳过：" + "、".join(failed)
     batches=[header+"\n\n"+ "\n\n".join(lines[i:i+8]) for i in range(0,len(lines),8)] or [header+"\n无符合条件的候选"]
+    print("Stage: Discord delivery", flush=True)
     for message in batches:
         req=urllib.request.Request(os.environ["DISCORD_WEBHOOK_URL"],data=json.dumps({"content":message,"allowed_mentions":{"parse":[]}}).encode(),headers={"Content-Type":"application/json","User-Agent":"BookingLiveTest/1.0"})
         with urllib.request.urlopen(req,timeout=20):
@@ -77,5 +82,6 @@ def main():
 if __name__=="__main__":
     try:
         main()
-    except Exception:
+    except Exception as exc:
+        print("Failure category:", type(exc).__name__, flush=True)
         raise SystemExit("Read-only test failed; no reservation submitted.") from None
