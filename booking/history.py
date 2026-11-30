@@ -33,6 +33,23 @@ def read_history_retry(*, include_eligibility=False, attempts=3):
 def norm(s):
     return unicodedata.normalize("NFKC", s).replace("−", "-").strip()
 
+def select_date_number(page, field, number):
+    locator = page.locator(f'select[name="{field}"]')
+    locator.wait_for(state="visible")
+    options = locator.locator("option").evaluate_all("(opts) => opts.map(o => ({label:o.label,value:o.value,disabled:o.disabled}))")
+    def numeric(label):
+        m = re.fullmatch(r"0*(\d+)\s*[年月日]?", norm(label))
+        return int(m.group(1)) if m else None
+    matches = [o for o in options if not o["disabled"] and numeric(o["label"]) == number]
+    print(f"Date selector {field}: target={number}, options={len(options)}, matches={len(matches)}", flush=True)
+    if len(matches) != 1:
+        raise ValueError("Missing or ambiguous date option")
+    locator.select_option(label=matches[0]["label"])
+    selected = locator.locator("option:checked").evaluate("(o) => o.label")
+    if numeric(selected) != number:
+        raise ValueError("Selected date mismatch")
+    print(f"Date selector {field}: verified {number}", flush=True)
+
 def read_history(*, include_eligibility=False, playwright=None):
     today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
     counts = Counter()
@@ -47,7 +64,7 @@ def read_history(*, include_eligibility=False, playwright=None):
         stage("login ID field", lambda: page.locator('input[name="id"][type="text"]').fill(os.environ["NAGOYA_USER_ID"]))
         stage("login password field", lambda: page.locator('input[name="pass"][type="password"]').fill(os.environ["NAGOYA_PASSWORD"]))
         for field, value in (("year", today.year), ("month", today.month), ("day", today.day)):
-            stage("date selector "+field, lambda: page.locator(f'select[name="{field}"]').select_option(label=str(value)))
+            stage("date selector "+field, lambda: select_date_number(page, field, value))
         stage("history query submit (read only)", lambda: page.locator('input[name="B1"][type="submit"]').click())
         stage("history results navigation", lambda: page.wait_for_url("**/sp06002", timeout=45000))
         for page_index in range(100):
