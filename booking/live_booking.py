@@ -10,6 +10,20 @@ HOME = "https://www.net.city.nagoya.jp/cgi-bin/sp04001"
 def norm(s):
     return unicodedata.normalize("NFKC", s).replace("−", "-").replace(" ", "").replace("\n", "")
 
+def overlaps(a, b):
+    def bounds(t):
+        m = re.fullmatch(r"(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})", norm(t))
+        if not m:
+            raise ValueError("Unverified time range")
+        h, m1, h2, m2 = map(int, m.groups())
+        start, end = h*60+m1, h2*60+m2
+        if not (0 <= h < 24 and 0 <= h2 <= 24 and 0 <= m1 < 60 and 0 <= m2 < 60 and start < end <= 1440):
+            raise ValueError("Invalid time range")
+        return start, end
+    x,y = bounds(a)
+    u,v = bounds(b)
+    return x < v and u < y
+
 def notify(message, embed=None):
     url = os.getenv("DISCORD_WEBHOOK_URL")
     if not url:
@@ -102,7 +116,7 @@ def history_dry_run():
         history, blocked = read_history(include_eligibility=True)
         same = [(v,n) for (d,v,t),n in history.items() if d == target[0] and t == target[2]]
         count = sum(n for v,n in same if norm(v) == norm(target[1]))
-        conflict = False  # Other venues and overlapping times are allowed.
+        conflict = any(d == target[0] and n > 0 and norm(v) != norm(target[1]) and overlaps(t, target[2]) for (d,v,t),n in history.items())
         return count, conflict, any(d == target[0] for d,v,t in blocked)
     import time
     from playwright.sync_api import TimeoutError as PlaywrightTimeout
@@ -173,6 +187,8 @@ def single_live_test():
         history, blocked = read_history(include_eligibility=True)
         if any(d == target[0] for d,v,t in blocked):
             raise ValueError("History restriction")
+        if any(d == target[0] and n > 0 and norm(v) != norm(target[1]) and overlaps(t, target[2]) for (d,v,t),n in history.items()):
+            raise ValueError("Overlapping venue conflict")
         return sum(n for (d,v,t),n in history.items() if d == target[0] and t == target[2] and norm(v) == norm(target[1]))
     try:
         initial = count()
