@@ -46,6 +46,9 @@ def main():
         if not today <= day < today + dt.timedelta(days=cfg["days_ahead"]) or row["date"] not in snapshot["verified_dates"]:
             diag["unverified"]+=1
             reason(row,"日期未验证或超出范围")
+        elif day < today + dt.timedelta(days=3):
+            diag["too_soon"]+=1
+            reason(row,"当天、明天、后天不参与自动预约")
         elif row["area"] not in cfg["priority_areas"]:
             diag["area"]+=1
             reason(row,"非重点区域")
@@ -75,7 +78,7 @@ def main():
     probe_report="未找到可验证候选"
     shadow=Counter({(d,venue_key(v),t):n for (d,v,t),n in history.items()})
     independent="无可测试记录"
-    eligible=[r for r in snapshot["slots"] if r["date"] in snapshot["verified_dates"] and today < dt.date.fromisoformat(r["date"]) < today+dt.timedelta(days=cfg["days_ahead"])]
+    eligible=[r for r in snapshot["slots"] if r["date"] in snapshot["verified_dates"] and today+dt.timedelta(days=3) <= dt.date.fromisoformat(r["date"]) < today+dt.timedelta(days=cfg["days_ahead"])]
     if eligible:
         row=sorted(eligible,key=lambda r:(r["area"] not in cfg["priority_areas"],r["date"],r["venue"]))[0]
         try:
@@ -144,7 +147,7 @@ def main():
     header=f"🧪 **智能预约联合测试｜未预约**\n查询覆盖 {checked}/{cfg['days_ahead']} 天\n电话预约疑似日期已排除（{skipped}个候选时段）。\n以下为候选；实际空余面数及官网上限尚未核实。"
     header += f"\n独立只读验证：{independent}"
     header += f"\n只读验证：{probe_report}｜模拟总新增：{4-budget}面（非实际预约）"
-    header += f"\n空场记录：{diag['rows']}｜非重点区域：{diag['area']}｜时段不符：{diag['time']}｜未验证：{diag['unverified']}\n筛选时段：{len(groups)}｜电话过滤：{skipped}｜场馆冲突：{diag['conflict']}｜已达预约上限：{diag['full']}｜候选：{len(lines)}"
+    header += f"\n空场记录：{diag['rows']}｜近期排除：{diag['too_soon']}｜非重点区域：{diag['area']}｜时段不符：{diag['time']}｜未验证：{diag['unverified']}\n筛选时段：{len(groups)}｜电话过滤：{skipped}｜场馆冲突：{diag['conflict']}｜已达预约上限：{diag['full']}｜候选：{len(lines)}"
     if checked != cfg["days_ahead"]:
         header += "\n⚠️ 未验证日期已跳过，仅分析成功查询日期。"
         failed = sorted(set(snapshot["failed_dates"]))
