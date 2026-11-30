@@ -1,0 +1,31 @@
+name: Booking Joint Conflict Simulation
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        type: choice
+        options: [begin, verify]
+        default: begin
+      suite_id:
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BOOKING_MODE: "OFF"
+      BOOKING_SUBMIT: "NO"
+      GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+      GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      SUITE_ID: ${{ inputs.suite_id }}
+      PHASE: ${{ inputs.phase }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python booking/joint_conflict_test.py "$PHASE"
