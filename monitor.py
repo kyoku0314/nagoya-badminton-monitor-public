@@ -118,7 +118,7 @@ def log_unverified(page, day, source):
     excerpt = " ".join(page.text)[:350]
     print(f"Unverified {source} response for {day}", flush=True)
 
-def main():
+def main(*, snapshot_only=False):
     started = time.monotonic()
     now = dt.datetime.now(JST)
     if not (8 <= now.hour < 24):
@@ -317,6 +317,8 @@ def main():
         failed_dates = remaining
     if browser_session is not None:
         browser_session.close()
+    if snapshot_only:
+        return {"slots": list(found.values()), "verified_dates": sorted(verified_dates), "failed_dates": failed_dates, "date": now.date().isoformat()}
     FAILED_STATE.write_text(json.dumps(failed_dates, ensure_ascii=False, indent=2) + "\n")
     CHECKED_STATE.write_text(json.dumps(sorted(verified_dates), ensure_ascii=False, indent=2) + "\n")
     print(f"Priority backlog for next run: {len(failed_dates)} dates", flush=True)
