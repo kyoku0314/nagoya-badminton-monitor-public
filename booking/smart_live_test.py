@@ -18,7 +18,7 @@ def venue_key(s):
 def main():
     print("Stage: configuration", flush=True)
     cfg=json.loads(Path(__file__).with_name("config.json").read_text())
-    if cfg["mode"] != "OFF":
+    if cfg["mode"] != "OFF" or cfg.get("single_live_test_enabled") is not False or os.getenv("BOOKING_SUBMIT") != "NO" or os.getenv("BOOKING_MODE") != "OFF":
         raise ValueError("Test requires OFF")
     today=dt.datetime.now(JST).date()
     if "--shared" in sys.argv:
@@ -38,7 +38,7 @@ def main():
     for row in snapshot["slots"]:
         day=dt.date.fromisoformat(row["date"])
         diag["rows"]+=1
-        if row["date"] not in snapshot["verified_dates"]:
+        if not today <= day < today + dt.timedelta(days=cfg["days_ahead"]) or row["date"] not in snapshot["verified_dates"]:
             diag["unverified"]+=1
         elif row["area"] not in cfg["priority_areas"]:
             diag["area"]+=1
@@ -60,6 +60,13 @@ def main():
             time.sleep(10)
     print("Stage: candidate planning", flush=True)
     blocked_dates={d for d,v,t in blocked}
+    from live_booking import single_booking, overlaps
+    from smart_simulation import topup_controller
+    from threading import Lock
+    probe_done=False
+    probe_report="未找到可验证候选"
+    shadow=Counter({(d,venue_key(v),t):n for (d,v,t),n in history.items()})
+    budget=4
     skipped=0
     lines=[]
     full_details=[]
@@ -74,7 +81,7 @@ def main():
         if len(existing)>1:
             diag['conflict']+=1
             continue
-        options=[(v,row) for v,row in venues.items() if not existing or v in existing]
+        options=[(v,row) for v,row in venues.items() if (not existing or v in existing) and not any(d==day and n>0 and other!=v and overlaps(t,slot) for (d,other,t),n in shadow.items())]
         if not options:
             diag['conflict']+=1
             continue
@@ -87,9 +94,29 @@ def main():
             d=dt.date.fromisoformat(day)
             full_details.append(f"{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}） {slot}｜{row['area']}・{row['venue']}｜已达预约上限（已有{n}面，上限{limit}面）")
         if room:
+            if not probe_done:
+                probe_done=True
+                try:
+                    single_booking(real=False,probe=True,target=(day,row["venue"],slot,"20","07"))
+                    probe_report="实际候选确认页通过（全地域、全供用）"
+                except (Exception,SystemExit) as exc:
+                    probe_report="候选确认页未核实："+type(exc).__name__
+            key=(day,v,slot)
+            simulated=0
+            if budget and probe_report.startswith("实际候选确认页通过"):
+                before=shadow[key]
+                def mock_submit():
+                    shadow[key]+=1
+                    return "SUCCESS"
+                status=topup_controller(lambda:shadow[key],lambda:1 if shadow[key]-before<budget else 0,mock_submit,print,Lock(),limit)
+                if status!="DONE":
+                    raise ValueError("Simulation stopped")
+                simulated=shadow[key]-before
+                budget-=simulated
             d=dt.date.fromisoformat(day)
-            lines.append(f"**{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}）** {slot.replace(':00','')}\n{row['area']}｜{row['venue']}｜已有{n}面｜最多可补{room}面")
+            lines.append(f"**{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}）** {slot.replace(':00','')}\n{row['area']}｜{row['venue']}｜已有{n}面｜最多可补{room}面｜假设持续有空场，模拟新增{simulated}面")
     header=f"🧪 **智能预约联合测试｜未预约**\n查询覆盖 {checked}/{cfg['days_ahead']} 天\n电话预约疑似日期已排除（{skipped}个候选时段）。\n以下为候选；实际空余面数及官网上限尚未核实。"
+    header += f"\n只读验证：{probe_report}｜模拟总新增：{4-budget}面（非实际预约）"
     header += f"\n空场记录：{diag['rows']}｜非重点区域：{diag['area']}｜时段不符：{diag['time']}｜未验证：{diag['unverified']}\n筛选时段：{len(groups)}｜电话过滤：{skipped}｜场馆冲突：{diag['conflict']}｜已达预约上限：{diag['full']}｜候选：{len(lines)}"
     if checked != cfg["days_ahead"]:
         header += "\n⚠️ 未验证日期已跳过，仅分析成功查询日期。"
