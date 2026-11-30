@@ -36,7 +36,19 @@ def notify(message, embed=None):
     except Exception:
         raise SystemExit("Discord delivery failed; check logs without retrying booking.")
 
-def single_booking(*, real=False, probe=False, expected_count=None, read_count=None, force_timeout=False):
+def single_booking(*, real=False, probe=False, expected_count=None, read_count=None, force_timeout=False, target=None):
+    from datetime import date
+    default = ("2026-12-07", "枇杷島SC第1競技場", "18:00-21:00", "20", "07")
+    target = default if target is None else tuple(target)
+    if real and target != default:
+        raise SystemExit("Generic targets are read-only")
+    day, venue, slot, area_code, facility_code = target
+    parsed = date.fromisoformat(day)
+    if not venue or not overlaps(slot, slot) or not all(re.fullmatch(r"\d{1,4}", x) for x in (area_code, facility_code)):
+        raise ValueError("Invalid target")
+    day_label = f"{parsed.month}月{parsed.day}日"
+    date_value = parsed.strftime("%Y%m%d")
+    venue, slot = norm(venue), norm(slot)
     from pathlib import Path
     cfg = json.loads(Path(__file__).with_name("config.json").read_text())
     if cfg.get("mode") != "OFF" or os.getenv("BOOKING_MODE") != "OFF":
@@ -77,7 +89,7 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
                 else:
                     page.goto(HOME, wait_until="domcontentloaded")
                 print("STAGE: search page loaded", flush=True)
-                for name, value in {"syumoku":"024","month":"12","day":"07","kyoyo1":"07","chiiki":"20"}.items():
+                for name, value in {"syumoku":"024","month":parsed.strftime("%m"),"day":parsed.strftime("%d"),"kyoyo1":facility_code,"chiiki":area_code}.items():
                     stage = "select " + name
                     print(f"STAGE: {stage}", flush=True)
                     field = page.locator(f'select[name="{name}"]')
@@ -108,7 +120,7 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
         matches = []
         for row in rows.all():
             s = norm(row.inner_text())
-            if all(x in s for x in ("枇杷島SC第1競技場","12月7日","18:00-21:00")):
+            if all(x in s for x in (venue,day_label,slot)):
                 matches.append(row)
         if len(matches) != 1:
             raise SystemExit("Target unavailable or ambiguous; no booking.")
@@ -116,13 +128,13 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
         matches[0].locator('input[value="予約画面へ"]').click()
         page.wait_for_url("**/sp04003")
         s = norm(page.locator("body").inner_text())
-        if not all(x in s for x in ("枇杷島SC第1競技場","12月7日","18:00-21:00","バドミントン")):
+        if not all(x in s for x in (venue,day_label,slot,"バドミントン")):
             raise SystemExit("Confirmation mismatch; no booking.")
         form = page.locator('form[name="user"][action="sp04004"]')
         date_fields = page.locator('input[name="ymd"]')
         dates = date_fields.evaluate_all("(els) => els.map(e => e.value)")
         print("Confirmation date fields found:", len(dates))
-        if form.count() != 1 or not dates or set(dates) != {"20261207"}:
+        if form.count() != 1 or not dates or set(dates) != {date_value}:
             raise SystemExit("Date or form mismatch; no booking.")
         print("STAGE: confirmation verified", flush=True)
         for label, selector in (("login ID", 'input[name="id"][type="text"]'), ("password", 'input[name="pass"][type="password"]'), ("submit button", 'a[href*="Check()"] img.sp031a')):
@@ -136,12 +148,12 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
                 from history import read_history
                 print("TEST: pre-submit history using existing Playwright runtime", flush=True)
                 history, blocked = read_history(include_eligibility=True, playwright=p)
-                n = sum(n for (d,v,t),n in history.items() if d == "2026-12-07" and norm(v) == "枇杷島SC第1競技場" and t == "18:00-21:00")
+                n = sum(n for (d,v,t),n in history.items() if d == day and norm(v) == venue and norm(t) == slot)
                 if n != expected_count:
                     raise ValueError("Shared runtime history mismatch")
                 print(f"TEST: shared runtime history verified count={n}", flush=True)
             if not probe and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES":
-                notify("【联机测试｜未预约】枇杷島SC第1競技場 12/07 18:00–21:00")
+                notify(f"【联机测试｜未预约】{venue} {day} {slot}")
             return 1
         uid, password = os.environ["NAGOYA_USER_ID"], os.environ["NAGOYA_PASSWORD"]
         user_field = page.locator('input[name="id"][type="text"]')
