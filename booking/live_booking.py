@@ -20,7 +20,7 @@ def notify(message, embed=None):
     except Exception:
         raise SystemExit("Discord delivery failed; check logs without retrying booking.")
 
-def single_booking(*, real=False):
+def single_booking(*, real=False, probe=False, expected_count=None, read_count=None):
     from pathlib import Path
     cfg = json.loads(Path(__file__).with_name("config.json").read_text())
     if cfg.get("mode") != "OFF" or os.getenv("BOOKING_MODE") != "OFF":
@@ -29,7 +29,7 @@ def single_booking(*, real=False):
     if real:
         if not (cfg.get("single_live_test_enabled") is True and os.getenv("BOOKING_SINGLE_TEST") == "YES" and os.getenv("BOOKING_SUBMIT") == "YES" and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES"):
             raise SystemExit("Single live test disabled")
-    elif os.getenv("BOOKING_SUBMIT") != "NO":
+    elif os.getenv("BOOKING_SUBMIT") != "NO" and not (probe and cfg.get("single_live_test_enabled") is True and os.getenv("BOOKING_SINGLE_TEST") == "YES"):
         raise SystemExit("Read-only operation requires explicit NO")
     if submit and os.getenv("BOOKING_RULES_CONFIRMED") != "YES":
         raise SystemExit("Official automation permission must be confirmed first.")
@@ -83,6 +83,8 @@ def single_booking(*, real=False):
         total = sum(fees)
         print(f"Target confirmation matched. Total: JPY {total}")
         if not submit:
+            if probe:
+                return total
             if os.getenv("BOOKING_HISTORY_DRY_RUN") == "YES":
                 return total
             notify(f"【联机测试｜未预约】枇杷島SC第1競技場 12/07 18:00–21:00，页面费用 ¥{total:,}")
@@ -99,6 +101,8 @@ def single_booking(*, real=False):
         user_field.fill(uid, timeout=5000)
         pass_field.fill(password, timeout=5000)
         page.on("dialog", lambda d: d.accept() if d.type == "confirm" and d.message == "予約しますか？" else d.dismiss())
+        if read_count is None or type(expected_count) is not int or expected_count >= 4 or read_count() != expected_count:
+            raise SystemExit("Pre-submit history mismatch")
         try:
             submit_button.click(timeout=10000)
             page.wait_for_url("**/sp04004", timeout=15000)
@@ -193,9 +197,34 @@ def single_live_test():
         if any(d == target[0] and t == target[2] and norm(v) != norm(target[1]) and n > 0 for (d,v,t),n in history.items()):
             raise ValueError("Venue conflict")
         return sum(n for (d,v,t),n in history.items() if d == target[0] and t == target[2] and norm(v) == norm(target[1]))
-    # Real execution remains deliberately blocked until official limits and
-    # single-court form semantics have been independently verified.
-    raise SystemExit("Live adapter not released: official limit and single-court form unverified")
+    try:
+        initial = count()
+        if initial >= 4:
+            notify(f"已达预约上限（已有{initial}面，上限4面）")
+            return
+        attempted = False
+        def query_free():
+            # Fresh confirmation page, not a cached vacancy count.
+            if attempted:
+                return 0  # Independent live test is strictly one submission.
+            single_booking(real=False, probe=True)
+            return 1
+        def submit_one():
+            nonlocal attempted
+            if attempted:
+                raise ValueError("Duplicate live test submission")
+            attempted = True
+            return single_booking(real=True, expected_count=initial, read_count=count)
+        status = topup_controller(count, query_free, submit_one, lambda m: print(m), Lock(), 4)
+        if status != "DONE":
+            raise ValueError("Unverified result")
+        final = count()
+        if final != initial + int(attempted):
+            raise ValueError("History mismatch")
+        notify(f"单次实战核对完成｜12/07 枇杷島 18–21｜原有{initial}面｜实际已有{final}面")
+    except (Exception, SystemExit):
+        notify("⚠️ 单次实战停止｜预约结果或记录异常｜禁止自动重试，请人工核对")
+        raise SystemExit("Live test stopped") from None
 
 def main():
     if os.getenv("BOOKING_SINGLE_TEST") == "YES":
