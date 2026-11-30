@@ -9,10 +9,11 @@ from playwright.sync_api import sync_playwright
 def norm(s):
     return unicodedata.normalize("NFKC", s).replace("−", "-").strip()
 
-def read_history():
+def read_history(*, include_eligibility=False):
     today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
     counts = Counter()
     seen = set()
+    blocked = set()
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(timezone_id="Asia/Tokyo")
@@ -24,7 +25,7 @@ def read_history():
         page.locator('input[name="B1"][type="submit"]').click()
         page.wait_for_url("**/sp06002")
         for _ in range(100):
-            rows = page.locator("tr").evaluate_all("(rows) => rows.map(r => Array.from(r.children).filter(c => c.tagName === 'TD').map(c => c.innerText))")
+            rows = page.locator("tr").evaluate_all("(rows) => rows.map(r => Array.from(r.children).filter(c => c.tagName === 'TD').map(c => c.innerText + (Array.from(c.querySelectorAll('input,button')).some(b => (b.value || b.innerText || '').trim() === '取消') ? '取消' : '')))")
             found = 0
             for raw in rows:
                 cells = [norm(c) for c in raw]
@@ -43,12 +44,15 @@ def read_history():
                     raise ValueError("Unrecognized reservation row")
                 month, day = map(int, m.groups())
                 d = date(today.year + ((month,day)<(today.month,today.day)),month,day)
-                counts[(d.isoformat(), cells[1], t.group())] += int(cells[5])
+                key = (d.isoformat(), cells[1], t.group())
+                counts[key] += int(cells[5])
+                if "取消" not in cells[9]:
+                    blocked.add(key)
             if not found:
                 raise ValueError("No verified reservation rows")
             next_page = page.locator('input[name="afimage"][type="image"]')
             if next_page.count() == 0:
-                return counts
+                return (counts, blocked) if include_eligibility else counts
             if next_page.count() != 1:
                 raise ValueError("Ambiguous pagination")
             with page.expect_navigation():
