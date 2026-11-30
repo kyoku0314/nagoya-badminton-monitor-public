@@ -18,5 +18,15 @@
   "max_courts_per_session": 4,
   "same_venue_only": true,
   "require_verified_official_limit": true,
-  "require_verified_existing_reservations": true
+  "require_verified_existing_reservations": true,
+  "courts_per_submission": 1,
+  "price_filter_enabled": false,
+  "notify_price": false,
+  "notify_booking_count": true,
+  "notification_group_by": [
+    "date",
+    "venue_id",
+    "time"
+  ],
+  "refresh_history_after_each_submission": true
 }
