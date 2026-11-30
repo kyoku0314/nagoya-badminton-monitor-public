@@ -57,7 +57,73 @@ def notification(results, status="DONE"):
     return "\n".join(f"🧪 模拟预约成功（未真实预约）\n{session} | {venue} | 已预约 {n} 面（模拟新增）"
                      for ((session,venue),n) in results)
 
+def topup_controller(read_history, query_free, submit_one, notify, lock, official_limit):
+    """Dependency-injected controller; only fake adapters are wired in tests."""
+    if not lock.acquire(blocking=False):
+        notify("STOP_BUSY")
+        return "STOP_BUSY"
+    try:
+        if type(official_limit) is not int or official_limit < 1:
+            raise ValueError("UNVERIFIED_LIMIT")
+        cap = min(4, official_limit)
+        def count():
+            n = read_history()
+            if type(n) is not int or n < 0:
+                raise ValueError("UNVERIFIED_HISTORY")
+            return n
+        n = count()
+        for _ in range(4):
+            if n >= cap:
+                notify(f"DONE_HISTORY_{n}")
+                return "DONE"
+            free = query_free()
+            if type(free) is not int or free < 0:
+                raise ValueError("UNVERIFIED_AVAILABILITY")
+            if free == 0:
+                notify(f"DONE_HISTORY_{n}")
+                return "DONE"
+            if count() != n:
+                raise ValueError("PRECHECK_HISTORY_CHANGED")
+            if submit_one() != "SUCCESS":
+                raise ValueError("UNKNOWN_RESULT")
+            fresh = count()
+            if fresh != n + 1:
+                raise ValueError("HISTORY_MISMATCH")
+            n = fresh
+        notify(f"DONE_HISTORY_{n}")
+        return "DONE"
+    except Exception:
+        notify("STOP_UNVERIFIED: 禁止重试")
+        return "STOP_UNVERIFIED"
+    finally:
+        lock.release()
+
 class Tests(unittest.TestCase):
+    def test_controller(self):
+        from threading import Lock
+        for initial in range(6):
+            with self.subTest(initial=initial):
+                state = [initial]
+                messages = []
+                def submit():
+                    state[0] += 1
+                    return "SUCCESS"
+                self.assertEqual(topup_controller(lambda:state[0],lambda:5,submit,messages.append,Lock(),4),"DONE")
+                self.assertEqual(state[0],max(4,initial))
+    def test_controller_busy(self):
+        from threading import Lock
+        lock = Lock()
+        lock.acquire()
+        self.assertEqual(topup_controller(lambda:0,lambda:4,lambda:self.fail("submitted"),lambda m:None,lock,4),"STOP_BUSY")
+        lock.release()
+    def test_controller_mismatch(self):
+        from threading import Lock
+        calls = []
+        messages = []
+        self.assertEqual(topup_controller(lambda:0,lambda:4,lambda:(calls.append(1) or "SUCCESS"),messages.append,Lock(),4),"STOP_UNVERIFIED")
+        self.assertEqual(calls,[1])
+        self.assertIn("禁止重试",messages[-1])
+
     def setUp(self):
         self.s = "2026-12-06 09:00-12:00"
         self.k = (self.s,"東SC")
