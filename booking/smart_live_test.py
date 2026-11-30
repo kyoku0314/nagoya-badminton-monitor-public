@@ -20,10 +20,17 @@ def main():
     if cfg["mode"] != "OFF":
         raise ValueError("Test requires OFF")
     today=dt.datetime.now(JST).date()
-    snapshot=scan_monitor(snapshot_only=True)
+    if "--shared" in sys.argv:
+        snapshot=json.loads(Path("booking_shared_run.json").read_text())
+        if not os.environ.get("GITHUB_RUN_ID") or snapshot.get("run_id") != os.environ["GITHUB_RUN_ID"] or snapshot.get("attempt") != os.environ.get("GITHUB_RUN_ATTEMPT"):
+            raise ValueError("Snapshot not from current run")
+    else:
+        snapshot=scan_monitor(snapshot_only=True)
     if not snapshot or snapshot["date"] != today.isoformat():
         raise ValueError("No current scan")
     checked=len(set(snapshot["verified_dates"]))
+    if checked == 0:
+        raise ValueError("No verified dates")
     groups=defaultdict(dict)
     for row in snapshot["slots"]:
         day=dt.date.fromisoformat(row["date"])
