@@ -52,19 +52,20 @@ def main():
         if room:
             d=dt.date.fromisoformat(day)
             lines.append(f"**{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}）** {slot.replace(':00','')}\n{row['area']}｜{row['venue']}｜已有{n}面｜最多可补{room}面")
-    if checked != cfg["days_ahead"]:
-        lines=[]
     header=f"🧪 **智能预约联合测试｜未预约**\n查询覆盖 {checked}/{cfg['days_ahead']} 天\n电话预约疑似日期已排除（{skipped}个候选时段）。\n以下为候选；实际空余面数及官网上限尚未核实。"
     if checked != cfg["days_ahead"]:
-        header += "\n⚠️ 查询不完整，停止生成预约方案。"
+        header += "\n⚠️ 未验证日期已跳过，仅分析成功查询日期。"
+        failed = sorted(set(snapshot["failed_dates"]))
+        if failed:
+            header += "\n跳过：" + "、".join(failed)
     batches=[header+"\n\n"+ "\n\n".join(lines[i:i+8]) for i in range(0,len(lines),8)] or [header+"\n无符合条件的候选"]
     for message in batches:
         req=urllib.request.Request(os.environ["DISCORD_WEBHOOK_URL"],data=json.dumps({"content":message,"allowed_mentions":{"parse":[]}}).encode(),headers={"Content-Type":"application/json","User-Agent":"BookingLiveTest/1.0"})
         with urllib.request.urlopen(req,timeout=20):
             pass
     print("Read-only test completed; checked dates:",checked,"candidate sessions:",len(lines))
-    if checked != cfg["days_ahead"]:
-        raise ValueError("Incomplete coverage")
+    if checked == 0:
+        raise ValueError("No verified dates")
 
 if __name__=="__main__":
     try:
