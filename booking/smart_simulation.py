@@ -1,6 +1,27 @@
 """Offline simulation only. No credentials, network or live submission."""
 from collections import Counter
 from datetime import date
+import re
+
+def conflict(session, venue, counts):
+    def parse(s):
+        m = re.fullmatch(r'(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})-(\d{2}):(\d{2})', s)
+        if not m:
+            raise ValueError('Unverified session')
+        d,h,m1,h2,m2 = m.groups()
+        date.fromisoformat(d)
+        h,m1,h2,m2 = map(int,(h,m1,h2,m2))
+        a,b = h*60+m1,h2*60+m2
+        if not (0 <= h < 24 and 0 <= h2 <= 24 and 0 <= m1 < 60 and 0 <= m2 < 60 and 0 <= a < b <= 1440):
+            raise ValueError('Invalid session')
+        return d,a,b
+    d,a,b = parse(session)
+    for (other,v),n in counts.items():
+        if n > 0 and v != venue:
+            day,x,y = parse(other)
+            if day == d and a < y and x < b:
+                return True
+    return False
 import unittest
 
 def simulate(history, availability, limit, *, verified=True, outcomes=(), refreshes=(), prechecks=()):
@@ -17,6 +38,11 @@ def simulate(history, availability, limit, *, verified=True, outcomes=(), refres
         choices = {v:n for v,n in venues.items() if n > 0}
         for venue in sorted(choices, key=lambda v: (counts[(session,v)] == 0, -choices[v], v)):
             key = (session, venue)
+            try:
+                if conflict(session, venue, counts):
+                    continue
+            except ValueError:
+                return list(results.items()), 'STOP_UNVERIFIED_SESSION'
             free = choices[venue]
             while counts[key] < cap and free > 0:
                 if sum(results.values()) >= 4:
@@ -140,18 +166,18 @@ class Tests(unittest.TestCase):
         result,status=simulate({},self.a,4,refreshes=[(0,4)])
         self.assertIn("禁止重试",notification(result,status))
     def test_topup(self):
-        self.assertEqual(simulate({self.k:3},self.a,4)[0],[(self.k,1),((self.s,"別館"),2)])
+        self.assertEqual(simulate({self.k:3},self.a,4)[0],[(self.k,1)])
     def test_full(self):
-        self.assertEqual(simulate({self.k:4},self.a,4)[0], [((self.s,"別館"),2)])
+        self.assertEqual(simulate({self.k:4},self.a,4)[0], [])
     def test_official_cap(self):
-        self.assertEqual(simulate({},self.a,2)[0],[(self.k,2),((self.s,"別館"),2)])
+        self.assertEqual(simulate({},self.a,2)[0],[(self.k,2)])
     def test_unverified(self):
         self.assertEqual(simulate({},self.a,None)[0],[])
     def test_unknown(self):
         self.assertEqual(simulate({},self.a,4,outcomes=["SUCCESS","UNKNOWN"]), ([(self.k,1)],"STOP_UNKNOWN"))
     def test_same_venue(self):
         k=(self.s,"別館")
-        self.assertEqual(simulate({k:1},self.a,4)[0],[(k,2),(self.k,2)])
+        self.assertEqual(simulate({k:1},self.a,4)[0],[(k,2)])
     def test_no_price(self):
         self.assertIn("已预约 4 面",notification(simulate({},self.a,4)[0]))
     def test_refresh_stops_when_empty(self):
@@ -160,8 +186,12 @@ class Tests(unittest.TestCase):
         self.assertEqual(simulate({},self.a,4,refreshes=[(0,4)])[1],"STOP_UNVERIFIED_HISTORY")
     def test_refresh_missing(self):
         self.assertEqual(simulate({},self.a,4,refreshes=[None])[0],[])
+    def test_partial_overlap(self):
+        self.assertEqual(simulate({self.k:1},{"2026-12-06 11:00-14:00":{"別館":4}},4)[0],[])
+    def test_adjacent_allowed(self):
+        self.assertEqual(sum(n for _,n in simulate({self.k:1},{"2026-12-06 12:00-15:00":{"別館":4}},4)[0]),4)
     def test_conflict(self):
-        self.assertEqual(sum(n for _,n in simulate({self.k:1,(self.s,"別館"):1},self.a,4)[0]),4)
+        self.assertEqual(sum(n for _,n in simulate({self.k:1,(self.s,"別館"):1},self.a,4)[0]),0)
 
 if __name__ == "__main__":
     unittest.main()
