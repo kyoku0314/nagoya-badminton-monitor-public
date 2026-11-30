@@ -1,0 +1,38 @@
+name: Booking Final Safety Regression
+on:
+  workflow_dispatch:
+    inputs:
+      cloud_simulation:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BOOKING_MODE: "OFF"
+      BOOKING_SUBMIT: "NO"
+      GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+      GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check disabled configuration
+        run: python -c 'import json; c=json.load(open("booking/config.json")); assert c["mode"]=="OFF" and c["single_live_test_enabled"] is False'
+      - run: python -m compileall -q booking
+      - run: python booking/smart_simulation.py
+      - run: python booking/test_safety_controller.py
+      - run: python booking/booking.py
+      - if: inputs.cloud_simulation
+        run: |
+          python booking/test_stable_guard.py
+          python booking/cloud_joint_test.py
+          python booking/history_sync_test.py
+          export SUITE_ID="${GITHUB_RUN_ID}${GITHUB_RUN_ATTEMPT}99"
+          python booking/joint_conflict_test.py begin
+          python booking/joint_conflict_test.py verify
