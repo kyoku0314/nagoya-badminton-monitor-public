@@ -5,7 +5,30 @@ from collections import Counter
 from contextlib import nullcontext, ExitStack
 from datetime import datetime, date
 from zoneinfo import ZoneInfo
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
+import time
+
+class HistoryReadError(RuntimeError):
+    pass
+
+def stage(label, operation):
+    print("History stage:", label, flush=True)
+    try:
+        return operation()
+    except Exception as exc:
+        raise HistoryReadError(label + ": " + type(exc).__name__) from None
+
+def read_history_retry(*, include_eligibility=False, attempts=3):
+    for attempt in range(1, attempts+1):
+        try:
+            return read_history(include_eligibility=include_eligibility)
+        except Exception as exc:
+            detail = str(exc) if isinstance(exc, HistoryReadError) else type(exc).__name__
+            print(f"History attempt {attempt}/{attempts} failed: {detail}", flush=True)
+            if attempt == attempts:
+                raise HistoryReadError(detail) from None
+            time.sleep(10)
+
 
 def norm(s):
     return unicodedata.normalize("NFKC", s).replace("−", "-").strip()
@@ -16,17 +39,19 @@ def read_history(*, include_eligibility=False, playwright=None):
     seen = set()
     blocked = set()
     with (nullcontext(playwright) if playwright is not None else sync_playwright()) as p, ExitStack() as cleanup:
-        browser = p.chromium.launch()
+        browser = stage("browser launch", lambda: p.chromium.launch())
         cleanup.callback(browser.close)
         page = browser.new_page(timezone_id="Asia/Tokyo")
-        page.goto("https://www.net.city.nagoya.jp/cgi-bin/sp06001")
-        page.locator('input[name="id"][type="text"]').fill(os.environ["NAGOYA_USER_ID"])
-        page.locator('input[name="pass"][type="password"]').fill(os.environ["NAGOYA_PASSWORD"])
+        stage("official history entry", lambda: page.goto("https://www.net.city.nagoya.jp/cgi-bin/sp06001", wait_until="domcontentloaded", timeout=45000))
+        page.set_default_timeout(30000)
+        stage("login ID field", lambda: page.locator('input[name="id"][type="text"]').fill(os.environ["NAGOYA_USER_ID"]))
+        stage("login password field", lambda: page.locator('input[name="pass"][type="password"]').fill(os.environ["NAGOYA_PASSWORD"]))
         for field, value in (("year", today.year), ("month", today.month), ("day", today.day)):
-            page.locator(f'select[name="{field}"]').select_option(label=str(value))
-        page.locator('input[name="B1"][type="submit"]').click()
-        page.wait_for_url("**/sp06002")
-        for _ in range(100):
+            stage("date selector "+field, lambda: page.locator(f'select[name="{field}"]').select_option(label=str(value)))
+        stage("history query submit (read only)", lambda: page.locator('input[name="B1"][type="submit"]').click())
+        stage("history results navigation", lambda: page.wait_for_url("**/sp06002", timeout=45000))
+        for page_index in range(100):
+            print("History stage: parse page", page_index+1, flush=True)
             rows = page.locator("tr").evaluate_all("(rows) => rows.map(r => Array.from(r.children).filter(c => c.tagName === 'TD').map(c => c.innerText + (Array.from(c.querySelectorAll('input,button')).some(b => (b.value || b.innerText || '').trim() === '取消') ? '取消' : '')))")
             found = 0
             for raw in rows:
@@ -57,8 +82,10 @@ def read_history(*, include_eligibility=False, playwright=None):
                 return (counts, blocked) if include_eligibility else counts
             if next_page.count() != 1:
                 raise ValueError("Ambiguous pagination")
-            with page.expect_navigation():
-                next_page.click()
+            def advance():
+                with page.expect_navigation(timeout=45000):
+                    next_page.click()
+            stage("history pagination", advance)
         raise ValueError("Pagination limit exceeded")
 
 def main():
