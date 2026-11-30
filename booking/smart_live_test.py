@@ -20,6 +20,9 @@ def main():
     cfg=json.loads(Path(__file__).with_name("config.json").read_text())
     if cfg["mode"] != "OFF" or cfg.get("single_live_test_enabled") is not False or os.getenv("BOOKING_SUBMIT") != "NO" or os.getenv("BOOKING_MODE") != "OFF":
         raise ValueError("Test requires OFF")
+    if "--cloud-readonly" in sys.argv and dt.datetime.now(JST).hour < 8:
+        print("SKIPPED_CLOSED: official history not verified; no reservation submitted")
+        return
     today=dt.datetime.now(JST).date()
     min_days=cfg["min_days_ahead"]
     if type(min_days) is not int or not 3 <= min_days < cfg["days_ahead"]:
@@ -82,7 +85,7 @@ def main():
     shadow=Counter({(d,venue_key(v),t):n for (d,v,t),n in history.items()})
     independent="无可测试记录"
     eligible=[r for r in snapshot["slots"] if r["date"] in snapshot["verified_dates"] and today+dt.timedelta(days=min_days) <= dt.date.fromisoformat(r["date"]) < today+dt.timedelta(days=cfg["days_ahead"])]
-    if eligible:
+    if eligible and "--cloud-readonly" not in sys.argv:
         row=sorted(eligible,key=lambda r:(r["area"] not in cfg["priority_areas"],r["date"],r["venue"]))[0]
         try:
             single_booking(real=False,probe=True,target=(row["date"],row["venue"],row["time"],"20","07"))
@@ -126,7 +129,15 @@ def main():
             full_details.append(f"{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}） {slot}｜{row['area']}・{row['venue']}｜已达预约上限（已有{n}面，上限{limit}面）")
         if room:
             reason(row,f"候选通过，已有{n}面")
-            if not probe_done:
+            if "--cloud-readonly" in sys.argv:
+                from stable_guard import StableGuard
+                guard=StableGuard(day,row["venue"],slot)
+                cloud=guard.inspect(n)
+                reason(row,"云端只读状态："+cloud)
+                if cloud=="BLOCKED":
+                    continue
+                probe_report="云端状态只读核对；未提交、未确认锁"
+            if not probe_done and "--cloud-readonly" not in sys.argv:
                 probe_done=True
                 try:
                     single_booking(real=False,probe=True,target=(day,row["venue"],slot,"20","07"))
