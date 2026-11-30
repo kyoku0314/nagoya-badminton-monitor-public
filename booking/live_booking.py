@@ -50,6 +50,7 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page()
+        print("STAGE: open official search", flush=True)
         page.goto(HOME, wait_until="domcontentloaded")
         for name, value in {"syumoku":"024","month":"12","day":"07","kyoyo1":"07","chiiki":"20"}.items():
             field = page.locator(f'select[name="{name}"]')
@@ -67,6 +68,7 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
                 matches.append(row)
         if len(matches) != 1:
             raise SystemExit("Target unavailable or ambiguous; no booking.")
+        print("STAGE: unique target row found", flush=True)
         matches[0].locator('input[value="予約画面へ"]').click()
         page.wait_for_url("**/sp04003")
         s = norm(page.locator("body").inner_text())
@@ -78,6 +80,12 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
         print("Confirmation date fields found:", len(dates))
         if form.count() != 1 or not dates or set(dates) != {"20261207"}:
             raise SystemExit("Date or form mismatch; no booking.")
+        print("STAGE: confirmation verified", flush=True)
+        for label, selector in (("login ID", 'input[name="id"][type="text"]'), ("password", 'input[name="pass"][type="password"]'), ("submit button", 'a[href*="Check()"] img.sp031a')):
+            loc = page.locator(selector)
+            print(f"STAGE: {label} matches={loc.count()}", flush=True)
+            if loc.count() != 1 or not loc.is_visible():
+                raise SystemExit(f"Invalid {label} selector")
         print("Target confirmation matched; price is not a booking condition.")
         if not submit:
             if not probe and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES":
@@ -245,7 +253,40 @@ def history_only_reconcile():
         notify("⚠️ 只读预约核对失败｜禁止重试｜请人工核对官网｜本次未提交")
         raise SystemExit("History reconciliation stopped") from None
 
+def full_readonly_diagnostic():
+    from pathlib import Path
+    from history import read_history
+    cfg = json.loads(Path(__file__).with_name("config.json").read_text())
+    if cfg.get("mode") != "OFF" or cfg.get("single_live_test_enabled") is not False or os.getenv("BOOKING_SUBMIT") != "NO" or os.getenv("BOOKING_MODE") != "OFF":
+        raise SystemExit("Diagnostic requires OFF switches")
+    def count():
+        history, _ = read_history(include_eligibility=True)
+        return sum(n for (d,v,t),n in history.items() if d == "2026-12-07" and norm(v) == "枇杷島SC第1競技場" and t == "18:00-21:00")
+    stage = "initial history"
+    try:
+        before = count()
+        print(f"STAGE: initial count={before}", flush=True)
+        stage = "availability and confirmation selectors"
+        single_booking(real=False, probe=True)
+        stage = "final history"
+        after = count()
+        print(f"STAGE: final count={after}", flush=True)
+        if before != after:
+            raise ValueError("History changed")
+        notify(f"🧪 完整只读诊断通过｜12/07 枇杷島 18–21｜前后均{after}面｜登录框及提交按钮检查通过｜未提交")
+    except (Exception, SystemExit) as exc:
+        reason = type(exc).__name__
+        if isinstance(exc, SystemExit):
+            allowed = ("Invalid login ID selector", "Invalid password selector", "Invalid submit button selector", "Search form differs", "Target unavailable or ambiguous", "Confirmation mismatch", "Date or form mismatch")
+            reason = next((x for x in allowed if str(exc).startswith(x)), reason)
+        print(f"STOP: {stage}: {reason}", flush=True)
+        notify(f"⚠️ 完整只读诊断停止｜{stage}｜{reason}｜未提交，不重试")
+        raise SystemExit("Diagnostic stopped") from None
+
 def main():
+    if os.getenv("BOOKING_FULL_DIAGNOSTIC") == "YES":
+        full_readonly_diagnostic()
+        return
     if os.getenv("BOOKING_HISTORY_ONLY") == "YES":
         history_only_reconcile()
         return
