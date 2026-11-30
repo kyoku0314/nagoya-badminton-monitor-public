@@ -1,5 +1,7 @@
 """Manual single-slot booking. Default dry run; no automatic retries."""
 import os
+import json
+import urllib.request
 import re
 import unicodedata
 from playwright.sync_api import sync_playwright
@@ -7,6 +9,16 @@ from playwright.sync_api import sync_playwright
 HOME = "https://www.net.city.nagoya.jp/cgi-bin/sp04001"
 def norm(s):
     return unicodedata.normalize("NFKC", s).replace("−", "-").replace(" ", "").replace("\n", "")
+
+def notify(message):
+    url = os.getenv("DISCORD_WEBHOOK_URL")
+    if not url:
+        raise SystemExit("Discord webhook not configured.")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=json.dumps({"content":message}).encode(), headers={"Content-Type":"application/json","User-Agent":"BookingCheck/1.0"}), timeout=15) as response:
+            print("Discord notification sent", response.status)
+    except Exception:
+        raise SystemExit("Discord delivery failed; check logs without retrying booking.")
 
 def main():
     submit = os.getenv("BOOKING_SUBMIT") == "YES"
@@ -16,11 +28,12 @@ def main():
         browser = p.chromium.launch()
         page = browser.new_page()
         page.goto(HOME, wait_until="domcontentloaded")
-        for name, value in {"syumoku":"024","month":"12","day":"07","joken":"1","kyoyo1":"07","chiiki":"20"}.items():
+        for name, value in {"syumoku":"024","month":"12","day":"07","kyoyo1":"07","chiiki":"20"}.items():
             field = page.locator(f'select[name="{name}"]')
             if field.count() != 1:
                 raise SystemExit("Search form differs; stopped without booking.")
             field.select_option(value)
+        page.locator('input[name="joken"][value="1"]').check()
         page.get_by_role("button", name="照会", exact=True).click()
         page.wait_for_url("**/sp04002")
         rows = page.locator("tr").filter(has=page.locator('input[value="予約画面へ"]'))
@@ -39,8 +52,19 @@ def main():
         form = page.locator('form[name="user"][action="sp04004"]')
         if form.count() != 1 or form.locator('input[name="ymd"]').input_value() != "20261207":
             raise SystemExit("Date or form mismatch; no booking.")
-        print("Target confirmation matched.")
+        fees = []
+        for row in page.locator("tr").all():
+            cells = row.locator(":scope > td, :scope > th").all_inner_texts()
+            if len(cells) == 2 and "使用料" in norm(cells[0]):
+                m = re.search(r"([0-9,]+)円", norm(cells[1]))
+                if m:
+                    fees.append(int(m.group(1).replace(",", "")))
+        if len(fees) != 2:
+            raise SystemExit("Fee labels not recognized; no booking.")
+        total = sum(fees)
+        print(f"Target confirmation matched. Total: JPY {total}")
         if not submit:
+            notify(f"【联机测试｜未预约】枇杷島SC第1競技場 12/07 18:00–21:00，页面费用 ¥{total:,}")
             print("DRY_RUN: no credentials entered, no booking submitted.")
             return
         uid, password = os.environ["NAGOYA_USER_ID"], os.environ["NAGOYA_PASSWORD"]
@@ -54,7 +78,8 @@ def main():
                 raise RuntimeError("Unconfirmed")
         except Exception:
             raise SystemExit("RESULT_UNKNOWN: check official reservation history manually; do not retry.")
-        print("BOOKING_SUCCESS: verify fees on official reservation result.")
+        notify(f"【预约成功】枇杷島SC第1競技場 12/07 18:00–21:00，确认页费用 ¥{total:,}")
+        print("BOOKING_SUCCESS")
         browser.close()
 
 if __name__ == "__main__":
