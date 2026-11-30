@@ -20,12 +20,17 @@ def notify(message, embed=None):
     except Exception:
         raise SystemExit("Discord delivery failed; check logs without retrying booking.")
 
-def single_booking():
+def single_booking(*, real=False):
     from pathlib import Path
     cfg = json.loads(Path(__file__).with_name("config.json").read_text())
-    if os.getenv("BOOKING_SUBMIT") != "NO" or cfg.get("mode") != "OFF" or os.getenv("BOOKING_MODE") != "OFF":
-        raise SystemExit("Safety gate: only explicit OFF/NO read-only operation permitted")
-    submit = False
+    if cfg.get("mode") != "OFF" or os.getenv("BOOKING_MODE") != "OFF":
+        raise SystemExit("Safety gate: automatic booking must remain OFF")
+    submit = real
+    if real:
+        if not (cfg.get("single_live_test_enabled") is True and os.getenv("BOOKING_SINGLE_TEST") == "YES" and os.getenv("BOOKING_SUBMIT") == "YES" and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES"):
+            raise SystemExit("Single live test disabled")
+    elif os.getenv("BOOKING_SUBMIT") != "NO":
+        raise SystemExit("Read-only operation requires explicit NO")
     if submit and os.getenv("BOOKING_RULES_CONFIRMED") != "YES":
         raise SystemExit("Official automation permission must be confirmed first.")
     with sync_playwright() as p:
@@ -101,9 +106,7 @@ def single_booking():
                 raise RuntimeError("Unconfirmed")
         except Exception:
             raise SystemExit("RESULT_UNKNOWN: check official reservation history manually; do not retry.")
-        notify("🏸 **抢场成功！**", {"title":"🎫  COURT SECURED  |  预约完成","description":"**枇杷島SC第1競技場** · 西区","color": 3066993,"fields":[{"name":"📅 日期","value":"12/07（星期一）","inline":True},{"name":"⏰ 时间","value":"18:00–21:00","inline":True},{"name":"💴 费用明细","value":f"场地 ¥{fees[0]:,}  ＋  附属 ¥{fees[1]:,}","inline":False},{"name":"💰 合计","value":f"**¥{total:,}**","inline":False}],"footer":{"text":"NAGOYA BADMINTON • 官网已受理 · 金额来自确认页"}})
-        print("BOOKING_SUCCESS")
-        browser.close()
+        return "SUCCESS"
 
 def history_dry_run():
     from pathlib import Path
@@ -174,8 +177,30 @@ def history_dry_run():
         notify(f"⚠️ 智能预约只读验证停止｜失败阶段：{stage}｜原因：{reason}｜禁止继续｜自动预约OFF｜未真实预约")
         raise SystemExit("Read-only verification stopped") from None
 
+def single_live_test():
+    from pathlib import Path
+    from history import read_history
+    from smart_simulation import topup_controller
+    from threading import Lock
+    cfg = json.loads(Path(__file__).with_name("config.json").read_text())
+    if not (cfg.get("single_live_test_enabled") is True and cfg.get("mode") == "OFF" and os.getenv("BOOKING_MODE") == "OFF" and os.getenv("BOOKING_SINGLE_TEST") == "YES" and os.getenv("BOOKING_SUBMIT") == "YES" and os.getenv("BOOKING_RULES_CONFIRMED") == "YES" and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES"):
+        raise SystemExit("Single live test disabled or permission unverified")
+    target = ("2026-12-07", "枇杷島SC第1競技場", "18:00-21:00")
+    def count():
+        history, blocked = read_history(include_eligibility=True)
+        if any(d == target[0] for d,v,t in blocked):
+            raise ValueError("History restriction")
+        if any(d == target[0] and t == target[2] and norm(v) != norm(target[1]) and n > 0 for (d,v,t),n in history.items()):
+            raise ValueError("Venue conflict")
+        return sum(n for (d,v,t),n in history.items() if d == target[0] and t == target[2] and norm(v) == norm(target[1]))
+    # Real execution remains deliberately blocked until official limits and
+    # single-court form semantics have been independently verified.
+    raise SystemExit("Live adapter not released: official limit and single-court form unverified")
+
 def main():
-    if os.getenv("BOOKING_HISTORY_DRY_RUN") == "YES":
+    if os.getenv("BOOKING_SINGLE_TEST") == "YES":
+        single_live_test()
+    elif os.getenv("BOOKING_HISTORY_DRY_RUN") == "YES":
         history_dry_run()
     else:
         single_booking()
