@@ -317,6 +317,8 @@ def main(*, snapshot_only=False):
         failed_dates = remaining
     if browser_session is not None:
         browser_session.close()
+    if os.environ.get("BOOKING_SHARED_TEST") == "YES":
+        Path("booking_shared_run.json").write_text(json.dumps({"slots": list(found.values()), "verified_dates": sorted(verified_dates), "failed_dates": failed_dates, "date": now.date().isoformat(), "run_id": os.environ.get("GITHUB_RUN_ID"), "attempt": os.environ.get("GITHUB_RUN_ATTEMPT")}, ensure_ascii=False))
     if snapshot_only:
         return {"slots": list(found.values()), "verified_dates": sorted(verified_dates), "failed_dates": failed_dates, "date": now.date().isoformat()}
     FAILED_STATE.write_text(json.dumps(failed_dates, ensure_ascii=False, indent=2) + "\n")
