@@ -36,11 +36,13 @@ def notify(message, embed=None):
     except Exception:
         raise SystemExit("Discord delivery failed; check logs without retrying booking.")
 
-def single_booking(*, real=False, probe=False, expected_count=None, read_count=None):
+def single_booking(*, real=False, probe=False, expected_count=None, read_count=None, force_timeout=False):
     from pathlib import Path
     cfg = json.loads(Path(__file__).with_name("config.json").read_text())
     if cfg.get("mode") != "OFF" or os.getenv("BOOKING_MODE") != "OFF":
         raise SystemExit("Safety gate: automatic booking must remain OFF")
+    if force_timeout and (real or os.getenv('BOOKING_SUBMIT') != 'NO' or cfg.get('single_live_test_enabled') is not False):
+        raise SystemExit('Forced timeout requires read-only mode')
     submit = real
     if real:
         if not (cfg.get("single_live_test_enabled") is True and os.getenv("BOOKING_SINGLE_TEST") == "YES" and os.getenv("BOOKING_SUBMIT") == "YES" and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES"):
@@ -58,6 +60,9 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
             stage = "official search entry"
             try:
                 print(f"STAGE: query attempt={attempt}", flush=True)
+                if attempt == 1 and force_timeout:
+                    print("TEST: injecting first query timeout", flush=True)
+                    raise QueryTimeout("Synthetic timeout")
                 if attempt == 2:
                     stage = "official homepage"
                     page.goto(PORTAL, wait_until="domcontentloaded")
@@ -127,6 +132,14 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
                 raise SystemExit(f"Invalid {label} selector")
         print("Target confirmation matched; price is not a booking condition.")
         if not submit:
+            if force_timeout:
+                from history import read_history
+                print("TEST: pre-submit history using existing Playwright runtime", flush=True)
+                history, blocked = read_history(include_eligibility=True, playwright=p)
+                n = sum(n for (d,v,t),n in history.items() if d == "2026-12-07" and norm(v) == "枇杷島SC第1競技場" and t == "18:00-21:00")
+                if n != expected_count:
+                    raise ValueError("Shared runtime history mismatch")
+                print(f"TEST: shared runtime history verified count={n}", flush=True)
             if not probe and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES":
                 notify("【联机测试｜未预约】枇杷島SC第1競技場 12/07 18:00–21:00")
             return 1
@@ -141,7 +154,7 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
         user_field.fill(uid, timeout=5000)
         pass_field.fill(password, timeout=5000)
         page.on("dialog", lambda d: d.accept() if d.type == "confirm" and d.message == "予約しますか？" else d.dismiss())
-        if read_count is None or type(expected_count) is not int or expected_count >= 4 or read_count() != expected_count:
+        if read_count is None or type(expected_count) is not int or expected_count >= 4 or read_count(playwright=p) != expected_count:
             raise SystemExit("Pre-submit history mismatch")
         try:
             print("STAGE: submission click starting; do not retry", flush=True)
@@ -232,9 +245,9 @@ def single_live_test():
     if not (cfg.get("single_live_test_enabled") is True and cfg.get("mode") == "OFF" and os.getenv("BOOKING_MODE") == "OFF" and os.getenv("BOOKING_SINGLE_TEST") == "YES" and os.getenv("BOOKING_SUBMIT") == "YES" and os.getenv("BOOKING_RULES_CONFIRMED") == "YES" and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES"):
         raise SystemExit("Single live test disabled or permission unverified")
     target = ("2026-12-07", "枇杷島SC第1競技場", "18:00-21:00")
-    def count():
+    def count(*, playwright=None):
         print("STAGE: read official history", flush=True)
-        history, blocked = read_history(include_eligibility=True)
+        history, blocked = read_history(include_eligibility=True, playwright=playwright)
         if any(d == target[0] for d,v,t in blocked):
             raise ValueError("History restriction")
         if any(d == target[0] and n > 0 and norm(v) != norm(target[1]) and overlaps(t, target[2]) for (d,v,t),n in history.items()):
@@ -306,7 +319,7 @@ def full_readonly_diagnostic():
         before = count()
         print(f"STAGE: initial count={before}", flush=True)
         stage = "availability and confirmation selectors"
-        single_booking(real=False, probe=True)
+        single_booking(real=False, probe=True, expected_count=before, force_timeout=os.getenv("BOOKING_FORCE_TIMEOUT") == "YES")
         stage = "final history"
         after = count()
         print(f"STAGE: final count={after}", flush=True)
