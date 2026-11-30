@@ -1,6 +1,9 @@
 """Read-only history and remote synthetic lock test. No booking imports."""
 import os, json, urllib.request, urllib.error, sys, re
 from pathlib import Path
+from datetime import datetime
+from zoneinfo import ZoneInfo
+import time
 from urllib.parse import urlsplit
 
 class GuardError(Exception):
@@ -27,7 +30,7 @@ def call(action, body):
             return result
     except urllib.error.HTTPError as e:
         raw = e.read(8192).decode("utf-8", "replace")
-        match = re.search(r"(?:error code[: ]+|error\\s+)(1[0-9]{3})\\b", raw, re.I)
+        match = re.search(r"(?:error code[: ]+|error\s+)(1[0-9]{3})\b", raw, re.I)
         ray = e.headers.get("CF-Ray", "")
         ray = ray if re.fullmatch(r"[a-fA-F0-9]+-[A-Z]{3}", ray) else "unavailable"
         category = {401:"authentication rejected",403:"access forbidden; inspect Cloudflare security or Access rules",404:"route missing",429:"rate limited"}.get(e.code,"unexpected HTTP response")
@@ -38,9 +41,34 @@ def call(action, body):
         raise GuardError(f"{action}: invalid JSON response") from None
 
 def notify(message):
-    req = urllib.request.Request(os.environ["DISCORD_WEBHOOK_URL"], data=json.dumps({"content":message,"allowed_mentions":{"parse":[]}}).encode(), headers={"Content-Type":"application/json"})
-    with urllib.request.urlopen(req, timeout=20):
-        pass
+    url = os.environ.get("DISCORD_WEBHOOK_URL", "")
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in ("discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com") or not parts.path.startswith("/api/webhooks/"):
+        raise GuardError("Discord webhook missing or invalid")
+    req = urllib.request.Request(url, data=json.dumps({"content":message,"allowed_mentions":{"parse":[]}}).encode(), headers={"Content-Type":"application/json","User-Agent":"NagoyaBookingGuardDiagnostic/1.0"})
+    for attempt in range(3):
+        try:
+            with urllib.request.build_opener(NoRedirect()).open(req, timeout=20) as response:
+                print("Discord notification HTTP", response.status, flush=True)
+                return
+        except urllib.error.HTTPError as e:
+            detail = f"Discord HTTP {e.code}"
+            retry = e.code == 429 or 500 <= e.code < 600
+            delay = 10
+            if e.code == 429:
+                try:
+                    delay = max(10, float(e.headers.get("Retry-After", "10")))
+                except ValueError:
+                    pass
+                if delay > 60:
+                    retry = False
+        except (urllib.error.URLError, TimeoutError) as e:
+            detail = "Discord network failure: " + type(e).__name__
+            retry, delay = True, 10
+        print(detail, "attempt", attempt+1, flush=True)
+        if not retry or attempt == 2:
+            raise GuardError(detail) from None
+        time.sleep(delay)
 
 def main():
     cfg = json.loads(Path(__file__).with_name("config.json").read_text())
@@ -52,22 +80,34 @@ def main():
     body = {"id":"test-"+os.environ["TEST_ID"],"before":0}
     status = call("/status", body)
     print("Authenticated read-only connectivity verified", flush=True)
-    from history import read_history
-    counts = read_history()
-    print("Official history read-only verified; sessions:", len(counts), flush=True)
     if phase == "begin":
         if status.get("state") is not None:
             raise GuardError("Synthetic ID already exists; use verify or a new ID")
         if call("/begin", body).get("accepted") is not True:
             raise GuardError("Synthetic begin rejected")
-        print("Synthetic pending state saved")
+        guard_result = "模拟锁定已保存"
     else:
         if (status.get("state") or {}).get("phase") != "pending":
             raise GuardError("Expected persisted pending state missing")
         if call("/begin", body).get("accepted") is not False:
             raise GuardError("Duplicate protection failed")
-        notify("🧪 跨运行模拟安全锁定｜官网预约表只读核对成功｜重复请求已阻止｜未真实预约")
-        print("Cross-run duplicate blocked")
+        guard_result = "跨运行锁定保留｜重复请求已阻止"
+    print("Cloudflare synthetic test PASS:", guard_result, flush=True)
+    now = datetime.now(ZoneInfo("Asia/Tokyo"))
+    print("Japan local time:", now.isoformat(), flush=True)
+    if now.hour < 8:
+        history_result = "官网闭站，跳过只读核对（未验证）"
+        print("Official history SKIPPED_CLOSED; not verified", flush=True)
+    else:
+        try:
+            from history import read_history
+            counts = read_history()
+            history_result = f"官网只读核对成功｜{len(counts)}场"
+            print("Official history PASS; sessions:", len(counts), flush=True)
+        except Exception as exc:
+            raise GuardError("Cloudflare PASS; official history FAILED: "+type(exc).__name__) from None
+    notify("🧪 "+guard_result+"｜"+history_result+"｜未执行真实预约")
+    print("Synthetic test complete; real booking prohibited", flush=True)
 
 if __name__ == "__main__":
     try:
@@ -77,6 +117,6 @@ if __name__ == "__main__":
         print("Guard diagnostic failed:", detail, flush=True)
         try:
             notify("⚠️ 预约保护模拟测试异常｜"+detail+"｜未执行真实预约")
-        except Exception:
-            print("Discord alert delivery failed", flush=True)
+        except Exception as alert:
+            print("Discord alert delivery failed:", str(alert) if isinstance(alert, GuardError) else type(alert).__name__, flush=True)
         sys.exit(1)
