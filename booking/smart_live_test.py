@@ -1,0 +1,77 @@
+"""Manual read-only test. Never imports or invokes booking submission."""
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import datetime as dt
+import http.cookiejar
+import urllib.request
+import json
+import os
+import time
+from collections import defaultdict
+from monitor import Parser, fetch, fetch_initial_form, valid_results, parse_results, JST
+from history import read_history, norm
+
+def venue_key(s):
+    return "".join(norm(s).split())
+
+def main():
+    cfg=json.loads(Path(__file__).with_name("config.json").read_text())
+    if cfg["mode"] != "OFF":
+        raise ValueError("Test requires OFF")
+    today=dt.datetime.now(JST).date()
+    history=read_history()
+    jar=http.cookiejar.CookieJar()
+    opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    fields=dict(fetch_initial_form(opener,jar).fields)
+    groups=defaultdict(dict)
+    checked=0
+    for i in range(cfg["days_ahead"]):
+        day=today+dt.timedelta(days=i)
+        weekday=day.weekday()<5
+        fields.update(syumoku="024",joken="1",kyoyo1="05" if weekday else "07",kyoyo2="00",chiiki="20",button="照会",syumokunm="バドミントン",chiikinm="全地域",kyoyo1nm="夜間" if weekday else "全供用",kyoyo2nm="−−",month=day.strftime("%m"),day=day.strftime("%d"))
+        try:
+            page=Parser()
+            page.feed(fetch(opener,"sps04002",fields))
+            if not valid_results(page):
+                raise ValueError("Unverified page")
+            rows=parse_results(page.text,day)
+            checked+=1
+            for row in rows:
+                if row["area"] in cfg["priority_areas"] and (not weekday or row["time"]=="18:00-21:00"):
+                    groups[(row["date"],row["time"])][venue_key(row["venue"])]=row
+        except Exception:
+            pass
+        time.sleep(0.5)
+    lines=[]
+    for (day,slot), venues in sorted(groups.items()):
+        existing=defaultdict(int)
+        for (d,v,t),n in history.items():
+            if d==day and t==slot:
+                existing[venue_key(v)]+=n
+        if len(existing)>1:
+            continue
+        options=[(v,row) for v,row in venues.items() if not existing or v in existing]
+        if not options:
+            continue
+        v,row=sorted(options,key=lambda x:(cfg["priority_areas"].index(x[1]["area"]),x[0]))[0]
+        n=existing.get(v,0)
+        room=max(0,min(4,cfg["max_courts_per_session"])-n)
+        if room:
+            d=dt.date.fromisoformat(day)
+            lines.append(f"**{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}）** {slot.replace(':00','')}\n{row['area']}｜{row['venue']}｜已有{n}面｜最多可补{room}面")
+    header=f"🧪 **智能预约联合测试｜未预约**\n查询覆盖 {checked}/{cfg['days_ahead']} 天\n以下为候选；实际空余面数及官网上限尚未核实。"
+    if checked==0:
+        raise ValueError("No verified dates")
+    batches=[header+"\n\n"+ "\n\n".join(lines[i:i+8]) for i in range(0,len(lines),8)] or [header+"\n无符合条件的候选"]
+    for message in batches:
+        req=urllib.request.Request(os.environ["DISCORD_WEBHOOK_URL"],data=json.dumps({"content":message,"allowed_mentions":{"parse":[]}}).encode(),headers={"Content-Type":"application/json","User-Agent":"BookingLiveTest/1.0"})
+        with urllib.request.urlopen(req,timeout=20):
+            pass
+    print("Read-only test completed; checked dates:",checked,"candidate sessions:",len(lines))
+
+if __name__=="__main__":
+    try:
+        main()
+    except Exception:
+        raise SystemExit("Read-only test failed; no reservation submitted.") from None
