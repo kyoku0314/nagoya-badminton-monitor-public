@@ -21,7 +21,11 @@ def notify(message, embed=None):
         raise SystemExit("Discord delivery failed; check logs without retrying booking.")
 
 def single_booking():
-    submit = os.getenv("BOOKING_SUBMIT") == "YES"
+    from pathlib import Path
+    cfg = json.loads(Path(__file__).with_name("config.json").read_text())
+    if os.getenv("BOOKING_SUBMIT") != "NO" or cfg.get("mode") != "OFF" or os.getenv("BOOKING_MODE") != "OFF":
+        raise SystemExit("Safety gate: only explicit OFF/NO read-only operation permitted")
+    submit = False
     if submit and os.getenv("BOOKING_RULES_CONFIRMED") != "YES":
         raise SystemExit("Official automation permission must be confirmed first.")
     with sync_playwright() as p:
@@ -152,6 +156,17 @@ def history_dry_run():
         stage = "最终预约记录一致性核对"
         if final != after:
             raise ValueError("History changed during second check")
+        from smart_simulation import topup_controller
+        from threading import Lock
+        shadow = [final[0]]
+        messages = []
+        def mock_submit():
+            shadow[0] += 1
+            return "SUCCESS"
+        status = topup_controller(lambda: shadow[0], lambda: 1, mock_submit, messages.append, Lock(), cap)
+        if status != "DONE" or shadow[0] != cap:
+            raise ValueError("Controller simulation mismatch")
+        notify(f"🧪 联合控制器模拟｜官网已有{final[0]}面｜假设持续有空场，模拟最终{shadow[0]}面｜未真实预约")
         notify(f"🧪 智能预约只读验证｜12/07 枇杷島 18–21｜预约表已有{final[0]}面｜本地上限{cap}面｜最多可补{cap-final[0]}面（未核实官网上限及实际空余数量）｜两次确认页及三次预约表核对一致｜未真实预约")
     except (Exception, SystemExit) as exc:
         reason = "预约记录不一致" if isinstance(exc, ValueError) else str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
