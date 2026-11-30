@@ -1,0 +1,18 @@
+{
+  "mode": "OFF",
+  "days_ahead": 30,
+  "timezone": "Asia/Tokyo",
+  "priority_areas": [
+    "昭和区",
+    "東区",
+    "中区",
+    "千種区",
+    "熱田区"
+  ],
+  "weekday_start": "18:00",
+  "weekday_end": "21:00",
+  "weekend_all_day": true,
+  "allow_multiple_same_day": true,
+  "allow_overlaps": true,
+  "max_bookings_per_run": 3
+}
