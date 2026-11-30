@@ -9,9 +9,12 @@ permissions:
 jobs:
   dry-run:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     env:
       BOOKING_SUBMIT: "NO"
+      BOOKING_HISTORY_DRY_RUN: "YES"
+      NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
+      NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
       BOOKING_MODE: "OFF"
       DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
     steps:
