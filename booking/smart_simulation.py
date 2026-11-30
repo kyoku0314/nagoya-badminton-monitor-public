@@ -3,7 +3,7 @@ from collections import Counter
 from datetime import date
 import unittest
 
-def simulate(history, availability, limit, *, verified=True, outcomes=(), refreshes=()):
+def simulate(history, availability, limit, *, verified=True, outcomes=(), refreshes=(), prechecks=()):
     if not verified or type(limit) is not int or limit < 1:
         return [], "UNVERIFIED"
     cap = min(4, limit)
@@ -11,6 +11,8 @@ def simulate(history, availability, limit, *, verified=True, outcomes=(), refres
     results = Counter()
     outcomes = iter(outcomes)
     refreshes = iter(refreshes)
+    prechecks = iter(prechecks)
+    submitted = set()
     for session, venues in sorted(availability.items()):
         existing = {v for (s,v), n in counts.items() if s == session and n > 0}
         if len(existing) > 1:
@@ -23,6 +25,16 @@ def simulate(history, availability, limit, *, verified=True, outcomes=(), refres
         for _ in range(min(choices[venue], max(0,cap-counts[key]))):
             if sum(results.values()) >= 4:
                 return list(results.items()), "RUN_LIMIT"
+            # Mock independent fresh read before each submission.
+            check = next(prechecks, (counts[key], choices[venue]-results[key], results[key]))
+            if check is None or check[0] != counts[key]:
+                return list(results.items()), "STOP_PRECHECK_HISTORY"
+            if check[1] <= 0 or check[0] >= cap:
+                break
+            identity = (key, check[2])
+            if identity in submitted:
+                return list(results.items()), "STOP_DUPLICATE"
+            submitted.add(identity)
             outcome = next(outcomes, "SUCCESS")
             if outcome != "SUCCESS":
                 return list(results.items()), "STOP_" + outcome
@@ -46,6 +58,17 @@ class Tests(unittest.TestCase):
         self.s = "2026-12-06 09:00-12:00"
         self.k = (self.s,"東SC")
         self.a = {self.s:{"東SC":5,"別館":2}}
+    def test_seven_cases(self):
+        for existing, free, expected in [(0,5,4),(1,3,3),(2,1,1),(2,4,2),(3,2,1),(4,3,0),(5,2,0)]:
+            with self.subTest(existing=existing, free=free):
+                result, status = simulate({self.k:existing},{self.s:{"東SC":free}},4)
+                self.assertEqual(sum(n for _,n in result),expected)
+    def test_precheck_empty(self):
+        self.assertEqual(simulate({},self.a,4,prechecks=[(0,0,0)])[0],[])
+    def test_precheck_changed(self):
+        self.assertEqual(simulate({},self.a,4,prechecks=[(1,4,0)])[1],"STOP_PRECHECK_HISTORY")
+    def test_duplicate(self):
+        self.assertEqual(simulate({},self.a,4,prechecks=[(0,5,1),(1,4,1)])[1],"STOP_DUPLICATE")
     def test_topup(self):
         self.assertEqual(simulate({self.k:3},self.a,4)[0],[(self.k,1)])
     def test_full(self):
