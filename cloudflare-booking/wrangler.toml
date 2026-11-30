@@ -1,0 +1,9 @@
+name = "nagoya-booking-guard"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+[[durable_objects.bindings]]
+name = "GUARD"
+class_name = "BookingGuard"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BookingGuard"]
