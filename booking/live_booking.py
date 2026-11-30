@@ -50,7 +50,10 @@ def main():
         if not all(x in s for x in ("枇杷島SC第1競技場","12月7日","18:00-21:00","バドミントン")):
             raise SystemExit("Confirmation mismatch; no booking.")
         form = page.locator('form[name="user"][action="sp04004"]')
-        if form.count() != 1 or form.locator('input[name="ymd"]').input_value() != "20261207":
+        date_fields = page.locator('input[name="ymd"]')
+        dates = date_fields.evaluate_all("(els) => els.map(e => e.value)")
+        print("Confirmation date fields found:", len(dates))
+        if form.count() != 1 or not dates or set(dates) != {"20261207"}:
             raise SystemExit("Date or form mismatch; no booking.")
         fees = []
         for row in page.locator("tr").all():
