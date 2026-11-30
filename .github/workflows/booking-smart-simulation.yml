@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/booking-smart-simulation.yml'
       - 'booking/smart_simulation.py'
+      - 'booking/persistent_guard.py'
+      - 'booking/test_persistent_guard.py'
 concurrency:
   group: nagoya-booking-shared
   cancel-in-progress: false
@@ -23,3 +25,5 @@ jobs:
         with:
           python-version: '3.12'
       - run: python booking/smart_simulation.py -v
+
+      - run: python booking/test_persistent_guard.py -v
