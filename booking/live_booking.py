@@ -20,7 +20,7 @@ def notify(message, embed=None):
     except Exception:
         raise SystemExit("Discord delivery failed; check logs without retrying booking.")
 
-def main():
+def single_booking():
     submit = os.getenv("BOOKING_SUBMIT") == "YES"
     if submit and os.getenv("BOOKING_RULES_CONFIRMED") != "YES":
         raise SystemExit("Official automation permission must be confirmed first.")
@@ -74,6 +74,8 @@ def main():
         total = sum(fees)
         print(f"Target confirmation matched. Total: JPY {total}")
         if not submit:
+            if os.getenv("BOOKING_HISTORY_DRY_RUN") == "YES":
+                return total
             notify(f"【联机测试｜未预约】枇杷島SC第1競技場 12/07 18:00–21:00，页面费用 ¥{total:,}")
             print("DRY_RUN: no credentials entered, no booking submitted.")
             return
@@ -98,6 +100,44 @@ def main():
         notify("🏸 **抢场成功！**", {"title":"🎫  COURT SECURED  |  预约完成","description":"**枇杷島SC第1競技場** · 西区","color": 3066993,"fields":[{"name":"📅 日期","value":"12/07（星期一）","inline":True},{"name":"⏰ 时间","value":"18:00–21:00","inline":True},{"name":"💴 费用明细","value":f"场地 ¥{fees[0]:,}  ＋  附属 ¥{fees[1]:,}","inline":False},{"name":"💰 合计","value":f"**¥{total:,}**","inline":False}],"footer":{"text":"NAGOYA BADMINTON • 官网已受理 · 金额来自确认页"}})
         print("BOOKING_SUCCESS")
         browser.close()
+
+def history_dry_run():
+    from pathlib import Path
+    from history import read_history
+    cfg = json.loads(Path(__file__).with_name("config.json").read_text())
+    if cfg.get("mode") != "OFF" or os.getenv("BOOKING_SUBMIT") != "NO":
+        raise SystemExit("Read-only test requires OFF and explicit NO")
+    target = ("2026-12-07", "枇杷島SC第1競技場", "18:00-21:00")
+    def read_target():
+        history, blocked = read_history(include_eligibility=True)
+        same = [(v,n) for (d,v,t),n in history.items() if d == target[0] and t == target[2]]
+        count = sum(n for v,n in same if norm(v) == norm(target[1]))
+        conflict = any(norm(v) != norm(target[1]) and n > 0 for v,n in same)
+        return count, conflict, any(d == target[0] for d,v,t in blocked)
+    try:
+        before = read_target()
+        cap = min(4, cfg["max_courts_per_session"])
+        if before[0] >= cap or before[1] or before[2]:
+            notify(f"🧪 只读测试｜12/07 枇杷島 18–21｜已有{before[0]}面｜达到上限或存在预约限制，停止。未预约")
+            return
+        single_booking()
+        after = read_target()
+        if before != after:
+            raise ValueError("History changed during read-only test")
+        single_booking()
+        final = read_target()
+        if final != after:
+            raise ValueError("History changed during second check")
+        notify(f"🧪 智能预约只读验证｜12/07 枇杷島 18–21｜预约表已有{final[0]}面｜本地上限{cap}面｜最多可补{cap-final[0]}面（未核实官网上限及实际空余数量）｜两次确认页及三次预约表核对一致｜未真实预约")
+    except (Exception, SystemExit):
+        notify("⚠️ 智能预约只读验证停止｜预约记录或空场确认异常｜禁止重试｜未真实预约")
+        raise SystemExit("Read-only verification stopped") from None
+
+def main():
+    if os.getenv("BOOKING_HISTORY_DRY_RUN") == "YES":
+        history_dry_run()
+    else:
+        single_booking()
 
 if __name__ == "__main__":
     main()
