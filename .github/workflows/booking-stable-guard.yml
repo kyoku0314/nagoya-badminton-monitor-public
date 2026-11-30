@@ -1,0 +1,38 @@
+name: Booking Stable Guard Rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      official_readonly:
+        description: "Read official history and candidates during opening hours"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BOOKING_MODE: "OFF"
+      BOOKING_SUBMIT: "NO"
+      GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+      GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Stable identity and synthetic cloud safety
+        run: python booking/test_stable_guard.py
+      - name: Install browser for optional read-only scan
+        if: inputs.official_readonly
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Official read-only rehearsal
+        if: inputs.official_readonly
+        env:
+          NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
+          NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
+        run: python booking/smart_live_test.py --cloud-readonly
