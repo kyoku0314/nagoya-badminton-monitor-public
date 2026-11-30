@@ -97,3 +97,5 @@ jobs:
               print("Discord network error:", type(error.reason).__name__)
               raise SystemExit(1)
           PY
+
+# Trigger candidate diagnostics and browser recovery regression.
