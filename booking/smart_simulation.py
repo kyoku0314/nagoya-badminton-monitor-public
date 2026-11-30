@@ -3,13 +3,14 @@ from collections import Counter
 from datetime import date
 import unittest
 
-def simulate(history, availability, limit, *, verified=True, outcomes=()):
+def simulate(history, availability, limit, *, verified=True, outcomes=(), refreshes=()):
     if not verified or type(limit) is not int or limit < 1:
         return [], "UNVERIFIED"
     cap = min(4, limit)
     counts = Counter(history)
     results = Counter()
     outcomes = iter(outcomes)
+    refreshes = iter(refreshes)
     for session, venues in sorted(availability.items()):
         existing = {v for (s,v), n in counts.items() if s == session and n > 0}
         if len(existing) > 1:
@@ -25,13 +26,19 @@ def simulate(history, availability, limit, *, verified=True, outcomes=()):
             outcome = next(outcomes, "SUCCESS")
             if outcome != "SUCCESS":
                 return list(results.items()), "STOP_" + outcome
-            # Simulated independent submission followed by verified history increment.
-            counts[key] += 1
+            # Mock a fresh history and availability read after each single submission.
+            expected = counts[key] + 1
+            fresh = next(refreshes, (expected, choices[venue]-results[key]-1))
+            if fresh is None or fresh[0] != expected:
+                return list(results.items()), "STOP_UNVERIFIED_HISTORY"
+            counts[key] = fresh[0]
             results[key] += 1
+            if fresh[1] <= 0 or counts[key] >= cap:
+                break
     return list(results.items()), "DONE"
 
 def notification(results):
-    return "\n".join(f"🎫 预约成功（模拟） | {session} | {venue} | 已预约 {n} 面"
+    return "\n".join(f"🧪 模拟预约成功（未真实预约）\n{session} | {venue} | 已预约 {n} 面（模拟新增）"
                      for ((session,venue),n) in results)
 
 class Tests(unittest.TestCase):
@@ -54,6 +61,12 @@ class Tests(unittest.TestCase):
         self.assertEqual(simulate({k:1},self.a,4)[0],[(k,2)])
     def test_no_price(self):
         self.assertIn("已预约 4 面",notification(simulate({},self.a,4)[0]))
+    def test_refresh_stops_when_empty(self):
+        self.assertEqual(simulate({},self.a,4,refreshes=[(1,0)])[0],[(self.k,1)])
+    def test_refresh_mismatch(self):
+        self.assertEqual(simulate({},self.a,4,refreshes=[(0,4)])[1],"STOP_UNVERIFIED_HISTORY")
+    def test_refresh_missing(self):
+        self.assertEqual(simulate({},self.a,4,refreshes=[None])[0],[])
     def test_conflict(self):
         self.assertEqual(simulate({self.k:1,(self.s,"別館"):1},self.a,4)[0],[])
 
