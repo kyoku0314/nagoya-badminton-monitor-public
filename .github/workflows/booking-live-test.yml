@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - '.github/workflows/booking-live-test.yml'
+concurrency:
+  group: nagoya-booking-shared
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
