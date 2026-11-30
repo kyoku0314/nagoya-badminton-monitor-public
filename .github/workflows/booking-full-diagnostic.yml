@@ -33,3 +33,5 @@ jobs:
       - run: python booking/live_booking.py
 
 # Trigger read-only timeout recovery verification.
+
+# Revalidate parameterized read-only booking interface; submission remains disabled.
