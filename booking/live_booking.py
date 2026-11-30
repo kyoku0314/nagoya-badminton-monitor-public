@@ -53,7 +53,7 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
         raise SystemExit("Official automation permission must be confirmed first.")
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        for attempt in range(1, 3 if not submit else 2):
+        for attempt in range(1, 3):
             page = browser.new_page()
             page.set_default_timeout(60000)
             page.set_default_navigation_timeout(60000)
@@ -96,10 +96,10 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
                 break
             except QueryTimeout:
                 print(f"TIMEOUT: {stage}; attempt={attempt}; limit=60s", flush=True)
-                if submit or attempt == 2:
+                if attempt == 2:
                     raise
                 page.close()
-                print("RECOVERY: wait 10s then official homepage; read-only", flush=True)
+                print("RECOVERY: wait 10s then official homepage; pre-submit query only", flush=True)
                 time.sleep(10)
             except (Exception, SystemExit) as exc:
                 print(f"STOP: {stage}; {type(exc).__name__}", flush=True)
@@ -256,6 +256,8 @@ def single_live_test():
     try:
         initial = count()
         print(f"STAGE: initial count={initial}", flush=True)
+        if initial != 0:
+            raise SystemExit('Single test requires initial target count zero; do not repeat')
         if initial >= 4:
             notify(f"已达预约上限（已有{initial}面，上限4面）")
             return
