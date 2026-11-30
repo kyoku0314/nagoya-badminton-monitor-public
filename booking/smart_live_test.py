@@ -39,7 +39,17 @@ def main():
         if row["date"] in snapshot["verified_dates"] and row["area"] in cfg["priority_areas"] and (day.weekday()>=5 or row["time"]=="18:00-21:00"):
             groups[(row["date"],row["time"])][venue_key(row["venue"])]=row
     print("Stage: reservation history", flush=True)
-    history, blocked=read_history(include_eligibility=True)
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+    for attempt in range(3):
+        try:
+            history, blocked=read_history(include_eligibility=True)
+            break
+        except (BrowserTimeout, TimeoutError):
+            print(f"History timeout: attempt {attempt+1}/3", flush=True)
+            if attempt == 2:
+                print("Smart planning skipped: history unavailable; no reservation submitted.", flush=True)
+                return
+            time.sleep(10)
     print("Stage: candidate planning", flush=True)
     blocked_dates={d for d,v,t in blocked}
     skipped=0
