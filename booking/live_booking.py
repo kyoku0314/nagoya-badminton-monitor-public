@@ -4,7 +4,9 @@ import json
 import urllib.request
 import re
 import unicodedata
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as QueryTimeout
+import time
+PORTAL = 'https://www.net.city.nagoya.jp/sporec/index.html'
 
 HOME = "https://www.net.city.nagoya.jp/cgi-bin/sp04001"
 def norm(s):
@@ -49,17 +51,54 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
         raise SystemExit("Official automation permission must be confirmed first.")
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_page()
-        print("STAGE: open official search", flush=True)
-        page.goto(HOME, wait_until="domcontentloaded")
-        for name, value in {"syumoku":"024","month":"12","day":"07","kyoyo1":"07","chiiki":"20"}.items():
-            field = page.locator(f'select[name="{name}"]')
-            if field.count() != 1:
-                raise SystemExit("Search form differs; stopped without booking.")
-            field.select_option(value)
-        page.locator('input[name="joken"][value="1"]').check()
-        page.get_by_role("button", name="照会", exact=True).click()
-        page.wait_for_url("**/sp04002")
+        for attempt in range(1, 3 if not submit else 2):
+            page = browser.new_page()
+            page.set_default_timeout(60000)
+            page.set_default_navigation_timeout(60000)
+            stage = "official search entry"
+            try:
+                print(f"STAGE: query attempt={attempt}", flush=True)
+                if attempt == 2:
+                    stage = "official homepage"
+                    page.goto(PORTAL, wait_until="domcontentloaded")
+                    print("STAGE: official homepage loaded", flush=True)
+                    stage = "re-enter search from homepage"
+                    # Follow the official search entry, never reload a stale results page.
+                    entry = page.locator('a[href*="sp04001"]')
+                    if entry.count() != 1:
+                        raise SystemExit("Official homepage search link missing or ambiguous")
+                    entry.click()
+                    page.wait_for_url("**/sp04001")
+                else:
+                    page.goto(HOME, wait_until="domcontentloaded")
+                print("STAGE: search page loaded", flush=True)
+                for name, value in {"syumoku":"024","month":"12","day":"07","kyoyo1":"07","chiiki":"20"}.items():
+                    stage = "select " + name
+                    print(f"STAGE: {stage}", flush=True)
+                    field = page.locator(f'select[name="{name}"]')
+                    field.wait_for(state="visible")
+                    if field.count() != 1:
+                        raise SystemExit("Search form differs; stopped without booking.")
+                    field.select_option(value)
+                stage = "availability checkbox"
+                page.locator('input[name="joken"][value="1"]').check()
+                stage = "click inquiry"
+                print(f"STAGE: {stage}", flush=True)
+                page.get_by_role("button", name="照会", exact=True).click()
+                stage = "wait search results"
+                page.wait_for_url("**/sp04002")
+                print("STAGE: search results loaded", flush=True)
+                break
+            except QueryTimeout:
+                print(f"TIMEOUT: {stage}; attempt={attempt}; limit=60s", flush=True)
+                if submit or attempt == 2:
+                    raise
+                page.close()
+                print("RECOVERY: wait 10s then official homepage; read-only", flush=True)
+                time.sleep(10)
+            except (Exception, SystemExit) as exc:
+                print(f"STOP: {stage}; {type(exc).__name__}", flush=True)
+                raise
         rows = page.locator("tr").filter(has=page.locator('input[value="予約画面へ"]'))
         matches = []
         for row in rows.all():
@@ -280,7 +319,7 @@ def full_readonly_diagnostic():
             allowed = ("Invalid login ID selector", "Invalid password selector", "Invalid submit button selector", "Search form differs", "Target unavailable or ambiguous", "Confirmation mismatch", "Date or form mismatch")
             reason = next((x for x in allowed if str(exc).startswith(x)), reason)
         print(f"STOP: {stage}: {reason}", flush=True)
-        notify(f"⚠️ 完整只读诊断停止｜{stage}｜{reason}｜未提交，不重试")
+        notify(f"⚠️ 完整只读诊断停止｜{stage}｜{reason}｜未提交，停止诊断")
         raise SystemExit("Diagnostic stopped") from None
 
 def main():
