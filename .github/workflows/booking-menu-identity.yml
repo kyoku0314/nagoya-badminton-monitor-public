@@ -25,6 +25,8 @@ jobs:
         if: always()
         with:
           name: public-menu-options
-          path: public_menu_options.json
+          path: |
+            public_menu_options.json
+            public_facility_form.json
           if-no-files-found: ignore
           retention-days: 7
