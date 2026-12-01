@@ -58,46 +58,80 @@ def targeted(history,catalog,names):
     for e in catalog["venues"]:
         for sh,kyo,slot,raw,area in e["codes"]: known[normalized(raw)].add(slot)
     targets=sorted((d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)])
-    if targets:
-        # Observe the actual browser-generated request; block every submission.
+    def facility_query(day,venue,slot):
+        from datetime import date
+        from urllib.parse import parse_qsl
+        d=date.fromisoformat(day)
+        entry=BASE+"sps05001"
+        result_url=BASE+"sps05002"
+        filter_keys=set("syorikbn area kana shselect sisetu smselect syumoku month day time virtline tran_div system1 system2".split())
+        result_keys=set("sisetu syumoku page month day time virtline tran_div system1 system2 sisetunm syumokunm timenm rimon riday sub0".split())
+        selected=None
+        phase="entry"
         with sync_playwright() as p:
             browser=p.chromium.launch()
             try:
-                ctx=browser.new_context()
-                entry=BASE+"sps05001"
+                ctx=browser.new_context(service_workers="block")
                 def intercept(route):
                     req=route.request
-                    if req.url==entry and req.method=="GET":
-                        route.continue_()
-                        return
-                    if req.is_navigation_request() or req.method!="GET":
-                        raw=req.post_data_buffer or b""
-                        pairs=raw.split(b"&") if raw else urlsplit(req.url).query.encode("ascii").split(b"&")
-                        keys=[x.split(b"=",1)[0].decode("ascii",errors="replace") for x in pairs if x]
-                        encoded=b"".join(unquote_to_bytes(x.split(b"=",1)[-1]) for x in pairs if x)
-                        encodings=[]
-                        for enc in ("utf-8","shift_jis","cp932"):
-                            try: encoded.decode(enc); encodings.append(enc)
-                            except UnicodeError: pass
-                        print("BROWSER REQUEST BLOCKED",req.method,urlsplit(req.url).path,"fields",keys,"encoding candidates",encodings,"content-type",req.headers.get("content-type"),flush=True)
-                    route.abort()
+                    allowed=False
+                    if phase=="entry" and req.url==entry and req.method=="GET" and req.is_navigation_request():
+                        allowed=True
+                    elif req.method=="POST" and req.is_navigation_request() and req.headers.get("content-type","").split(";")[0]=="application/x-www-form-urlencoded":
+                        try:
+                            pairs=parse_qsl((req.post_data_buffer or b"").decode("ascii"),keep_blank_values=True,encoding="cp932",errors="strict",strict_parsing=True)
+                            fields=dict(pairs)
+                            unique=len(fields)==len(pairs)
+                            if phase=="filter" and req.url==entry:
+                                allowed=unique and fields.keys()==filter_keys and fields.get("syorikbn")=="05" and fields.get("syumoku")=="024" and fields.get("shselect")=="2" and fields.get("smselect")=="3"
+                            elif phase=="result" and req.url==result_url:
+                                allowed=unique and fields.keys()==result_keys and fields.get("sisetu")==selected and fields.get("syumoku")=="024" and fields.get("month")==d.strftime("%m") and fields.get("day")==d.strftime("%d") and fields.get("rimon")==fields.get("month") and fields.get("riday")==fields.get("day") and fields.get("time")=="1" and fields.get("sub0")=="0" and not fields.get("page","").strip()
+                            print("READONLY REQUEST",phase,req.method,urlsplit(req.url).path,"allowed",allowed,"fields",sorted(fields),flush=True)
+                        except Exception as e:
+                            print("REQUEST VALIDATION FAILED",type(e).__name__,flush=True)
+                    if allowed: route.continue_()
+                    else: route.abort()
                 ctx.route("**/*",intercept)
                 page=ctx.new_page()
                 page.goto(entry,wait_until="domcontentloaded",timeout=25000)
-                print("BROWSER FORM METADATA",page.evaluate("""()=>({charset:document.characterSet,forms:[...document.forms].map(f=>({name:f.name,method:f.method,action:f.getAttribute('action'),acceptCharset:f.acceptCharset,hidden:[...f.elements].filter(e=>e.type==='hidden').map(e=>e.name)})),scripts:[...document.scripts].map(s=>({src:s.getAttribute('src'),inline:s.src?'':s.textContent}))})"""),flush=True)
-                loc=page.locator("form[name=user] select[name=syumoku]")
-                if loc.count()!=1: raise RuntimeError("SPORT_CONTROL_UNVERIFIED")
-                loc.select_option("024",timeout=5000)
-                page.wait_for_timeout(1500)
-            except Exception as e:
-                print("BROWSER CAPTURE",type(e).__name__,flush=True)
+                phase="filter"
+                with page.expect_navigation(url=entry,wait_until="domcontentloaded",timeout=25000) as nav:
+                    page.locator("form[name=user] select[name=syumoku]").select_option("024")
+                if not nav.value or nav.value.status!=200: raise RuntimeError("FILTER_HTTP_FAILED")
+                user=page.locator("form[name=user]")
+                if user.locator("select[name=syumoku]").input_value()!="024": raise RuntimeError("FILTER_UNVERIFIED")
+                opts=user.locator("select[name=sisetu] option").evaluate_all("xs=>xs.map(o=>({value:o.value,label:o.textContent,disabled:o.disabled}))")
+                matches=[o for o in opts if normalized(o["label"])==normalized(venue) and re.fullmatch(r"[0-9]{4}",o["value"]) and o["value"]!="0000" and not o["disabled"]]
+                print("FACILITY OPTIONS",len(opts),"MATCHES",len(matches),flush=True)
+                if len(matches)!=1: raise RuntimeError("FACILITY_NOT_UNIQUE")
+                selected=matches[0]["value"]
+                for name,value in (("sisetu",selected),("month",d.strftime("%m")),("day",d.strftime("%d")),("time","1")):
+                    user.locator("select[name="+name+"]").select_option(value)
+                phase="result"
+                with page.expect_navigation(url=result_url,wait_until="domcontentloaded",timeout=25000) as nav:
+                    page.evaluate("()=>Check()")
+                if not nav.value or nav.value.status!=200: raise RuntimeError("RESULT_HTTP_FAILED")
+                html=page.content()
+                coded=page.locator("form:has(input[name=sh_cd])").count()
+                body=page.locator("body").inner_text()
+                print("FACILITY RESULT coded forms",coded,"no vacancy marker",bool(re.search(r"空きがありません|空き施設がありません|該当する施設がありません",body)),flush=True)
+                inert=browser.new_context(java_script_enabled=False)
+                inert.route("**/*",lambda r:r.abort())
+                rows=extract(inert.new_page(),html,day)
+                print("FACILITY PARSED",len(rows),"venue matches",sum(r[1]==normalized(venue) for r in rows),"slot matches",sum(r[1]==normalized(venue) and r[4]==slot for r in rows),flush=True)
+                return rows
             finally: browser.close()
     # Reuse the existing verified date-query implementation, only for target dates.
     # No persistent cache is assumed to exist; share each fetched day across targets.
     rows_by_day={}
     results=[]
     for index,(day,venue,slot) in enumerate(targets):
-        if day not in rows_by_day:
+        try:
+            facility_rows=facility_query(day,venue,slot)
+        except Exception as e:
+            print("FACILITY QUERY FAILED",type(e).__name__,flush=True)
+            facility_rows=[]
+        if not any(r[1]==normalized(venue) and r[4]==slot for r in facility_rows) and day not in rows_by_day:
             try:
                 html=query(day)
                 with sync_playwright() as p:
@@ -110,7 +144,8 @@ def targeted(history,catalog,names):
             except Exception as e:
                 print("DATE FALLBACK FAILED",type(e).__name__,flush=True)
                 rows_by_day[day]=[]
-        rows=rows_by_day[day]
+        rows=facility_rows+rows_by_day.get(day,[])
+        print("RESULT DIAGNOSTIC",len(rows),"venue matches",sum(r[1]==normalized(venue) for r in rows),"slot matches",sum(r[1]==normalized(venue) and r[4]==slot for r in rows),flush=True)
         matches=[r for r in rows if r[1]==normalized(venue) and r[4]==slot]
         pairs={(r[2],r[3]) for r in matches}
         if len(pairs)==1:
