@@ -285,11 +285,11 @@ def targeted(history,catalog,names):
                 query_counts["cache_hits"]+=1
             cells,selected=calendar_cache[key]
             matrix_status[(day,venue,slot)]=cells.get((day,slot),{}).get("status","MATRIX_PARSE_FAILED")
-            from identity_reconcile import public_pairs,reconcile
+            from identity_reconcile import cross_date_pairs,reconcile
             flat=[{"date":k[0],"slot":k[1],**v} for k,v in sorted(cells.items())]
-            pp=public_pairs(flat,slot,selected)
+            pp,conflict=cross_date_pairs(flat,slot,selected,day)
             bp=sorted({(sh,kyo) for e in catalog["venues"] for sh,kyo,t,raw,area in e["codes"] if normalized(raw)==normalized(venue) and t==slot})
-            state=reconcile(pp,bp,(day,venue,slot) in history)
+            state="CONFLICT" if conflict else reconcile(pp,bp,(day,venue,slot) in history)
             identity_reports.append({"date":day,"venue":venue,"slot":slot,"public_pairs":pp,"booking_candidates":bp,"state":state,"booking_authorized":False})
             print("IDENTITY STATE",state,flush=True)
             diagnostics.append({"identity_reports":identity_reports.copy()})
