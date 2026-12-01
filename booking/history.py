@@ -50,7 +50,7 @@ def select_date_number(page, field, number):
         raise ValueError("Selected date mismatch")
     print(f"Date selector {field}: verified {number}", flush=True)
 
-def read_history(*, include_eligibility=False, playwright=None):
+def read_history(*, include_eligibility=False, playwright=None, identity_rows=None):
     today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
     counts = Counter()
     seen = set()
@@ -70,6 +70,22 @@ def read_history(*, include_eligibility=False, playwright=None):
         for page_index in range(100):
             print("History stage: parse page", page_index+1, flush=True)
             rows = page.locator("tr").evaluate_all("(rows) => rows.map(r => Array.from(r.children).filter(c => c.tagName === 'TD').map(c => c.innerText + (Array.from(c.querySelectorAll('input,button')).some(b => (b.value || b.innerText || '').trim() === '取消') ? '取消' : '')))")
+            if identity_rows is not None:
+                identity_rows.extend(page.locator("tr").evaluate_all("""rows => rows.filter(r => r.cells.length === 11 && /^[0-9]+$/.test(r.cells[0].innerText.trim())).map(r => ({
+                  number: Number(r.cells[0].innerText.trim()),
+                  venue: r.cells[1].innerText.trim(),
+                  sport: r.cells[2].innerText.trim(),
+                  fields: [r,...r.querySelectorAll('[data-facility-id],[data-arena-id],[data-slot-id],input[name]')].flatMap(e => {
+                    const out = [];
+                    for (const k of ['facility','arena','slot']) {
+                      const v=e.getAttribute('data-'+k+'-id');
+                      if(v!==null) out.push([k,v]);
+                    }
+                    const names={facility_id:'facility',arena_id:'arena',slot_id:'slot'};
+                    if(Object.hasOwn(names,e.name)) out.push([names[e.name],e.value]);
+                    return out;
+                  })
+                }))"""))
             found = 0
             for raw in rows:
                 cells = [norm(c) for c in raw]
