@@ -50,6 +50,36 @@ def network_detail(exc):
         return "URL_REASON_"+type(reason).__name__+"_ERRNO_"+str(getattr(reason,"errno",None))
     return type(exc).__name__
 
+def matrix_cells(page,day):
+    from datetime import date,timedelta
+    start=date.fromisoformat(day)
+    tables=page.evaluate("""()=>[...document.tables].map(t=>[...t.rows].map(r=>[...r.cells].map(c=>({text:c.innerText,links:[...c.querySelectorAll('a')].map(a=>({text:a.innerText,href:a.getAttribute('href'),onclick:a.getAttribute('onclick')}))}))))""")
+    cells={}
+    for table in tables:
+        slots={}
+        for row in table:
+            for i,cell in enumerate(row):
+                s=normalized(cell["text"])
+                m=re.search(r"(\\d{1,2}):(\\d{2})[-−ー~～〜–—](\\d{1,2}):(\\d{2})",s)
+                if m:
+                    h,a,j,b=map(int,m.groups())
+                    slots[i]=f"{h:02}:{a:02}-{j:02}:{b:02}"
+            if not slots or len(row)<max(slots)+1: continue
+            label=normalized(row[0]["text"])
+            if not re.fullmatch(r"\\d{1,2}",label): continue
+            weekday=normalized(row[1]["text"])
+            dates=[start+timedelta(days=i) for i in range(14)]
+            matches=[d for d in dates if d.day==int(label) and "月火水木金土日"[d.weekday()]==weekday]
+            if len(matches)!=1: continue
+            for i,slot in slots.items():
+                cell=row[i]; value=normalized(cell["text"])
+                status="AVAILABLE" if re.fullmatch(r"[1-9]\\d*",value) else "NO_VACANCY" if value in ("×","0") else "UNAVAILABLE_MARK" if value in ("-","−","ー","―","－") else "UNKNOWN"
+                key=(matches[0].isoformat(),slot)
+                item={"status":status,"count":int(value) if status=="AVAILABLE" else 0 if status=="NO_VACANCY" else None,"links":cell["links"]}
+                if key in cells and cells[key]!=item: raise RuntimeError("MATRIX_CONFLICT")
+                cells[key]=item
+    return cells
+
 def targeted(history,catalog,names):
     from public_identity import extract,query
     from monitor import BASE
@@ -57,7 +87,9 @@ def targeted(history,catalog,names):
     known=defaultdict(set)
     for e in catalog["venues"]:
         for sh,kyo,slot,raw,area in e["codes"]: known[normalized(raw)].add(slot)
-    targets=sorted((d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)])
+    targets=sorted(((d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)]),key=lambda x:(normalized(x[1])!=normalized("東SC第1競技場"),x))
+    matrix_status={}
+    diagnostics=[]
     def facility_query(day,venue,slot):
         from datetime import date
         from urllib.parse import parse_qsl
@@ -111,6 +143,14 @@ def targeted(history,catalog,names):
                 with page.expect_navigation(url=result_url,wait_until="domcontentloaded",timeout=25000) as nav:
                     page.evaluate("()=>Check()")
                 if not nav.value or nav.value.status!=200: raise RuntimeError("RESULT_HTTP_FAILED")
+                cells=matrix_cells(page,day)
+                cell=cells.get((day,slot),{"status":"MATRIX_PARSE_FAILED","count":None})
+                matrix_status[(day,venue,slot)]=cell["status"]
+                print("MATRIX TARGET",cell["status"],"count",cell["count"],"cells",len(cells),flush=True)
+                # Capture public link wiring without clicking or interpreting positional arguments as IDs.
+                wiring=page.evaluate("""()=>({scripts:[...document.scripts].map(s=>({src:s.getAttribute("src"),inline:s.src?"":s.textContent})),forms:[...document.forms].map(f=>({action:f.getAttribute("action"),fields:[...f.elements].map(e=>e.name)}))})""")
+                diagnostics.append({"cells":[{"date":k[0],"slot":k[1],**v} for k,v in sorted(cells.items())],"wiring":wiring})
+                Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
                 html=page.content()
                 coded=page.locator("form:has(input[name=sh_cd])").count()
                 body=page.locator("body").inner_text()
@@ -155,7 +195,10 @@ def targeted(history,catalog,names):
                 print("TARGET VERIFIED",index+1,flush=True)
                 continue
         print("TARGET UNRESOLVED",index+1,flush=True)
-        if index==0:
+        if matrix_status.get((day,venue,slot)) in ("NO_VACANCY","UNAVAILABLE_MARK"):
+            print("MATRIX CONFIRMED UNAVAILABLE; identity remains unverified; continue",flush=True)
+            continue
+        if index==0 and matrix_status.get((day,venue,slot))!="AVAILABLE":
             print("PILOT FAILED; remaining targets not attempted",flush=True)
             break
     verified=len({(r[0],r[1],r[4]) for r in results})
