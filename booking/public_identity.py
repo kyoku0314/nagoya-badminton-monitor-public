@@ -30,7 +30,7 @@ def extract(page,html,day):
           const n=walker.currentNode;
           if(!n.parentElement.closest('script,style,select,textarea,[hidden]') && n.parentElement.getClientRects().length && n.textContent.trim()) tokens.push(n.textContent.trim());
         }
-        if(forms.length===1 && ['施設','地域','供用区分'].every(k=>tokens.includes(k))) return {fields,tokens};
+        if(forms.length===1 && ['施設','地域','供用区分'].every(k=>tokens.some(t=>t.normalize('NFKC').trim()===k))) return {fields,tokens};
         block=block.parentElement;
       }
       return {fields,tokens:[]};
@@ -56,7 +56,7 @@ def visible_identity(tokens):
         name,area,period=(tokens[tokens.index(k)+1] for k in labels)
     except IndexError: return None
     if any(not x or x in labels or x=="全地域" or len(x)>120 for x in (name,area,period)): return None
-    times=re.findall(r"([0-9]{1,2}):([0-9]{2})\\s*[-−ー~～〜]\\s*([0-9]{1,2}):([0-9]{2})",period)
+    times=re.findall(r"([0-9]{1,2}):([0-9]{2})\s*[-−ー~～〜–—]\s*([0-9]{1,2}):([0-9]{2})",period)
     if len(times)!=1: return None
     h,m,j,n=map(int,times[0])
     if not (0<=h<24 and 0<=j<=24 and 0<=m<60 and 0<=n<60 and (j<24 or n==0) and h*60+m<j*60+n): return None
