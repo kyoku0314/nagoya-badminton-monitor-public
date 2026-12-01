@@ -20,4 +20,5 @@ jobs:
           python-version: "3.12"
       - run: pip install playwright
       - run: python -m playwright install --with-deps chromium
+      - run: python booking/test_public_identity.py
       - run: python booking/public_identity.py
