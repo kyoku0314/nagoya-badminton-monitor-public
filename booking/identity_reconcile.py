@@ -111,7 +111,50 @@ def structural_selftest():
     assert structural_candidate([bad]+cells[1:],slot,"1401",day)==([],True)
     print("OFFLINE STRUCTURAL CANDIDATE SAFETY PASSED")
 
+def merge_public_anchors(cells, selected, archive):
+    # Archive only explicit public links, never inferred candidates.
+    from datetime import date
+    rows={}
+    for c in cells:
+        for _,code in public_pairs([c],c["slot"],selected):
+            if c["slot"] in SLOTS:
+                rows[(selected,c["date"],c["slot"],code)]=True
+    for row in archive:
+        if not isinstance(row,list) or len(row)!=4: raise ValueError("INVALID_ARCHIVE")
+        facility,day,slot,code=row
+        if not re.fullmatch(r"[0-9]{4}",facility) or slot not in SLOTS or not re.fullmatch(r"[0-9]{2}",code): raise ValueError("INVALID_ARCHIVE")
+        if date.fromisoformat(day).isoformat()!=day: raise ValueError("INVALID_ARCHIVE_DATE")
+        rows[tuple(row)]=True
+    merged=[dict(c,public_identities=list(c.get("public_identities",[]))) for c in cells]
+    bykey={(c["date"],c["slot"]):c for c in merged}
+    for facility,day,slot,code in rows:
+        if facility!=selected: continue
+        if (day,slot) not in bykey:
+            c=dict(date=day,slot=slot,public_identities=[])
+            merged.append(c)
+            bykey[(day,slot)]=c
+        c=bykey[(day,slot)]
+        field=dict(sisetu=facility,rimd=day.replace("-",""),syumoku="024",kyocd=code)
+        if field not in c["public_identities"]: c["public_identities"].append(field)
+    return merged,[list(r) for r in sorted(rows)]
+
+def archive_selftest():
+    day="2026-12-10"
+    slots=sorted(SLOTS)
+    forms=[dict(sisetu="1401",rimd="20261210",syumoku="024",kyocd=k) for k in ("02","10","11","05")]
+    cells=[dict(date=day,slot=s,date_public_forms=forms) for s in slots]
+    archive=[["1401","2026-12-04",s,k] for s,k in zip(slots[:3],("02","10","11"))]
+    merged,saved=merge_public_anchors(cells,"1401",archive)
+    assert structural_candidate(merged,slots[3],"1401",day)==([("1401","05")],False)
+    assert len(saved)==3
+    merged,_=merge_public_anchors(cells,"1401",archive+[["1401","2026-12-05",slots[0],"10"]])
+    assert structural_candidate(merged,slots[3],"1401",day)==([],True)
+    merged,_=merge_public_anchors(cells,"1401",[["0901",d,s,k] for _,d,s,k in archive])
+    assert structural_candidate(merged,slots[3],"1401",day)==([],False)
+    print("OFFLINE PUBLIC ARCHIVE SAFETY PASSED")
+
 def selftest():
+    archive_selftest()
     structural_selftest()
     kita_reference_selftest()
     p=[("1401","05")]
