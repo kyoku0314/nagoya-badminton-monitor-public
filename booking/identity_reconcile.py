@@ -40,7 +40,41 @@ def cross_date_pairs(cells,slot,selected,day):
     if len(matches)>1: return [],True
     return [pair] if len(matches)==1 else [],False
 
+def kita_reference_selftest():
+    # Sanitized historical public calendar, 2026-12-08 through 2026-12-21.
+    # Each anchor was an actual numeric link, not a form-index inference.
+    observed=[
+        ("2026-12-10","09:00-12:00","02"),
+        ("2026-12-16","09:00-12:00","02"),
+        ("2026-12-17","09:00-12:00","02"),
+        ("2026-12-15","12:00-15:00","10"),
+        ("2026-12-09","15:00-18:00","11"),
+        ("2026-12-10","15:00-18:00","11"),
+        ("2026-12-17","15:00-18:00","11"),
+        ("2026-12-08","18:00-21:00","05"),
+    ]
+    def fields(day,code):
+        return dict(sisetu="0901",syumoku="024",rimd=day.replace("-",""),kyocd=code)
+    cells=[dict(date=d,slot=s,public_identities=[fields(d,k)]) for d,s,k in observed]
+    day="2026-12-08"
+    expected={"09:00-12:00":"02","12:00-15:00":"10","15:00-18:00":"11","18:00-21:00":"05"}
+    forms=[fields(day,k) for k in expected.values()]
+    for slot,code in expected.items():
+        target=next((c for c in cells if c["date"]==day and c["slot"]==slot),None)
+        if target is None:
+            target=dict(date=day,slot=slot)
+            cells.append(target)
+        target["date_public_forms"]=forms
+        pairs,conflict=cross_date_pairs(cells,slot,"0901",day)
+        assert not conflict and pairs==[("0901",code)]
+        assert reconcile(pairs,[],True)=="CANDIDATE"
+        assert cross_date_pairs(cells,slot,"1401",day)==([],False)
+    bad=dict(date="2026-12-09",slot="09:00-12:00",public_identities=[fields("2026-12-09","05")])
+    assert cross_date_pairs(cells+[bad],"18:00-21:00","0901",day)==([],True)
+    print("OFFLINE KITA FOUR SLOT REFERENCE PASSED")
+
 def selftest():
+    kita_reference_selftest()
     p=[("1401","05")]
     b=[("1401","05")]
     assert reconcile(p,b,True)=="CANDIDATE"
