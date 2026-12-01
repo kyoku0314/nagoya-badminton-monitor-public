@@ -52,48 +52,75 @@ def network_detail(exc):
 
 def matrix_cells(page,day):
     from datetime import date,timedelta
+    import unicodedata
     start=date.fromisoformat(day)
-    tables=page.evaluate("""() => Array.from(document.querySelectorAll('table'), table =>
-      Array.from(table.rows, row => Array.from(row.cells, cell => ({
-        text: cell.innerText,
-        links: Array.from(cell.querySelectorAll('a'), a => ({
-          text: a.innerText, href: a.getAttribute('href'), onclick: a.getAttribute('onclick')
-        }))
-      })))
-    )""")
+    dates=[start+timedelta(days=i) for i in range(14)]
+    data=page.evaluate("""() => ({
+      tables:Array.from(document.querySelectorAll('table.AKITABLE, table'), t =>
+        Array.from(t.rows,r=>Array.from(r.cells,c=>({text:c.textContent,links:Array.from(c.querySelectorAll('a'),a=>({href:a.getAttribute('href'),onclick:a.getAttribute('onclick')}))})))),
+      forms:Array.from(document.querySelectorAll('form'),f=>({name:f.name,action:f.getAttribute('action'),fields:Object.fromEntries(Array.from(f.elements).filter(e=>['sisetu','kyocd','rimd','syumoku'].includes(e.name)).map(e=>[e.name,e.value]))}))
+    })""")
+    forms={f["name"]:f["fields"] for f in data["forms"] if re.fullmatch(r"SP05003\d+",f["name"]) and (f["action"] or "").lower() in ("sp05003","sps05003")}
+    def norm(s): return re.sub(r"\s+","",unicodedata.normalize("NFKC",s))
+    def slot(s):
+        m=re.search(r"(\d{1,2}):(\d{2})[-−ー~～〜–—](\d{1,2}):(\d{2})",norm(s))
+        return "%02d:%02d-%02d:%02d"%tuple(map(int,m.groups())) if m else None
     cells={}
-    for table in tables:
+    def put(d,t,c):
+        v=norm(c["text"])
+        status="AVAILABLE" if re.fullmatch(r"[1-9]\d*",v) else "NO_VACANCY" if v in ("×","0") else "UNAVAILABLE_MARK" if v in ("-","−","ー","―") else "UNPUBLISHED" if v=="=" else "UNKNOWN"
+        if status=="UNKNOWN": return
+        identities=[]
+        for link in c["links"]:
+            m=re.search(r"document\.(SP05003\d+)\.submit",str(link))
+            if m and m.group(1) in forms:
+                fields=forms[m.group(1)]
+                if fields.get("rimd")==d.strftime("%Y%m%d") and fields.get("syumoku")=="024": identities.append(fields)
+        item={"status":status,"count":int(v) if status=="AVAILABLE" else 0 if status=="NO_VACANCY" else None,"links":c["links"],"public_identities":identities}
+        key=(d.isoformat(),t)
+        if key in cells and cells[key]!=item: raise RuntimeError("MATRIX_CONFLICT")
+        cells[key]=item
+    for table in data["tables"]:
+        if len(table)<2: continue
+        # Desktop: date columns, time rows.
+        for i,row in enumerate(table[:-1]):
+            if not row or not re.fullmatch(r"\d{1,2}月",norm(row[0]["text"])): continue
+            weekdays=table[i+1]
+            columns={}
+            for j,c in enumerate(row[1:],1):
+                v=norm(c["text"])
+                if not v.isdigit() or j>=len(weekdays): continue
+                matches=[d for d in dates if d.day==int(v) and "月火水木金土日"[d.weekday()]==norm(weekdays[j]["text"])]
+                if len(matches)==1: columns[j]=matches[0]
+            for r in table[i+2:]:
+                t=slot(r[0]["text"]) if r else None
+                if t:
+                    for j,d in columns.items():
+                        if j<len(r): put(d,t,r[j])
+        # Mobile: time columns, date rows.
         slots={}
         for row in table:
-            for i,cell in enumerate(row):
-                s=normalized(cell["text"])
-                m=re.search(r"(\\d{1,2}):(\\d{2})[-−ー~～〜–—](\\d{1,2}):(\\d{2})",s)
-                if m:
-                    h,a,j,b=map(int,m.groups())
-                    slots[i]=f"{h:02}:{a:02}-{j:02}:{b:02}"
-            if not slots or len(row)<max(slots)+1: continue
-            label=normalized(row[0]["text"])
-            if not re.fullmatch(r"\\d{1,2}",label): continue
-            weekday=normalized(row[1]["text"])
-            dates=[start+timedelta(days=i) for i in range(14)]
-            matches=[d for d in dates if d.day==int(label) and "月火水木金土日"[d.weekday()]==weekday]
-            if len(matches)!=1: continue
-            for i,slot in slots.items():
-                cell=row[i]; value=normalized(cell["text"])
-                status="AVAILABLE" if re.fullmatch(r"[1-9]\\d*",value) else "NO_VACANCY" if value in ("×","0") else "UNAVAILABLE_MARK" if value in ("-","−","ー","―","－") else "UNKNOWN"
-                key=(matches[0].isoformat(),slot)
-                item={"status":status,"count":int(value) if status=="AVAILABLE" else 0 if status=="NO_VACANCY" else None,"links":cell["links"]}
-                if key in cells and cells[key]!=item: raise RuntimeError("MATRIX_CONFLICT")
-                cells[key]=item
+            for j,c in enumerate(row):
+                t=slot(c["text"])
+                if t: slots[j]=t
+            if len(row)<2 or not norm(row[0]["text"]).isdigit(): continue
+            matches=[d for d in dates if d.day==int(norm(row[0]["text"])) and "月火水木金土日"[d.weekday()]==norm(row[1]["text"])]
+            if len(matches)==1:
+                for j,t in slots.items():
+                    if j<len(row): put(matches[0],t,row[j])
+    # Hidden forms also exist for unavailable dates; retain separately from links.
+    for (ds,t),item in cells.items():
+        item["date_public_forms"]=[f for f in forms.values() if f.get("rimd")==ds.replace("-","") and f.get("syumoku")=="024"]
     return cells
 
 def matrix_selftest():
-    # Synthetic historical fixture transcribed from the user's screenshot, not live data.
-    html="""<table><tr><td>12月</td><td></td><td>０９：００<br>－１２：００（午前）</td><td>１２：００<br>－１５：００（午後１）</td></tr>
-    <tr><td>4</td><td>金</td><td><a href="javascript:void(0)">3</a></td><td>2</td></tr>
-    <tr><td>5</td><td>土</td><td>×</td><td>－</td></tr></table>
-    <table><tr><td>12月</td><td></td><td>１５：００<br>－１８：００（午後２）</td><td>１８：００<br>－２１：００（夜間）</td></tr>
-    <tr><td>4</td><td>金</td><td>2</td><td>×</td></tr></table>"""
+    # Sanitized reconstruction of actual desktop AKITABLE and SP05003 form structure.
+    html="""<form name="SP050030" action="sp05003" method="post"><input name="sisetu" value="1401"><input name="kyocd" value="02"><input name="rimd" value="20261204"><input name="syumoku" value="024"></form>
+    <table class="AKITABLE"><tr><td>12月</td><td>4</td><td>5</td><td>6</td></tr><tr><td></td><td>金</td><td>土</td><td>日</td></tr>
+    <tr><td>０９：００−１２：００（午前）</td><td><a href="JavaScript:CheckReset();document.SP050030.submit();">3</a></td><td>×</td><td>＝</td></tr>
+    <tr><td>１２：００−１５：００（午後１）</td><td>2</td><td>×</td><td>−</td></tr>
+    <tr><td>１５：００−１８：００（午後２）</td><td>2</td><td>×</td><td>×</td></tr>
+    <tr><td>１８：００−２１：００（夜間）</td><td>×</td><td>×</td><td>−</td></tr></table>"""
     with sync_playwright() as p:
         browser=p.chromium.launch()
         try:
@@ -104,9 +131,11 @@ def matrix_selftest():
             cells=matrix_cells(page,"2026-12-04")
             slots=("09:00-12:00","12:00-15:00","15:00-18:00","18:00-21:00")
             assert [cells[("2026-12-04",s)]["count"] for s in slots]==[3,2,2,0]
-            assert cells[("2026-12-05",slots[0])]["status"]=="NO_VACANCY"
-            assert cells[("2026-12-05",slots[1])]["status"]=="UNAVAILABLE_MARK"
-            assert cells[("2026-12-04",slots[0])]["links"]
+            assert cells[("2026-12-04",slots[0])]["public_identities"][0]["sisetu"]=="1401"
+            assert cells[("2026-12-06",slots[0])]["status"]=="UNPUBLISHED"
+            assert cells[("2026-12-06",slots[1])]["status"]=="UNAVAILABLE_MARK"
+            page.set_content("<table><tr><td>12月</td><td></td><td>09:00<br>−12:00</td></tr><tr><td>4</td><td>金</td><td>3</td></tr></table>")
+            assert matrix_cells(page,"2026-12-04")[("2026-12-04",slots[0])]["count"]==3
             print("OFFLINE MATRIX FIXTURE PASSED",flush=True)
         finally: browser.close()
 
@@ -237,7 +266,7 @@ def targeted(history,catalog,names):
                 print("TARGET VERIFIED",index+1,flush=True)
                 continue
         print("TARGET UNRESOLVED",index+1,flush=True)
-        if matrix_status.get((day,venue,slot)) in ("NO_VACANCY","UNAVAILABLE_MARK"):
+        if matrix_status.get((day,venue,slot)) in ("NO_VACANCY","UNAVAILABLE_MARK","UNPUBLISHED"):
             print("MATRIX CONFIRMED UNAVAILABLE; identity remains unverified; continue",flush=True)
             continue
         if index==0 and matrix_status.get((day,venue,slot))!="AVAILABLE":
