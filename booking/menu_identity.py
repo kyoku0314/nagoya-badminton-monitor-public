@@ -150,6 +150,8 @@ def targeted(history,catalog,names):
     matrix_status={}
     diagnostics=[]
     identity_reports=[]
+    calendar_cache={}
+    query_counts=Counter()
     def facility_query(day,venue,slot):
         from datetime import date
         from urllib.parse import parse_qsl
@@ -218,14 +220,7 @@ def targeted(history,catalog,names):
                 print("MATRIX TARGET",cell["status"],"count",cell["count"],"cells",len(cells),flush=True)
                 # Capture public link wiring without clicking or interpreting positional arguments as IDs.
                 wiring=page.evaluate("""()=>({scripts:[...document.scripts].map(s=>({src:s.getAttribute("src"),inline:s.src?"":s.textContent})),forms:[...document.forms].map(f=>({action:f.getAttribute("action"),fields:[...f.elements].map(e=>e.name)}))})""")
-                from identity_reconcile import public_pairs,reconcile
-                flat=[{"date":k[0],"slot":k[1],**v} for k,v in sorted(cells.items())]
-                pp=public_pairs(flat,slot,selected)
-                bp=sorted({(sh,kyo) for e in catalog["venues"] for sh,kyo,t,raw,area in e["codes"] if normalized(raw)==normalized(venue) and t==slot})
-                state=reconcile(pp,bp,(day,venue,slot) in history)
-                identity_reports.append({"date":day,"venue":venue,"slot":slot,"public_pairs":pp,"booking_candidates":bp,"state":state,"booking_authorized":False})
-                print("IDENTITY STATE",state,flush=True)
-                diagnostics.append({"identity_reports":identity_reports.copy()})
+                calendar_cache[(day,normalized(venue))]=(cells,selected)
                 diagnostics.append({"cells":[{"date":k[0],"slot":k[1],**v} for k,v in sorted(cells.items())],"wiring":wiring})
                 Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
                 html=page.content()
@@ -244,13 +239,32 @@ def targeted(history,catalog,names):
     public_pending=[]
     for index,(day,venue,slot) in enumerate(targets):
         try:
-            facility_rows=facility_query(day,venue,slot)
+            key=(day,normalized(venue))
+            if key not in calendar_cache:
+                facility_query(day,venue,slot)
+                query_counts["network_queries"]+=1
+            else:
+                query_counts["cache_hits"]+=1
+            cells,selected=calendar_cache[key]
+            matrix_status[(day,venue,slot)]=cells.get((day,slot),{}).get("status","MATRIX_PARSE_FAILED")
+            from identity_reconcile import public_pairs,reconcile
+            flat=[{"date":k[0],"slot":k[1],**v} for k,v in sorted(cells.items())]
+            pp=public_pairs(flat,slot,selected)
+            bp=sorted({(sh,kyo) for e in catalog["venues"] for sh,kyo,t,raw,area in e["codes"] if normalized(raw)==normalized(venue) and t==slot})
+            state=reconcile(pp,bp,(day,venue,slot) in history)
+            identity_reports.append({"date":day,"venue":venue,"slot":slot,"public_pairs":pp,"booking_candidates":bp,"state":state,"booking_authorized":False})
+            print("IDENTITY STATE",state,flush=True)
+            diagnostics.append({"identity_reports":identity_reports.copy()})
+
+            query_counts[state]+=1
         except Exception as e:
             print("FACILITY QUERY FAILED",type(e).__name__,flush=True)
             traceback.print_exc()
             diagnostics.append({"traceback":traceback.format_exc()})
             Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
-            public_pending.append((day,venue,slot,"QUERY_FAILED"))
+            failure="TIMEOUT" if type(e).__name__=="TimeoutError" else "QUERY_FAILED"
+            query_counts[failure]+=1
+            public_pending.append((day,venue,slot,failure))
             continue
         # The legacy date search only emits available slots; do not retry it for ×.
         status=matrix_status.get((day,venue,slot),"MATRIX_PARSE_FAILED")
@@ -264,7 +278,9 @@ def targeted(history,catalog,names):
           "booking_identity_verified":False} for d,v,s,status in public_pending],
         ensure_ascii=False,indent=2))
 
+    print("IDENTITY SUMMARY",dict(query_counts),flush=True)
     if history!=read_history_retry(): raise RuntimeError("HISTORY_CHANGED_AFTER_TARGET")
+    notify("🧪 只读身份诊断｜成功查询目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜已验证 "+str(query_counts["VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜未预约")
     return verified,len(targets)
 
 def main():
@@ -328,6 +344,6 @@ def main():
     print("Corroborated public facility names:",len(names),flush=True)
     print("History identity diagnostic:",dict(result),flush=True)
     verified,total=targeted(history,catalog,names)
-    notify("🧪 独立场馆只读核对｜全部场馆已检查｜预约身份"+str(verified)+"/"+str(total)+"｜未预约")
+
     if verified!=total: print("INCOMPLETE_BOOKING_IDENTITIES: advisory only; real booking remains disabled",flush=True)
 if __name__=="__main__": main()
