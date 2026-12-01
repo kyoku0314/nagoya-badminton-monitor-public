@@ -1,4 +1,4 @@
-import json,re,time,http.cookiejar,urllib.request
+import json,re,time,http.cookiejar,urllib.request,urllib.error
 from collections import Counter,defaultdict
 from pathlib import Path
 from public_identity import normalized,fetch,NoRedirect,sync_playwright
@@ -28,6 +28,27 @@ def classify(menus,catalog,history):
             result["CATALOG_CANDIDATE_ONLY"]+=1
     return corroborated,result
 
+
+def facility_fetch(opener,path,fields=None):
+    import urllib.parse
+    from monitor import BASE,HEADERS
+    if path not in ("sps05001","sps05002"): raise RuntimeError("READONLY_PATH_DENIED")
+    if path=="sps05002" and fields is None: raise RuntimeError("MISSING_QUERY")
+    headers={**HEADERS,"Referer":BASE+"sps05001","Origin":"https://www.net.city.nagoya.jp"}
+    data=urllib.parse.urlencode(fields,encoding="shift_jis").encode("ascii") if fields is not None else None
+    req=urllib.request.Request(BASE+path,data=data,headers=headers)
+    with opener.open(req,timeout=25) as response:
+        if response.geturl()!=BASE+path: raise RuntimeError("UNEXPECTED_RESPONSE_URL")
+        print("PUBLIC HTTP",path,response.status,flush=True)
+        return response.read().decode("shift_jis",errors="replace")
+
+def network_detail(exc):
+    import urllib.error
+    if isinstance(exc,urllib.error.HTTPError): return "HTTP_"+str(exc.code)
+    if isinstance(exc,urllib.error.URLError):
+        reason=exc.reason
+        return "URL_REASON_"+type(reason).__name__+"_ERRNO_"+str(getattr(reason,"errno",None))
+    return type(exc).__name__
 
 def targeted(history,catalog,names):
     from datetime import date
@@ -64,52 +85,62 @@ def targeted(history,catalog,names):
             for index,(day,venue,slot) in enumerate(sorted(targets)):
                 stage="http_entry"
                 before=len(results)
-                try:
-                    opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-                    print("TARGET STAGE",index+1,stage,flush=True)
-                    page.set_content(fetch(opener,"sps05001"),wait_until="domcontentloaded")
-                    user=form(page,"user",None)
-                    fields=form(page,"user1","sps05001")
-                    if user.get("shselect")!="1" or user.get("smselect")!="1": raise RuntimeError("UNEXPECTED_INITIAL_MODE")
-                    choice(page,"syumoku","024")
-                    for k in ("syorikbn","area","kana","shselect","sisetu","smselect","syumoku","month","day","time"):
-                        if k not in fields or k not in user: raise RuntimeError("MISSING_FILTER_FIELD")
-                        fields[k]=user[k]
-                    fields.update(syorikbn="05",shselect="2",smselect="3",syumoku="024")
-                    stage="http_sport_filter"
-                    print("TARGET STAGE",index+1,stage,flush=True)
-                    page.set_content(fetch(opener,"sps05001",fields),wait_until="domcontentloaded")
-                    stage="filtered_facility"
-                    print("TARGET STAGE",index+1,stage,flush=True)
-                    user=form(page,"user",None)
-                    if user.get("syumoku")!="024" or user.get("smselect") not in ("3","4"): raise RuntimeError("FILTER_NOT_CONFIRMED")
-                    matches=[o for o in options(page,"sisetu") if normalized(o["label"])==normalized(venue) and re.fullmatch(r"[0-9]{4}",o["value"]) and o["value"]!="0000" and not o["disabled"]]
-                    if len(matches)!=1: raise RuntimeError("FACILITY_NOT_UNIQUE")
-                    facility=matches[0]
-                    sport=choice(page,"syumoku","024")
-                    d=date.fromisoformat(day)
-                    month=choice(page,"month",d.strftime("%m"))["value"]
-                    dom=choice(page,"day",d.strftime("%d"))["value"]
-                    period=choice(page,"time","1")
-                    fields=form(page,"entry","sps05002")
-                    if fields.get("sub0")!="0": raise RuntimeError("FORM_BUSY")
-                    updates=dict(sisetu=facility["value"],sisetunm=facility["label"],syumoku="024",syumokunm=sport["label"],page=" ",month=month,rimon=month,day=dom,riday=dom,time="1",timenm=period["label"][3:9])
-                    if not updates.keys()<=fields.keys(): raise RuntimeError("MISSING_QUERY_FIELD")
-                    fields.update(updates)
-                    stage="http_readonly_result"
-                    print("TARGET STAGE",index+1,stage,flush=True)
-                    html=fetch(opener,"sps05002",fields)
-                    stage="extract_identity"
-                    print("TARGET STAGE",index+1,stage,flush=True)
-                    rows=extract(page,html,day)
-                    print("PUBLIC RESULT CODED ROWS",len(rows),flush=True)
-                    matches=[r for r in rows if r[1]==normalized(venue) and r[4]==slot]
-                    pairs={(r[2],r[3]) for r in matches}
-                    if len(pairs)==1:
-                        results.extend(matches)
-                        print("TARGET VERIFIED",flush=True)
-                    else: print("TARGET UNRESOLVED",flush=True)
-                except Exception as e: print("TARGET BLOCKED",stage,type(e).__name__,flush=True)
+                for attempt in range(1,4):
+                    print("TARGET ATTEMPT",index+1,attempt,flush=True)
+                    try:
+                        opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+                        print("TARGET STAGE",index+1,stage,flush=True)
+                        page.set_content(facility_fetch(opener,"sps05001"),wait_until="domcontentloaded")
+                        user=form(page,"user",None)
+                        fields=form(page,"user1","sps05001")
+                        if user.get("shselect")!="1" or user.get("smselect")!="1": raise RuntimeError("UNEXPECTED_INITIAL_MODE")
+                        choice(page,"syumoku","024")
+                        for k in ("syorikbn","area","kana","shselect","sisetu","smselect","syumoku","month","day","time"):
+                            if k not in fields or k not in user: raise RuntimeError("MISSING_FILTER_FIELD")
+                            fields[k]=user[k]
+                        fields.update(syorikbn="05",shselect="2",smselect="3",syumoku="024")
+                        stage="http_sport_filter"
+                        print("TARGET STAGE",index+1,stage,flush=True)
+                        page.set_content(facility_fetch(opener,"sps05001",fields),wait_until="domcontentloaded")
+                        stage="filtered_facility"
+                        print("TARGET STAGE",index+1,stage,flush=True)
+                        user=form(page,"user",None)
+                        if user.get("syumoku")!="024" or user.get("smselect") not in ("3","4"): raise RuntimeError("FILTER_NOT_CONFIRMED")
+                        matches=[o for o in options(page,"sisetu") if normalized(o["label"])==normalized(venue) and re.fullmatch(r"[0-9]{4}",o["value"]) and o["value"]!="0000" and not o["disabled"]]
+                        if len(matches)!=1: raise RuntimeError("FACILITY_NOT_UNIQUE")
+                        facility=matches[0]
+                        sport=choice(page,"syumoku","024")
+                        d=date.fromisoformat(day)
+                        month=choice(page,"month",d.strftime("%m"))["value"]
+                        dom=choice(page,"day",d.strftime("%d"))["value"]
+                        period=choice(page,"time","1")
+                        fields=form(page,"entry","sps05002")
+                        if fields.get("sub0")!="0": raise RuntimeError("FORM_BUSY")
+                        updates=dict(sisetu=facility["value"],sisetunm=facility["label"],syumoku="024",syumokunm=sport["label"],page=" ",month=month,rimon=month,day=dom,riday=dom,time="1",timenm=period["label"][3:9])
+                        if not updates.keys()<=fields.keys(): raise RuntimeError("MISSING_QUERY_FIELD")
+                        fields.update(updates)
+                        stage="http_readonly_result"
+                        print("TARGET STAGE",index+1,stage,flush=True)
+                        html=facility_fetch(opener,"sps05002",fields)
+                        stage="extract_identity"
+                        print("TARGET STAGE",index+1,stage,flush=True)
+                        rows=extract(page,html,day)
+                        print("PUBLIC RESULT CODED ROWS",len(rows),flush=True)
+                        matches=[r for r in rows if r[1]==normalized(venue) and r[4]==slot]
+                        pairs={(r[2],r[3]) for r in matches}
+                        if len(pairs)==1:
+                            results.extend(matches)
+                            print("TARGET VERIFIED",flush=True)
+                        else: print("TARGET UNRESOLVED",flush=True)
+                    except (OSError, urllib.error.URLError) as e:
+                        print("TARGET NETWORK",stage,network_detail(e),flush=True)
+                        if attempt<3:
+                            print("RETRY NEW COOKIE SESSION after 10s",flush=True)
+                            time.sleep(10)
+                            continue
+                    except Exception as e:
+                        print("TARGET BLOCKED",stage,network_detail(e),flush=True)
+                    break
                 if index==0 and len(results)==before:
                     print("PILOT FAILED; remaining targets not attempted",flush=True)
                     break
