@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 from history import read_history_retry, norm
 from safety_controller import safety_config
-from remote_guard_test import notify, NoRedirect
+from remote_guard_test import notify, NoRedirect, GuardError
 from stable_guard import StableGuard
 from safety_controller import preflight
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -121,12 +121,17 @@ def main():
     print("Public venue names:",len(dictionary),"name conflicts:",sum(len(x)>1 for x in byname.values()),"code conflicts:",sum(len(x)>1 for x in reverse.values()),flush=True)
     catalog=json.loads(Path(__file__).with_name("venue_catalog.json").read_text())
     known=defaultdict(set)
-    for entry in catalog["venues"]:
+    age=(today-date.fromisoformat(catalog["observed_date"])).days
+    print("Catalog age days:",age,flush=True)
+    for entry in catalog["venues"] if 0<=age<=7 else []:
         for sh,kyo,slot,raw,area in entry["codes"]:
             known[normalized(raw)].add((sh,kyo,slot))
     for name,entries in dictionary.items():
         for sh,kyo,slot,raw,area in entries:
             known[name].add((sh,kyo,slot))
+    if len(successes)==len(days) and dictionary and all(len(v)==1 for v in byname.values()) and all(len(v)==1 for v in reverse.values()):
+        # Public-only refreshed snapshot; no account data in the artifact.
+        Path("venue_catalog_refresh.json").write_text(json.dumps({"observed_date":today.isoformat(),"venues":[{"name":name,"codes":sorted(entries)} for name,entries in sorted(dictionary.items())]},ensure_ascii=False,indent=2))
     # Cross-date evidence is advisory; no guessed slot codes.
     summary=Counter()
     joint=Counter()
@@ -136,9 +141,11 @@ def main():
         status="BLOCKED_MISSING" if not ids else "BLOCKED_AMBIGUOUS" if len(ids)!=1 or any(len(reverse[i])!=1 for i in ids) or len(matches)>1 else "BLOCKED_SLOT_UNVERIFIED" if not matches else "CANDIDATE_EXACT_ONLY"
         candidates={(sh,kyo) for sh,kyo,t in known[name] if t==slot}
         allcodes={sh for sh,kyo,t in known[name]}
-        if status=="BLOCKED_SLOT_UNVERIFIED" and len(candidates)==1 and len(allcodes)==1:
+        if status=="BLOCKED_SLOT_UNVERIFIED" and len(candidates)==1 and len(allcodes)==1 and allcodes==ids:
             status="CANDIDATE_CROSS_DATE_ONLY"
         summary[status]+=1
+        if status.startswith("BLOCKED"):
+            print("Unresolved identity:",json.dumps({"name":name,"slot":slot,"reason":status},ensure_ascii=False),flush=True)
         count=history[(day,venue,slot)]
         if status not in ("CANDIDATE_EXACT_ONLY","CANDIDATE_CROSS_DATE_ONLY") or type(count) is not int or not 0<=count<4:
             joint["BLOCKED_IDENTITY_OR_CAP"]+=1
@@ -154,7 +161,9 @@ def main():
             result=preflight({"complete":True,"count":count,"captured":captured},local,notify)
             if result["real_submit"] is not False: raise RuntimeError("UNSAFE")
             joint[result["decision"]]+=1
-        except Exception:
+        except Exception as e:
+            detail=str(e) if isinstance(e,GuardError) else ("MISSING_GUARD_ENV" if isinstance(e,KeyError) else type(e).__name__)
+            print("Cloud check failed:",detail,flush=True)
             joint["BLOCKED_CLOUD"]+=1
             notify("⚠️ 编号联合演练云端核对失败｜未预约")
         if not ids:
@@ -164,6 +173,7 @@ def main():
     print('Read-only joint rehearsal:',dict(joint),flush=True)
     print("Public query success:",len(successes),"of",len(days),"history sessions:",len(history),"validated forms:",len(rows),"identity:",dict(summary),flush=True)
     notify("🧪 真实字段诊断｜查询成功"+str(len(successes))+"天｜"+str(dict(summary))+"｜全部禁止真实预约")
+    if joint["BLOCKED_CLOUD"] or not joint["REHEARSAL_ONLY"] or any(k not in ("REHEARSAL_ONLY","BLOCKED_IDENTITY_OR_CAP") for k in joint): raise RuntimeError("JOINT_REHEARSAL_FAILED")
     if not rows: raise RuntimeError("NO_BOUND_IDENTITIES")
     if len(successes)!=len(days): raise RuntimeError("INCOMPLETE_PUBLIC_COVERAGE")
 if __name__=="__main__":
