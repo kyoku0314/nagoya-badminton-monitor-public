@@ -56,6 +56,25 @@ def main():
     history=read_history_retry()
     names,result=classify(menus,catalog,history)
     if history!=read_history_retry(): raise RuntimeError("HISTORY_CHANGED")
+    # Inspect actual form wiring before enabling a facility-specific query.
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        try:
+            ctx=browser.new_context(java_script_enabled=False)
+            ctx.route("**/*",lambda route:route.abort())
+            page=ctx.new_page()
+            page.set_content(html,wait_until="domcontentloaded")
+            structure=page.evaluate("""()=>[...document.forms].filter(f=>f.elements.namedItem('sisetu')||f.elements.namedItem('syumoku')).map(f=>({action:f.getAttribute('action'),method:f.method,fields:[...f.elements].map(e=>({name:e.name,type:e.type,onclick:e.getAttribute('onclick'),onchange:e.getAttribute('onchange'),value:null}))}))""")
+            Path("public_facility_form.json").write_text(json.dumps(structure,ensure_ascii=False,indent=2))
+            print("Facility query form count:",len(structure),flush=True)
+            # Do not submit guessed actions. Public form wiring must be validated first.
+            known=defaultdict(set)
+            for e in catalog["venues"]:
+                for sh,kyo,slot,raw,area in e["codes"]: known[normalized(raw)].add(slot)
+            targets=[(d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)]]
+            print("Targeted unresolved sessions:",len(targets),flush=True)
+            print("Targeted query dispatch: BLOCKED_UNVERIFIED_FORM",flush=True)
+        finally: browser.close()
     print("Corroborated public facility names:",len(names),flush=True)
     print("History identity diagnostic:",dict(result),flush=True)
     notify("🧪 独立菜单诊断｜场馆交叉核对"+str(len(names))+"｜"+str(dict(result))+"｜未预约")
