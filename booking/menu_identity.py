@@ -287,12 +287,22 @@ def targeted(history,catalog,names):
             matrix_status[(day,venue,slot)]=cells.get((day,slot),{}).get("status","MATRIX_PARSE_FAILED")
             from identity_reconcile import cross_date_pairs,reconcile
             flat=[{"date":k[0],"slot":k[1],**v} for k,v in sorted(cells.items())]
+            from identity_reconcile import public_pairs
+            anchors={t:public_pairs(flat,t,selected) for t in sorted({x["slot"] for x in flat})}
+            target_cells=[x for x in flat if x["date"]==day and x["slot"]==slot]
+            target_forms=[f for x in target_cells for f in x.get("date_public_forms",[]) if f.get("sisetu")==selected and f.get("syumoku")=="024" and f.get("rimd")==day.replace("-","")]
             pp,conflict=cross_date_pairs(flat,slot,selected,day)
+            reason=("CONFLICT" if conflict else "MATCHED" if pp else "TARGET_CELL_MISSING" if not target_cells else "NO_LINK_ANCHOR" if not anchors.get(slot) else "TARGET_FORM_MISMATCH")
+            evidence_stats={"venue":venue,"date":day,"slot":slot,"selected":selected,"cells":len(flat),"linked_cells":sum(bool(x.get("public_identities")) for x in flat),"anchors":anchors,"target_form_count":len(target_forms),"target_codes":sorted({f.get("kyocd","") for f in target_forms}),"reason":reason}
+            print("VENUE EVIDENCE",json.dumps(evidence_stats,ensure_ascii=False),flush=True)
+            diagnostics.append({"venue_evidence":evidence_stats})
+            query_counts["evidence_"+reason]+=1
             bp=sorted({(sh,kyo) for e in catalog["venues"] for sh,kyo,t,raw,area in e["codes"] if normalized(raw)==normalized(venue) and t==slot})
             state="CONFLICT" if conflict else reconcile(pp,bp,(day,venue,slot) in history)
             identity_reports.append({"date":day,"venue":venue,"slot":slot,"public_pairs":pp,"booking_candidates":bp,"state":state,"booking_authorized":False})
             print("IDENTITY STATE",state,flush=True)
             diagnostics.append({"identity_reports":identity_reports.copy()})
+            Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
 
             query_counts[state]+=1
         except Exception as e:
@@ -302,6 +312,7 @@ def targeted(history,catalog,names):
             Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
             failure="TIMEOUT" if type(e).__name__=="TimeoutError" else "QUERY_FAILED"
             query_counts[failure]+=1
+            print("VENUE EVIDENCE",json.dumps({"venue":venue,"date":day,"slot":slot,"reason":failure},ensure_ascii=False),flush=True)
             public_pending.append((day,venue,slot,failure))
             continue
         # The legacy date search only emits available slots; do not retry it for ×.
