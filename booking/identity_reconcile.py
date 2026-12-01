@@ -73,7 +73,46 @@ def kita_reference_selftest():
     assert cross_date_pairs(cells+[bad],"18:00-21:00","0901",day)==([],True)
     print("OFFLINE KITA FOUR SLOT REFERENCE PASSED")
 
+SLOTS={"09:00-12:00","12:00-15:00","15:00-18:00","18:00-21:00"}
+
+def structural_candidate(cells,slot,selected,day):
+    anchors={s:set(public_pairs(cells,s,selected)) for s in SLOTS}
+    used=[p for values in anchors.values() for p in values]
+    if any(len(v)>1 for v in anchors.values()) or len(used)!=len(set(used)):
+        return [],True
+    direct,conflict=cross_date_pairs(cells,slot,selected,day)
+    if direct or conflict: return direct,conflict
+    rows=[c for c in cells if c["date"]==day]
+    if len(rows)!=4 or {c["slot"] for c in rows}!=SLOTS or slot not in SLOTS:
+        return [],False
+    sets=[]
+    for row in rows:
+        forms=row.get("date_public_forms",[])
+        codes=[(f.get("sisetu"),f.get("kyocd")) for f in forms if f.get("sisetu")==selected and f.get("syumoku")=="024" and f.get("rimd")==day.replace("-","") and re.fullmatch(r"[0-9]{2}",f.get("kyocd",""))]
+        if len(codes)!=len(set(codes)): return [],True
+        if len(codes)!=4: return [],False
+        sets.append(set(codes))
+    if any(s!=sets[0] for s in sets): return [],True
+    if not set(used)<=sets[0]: return [],True
+    if len(used)!=3 or anchors[slot]: return [],False
+    return sorted(sets[0]-set(used)),False
+
+def structural_selftest():
+    day="2026-12-04"
+    mapping={"09:00-12:00":"02","12:00-15:00":"10","15:00-18:00":"11","18:00-21:00":"05"}
+    def field(k): return dict(sisetu="1401",kyocd=k,syumoku="024",rimd="20261204")
+    forms=[field(k) for k in mapping.values()]
+    cells=[dict(date=day,slot=s,date_public_forms=forms,public_identities=[field(k)] if k!="05" else []) for s,k in mapping.items()]
+    slot="18:00-21:00"
+    assert structural_candidate(cells,slot,"1401",day)==([("1401","05")],False)
+    assert structural_candidate(cells,slot,"0901",day)==([],False)
+    assert structural_candidate(cells[1:],slot,"1401",day)==([],False)
+    bad=dict(cells[0],public_identities=[field("10")])
+    assert structural_candidate([bad]+cells[1:],slot,"1401",day)==([],True)
+    print("OFFLINE STRUCTURAL CANDIDATE SAFETY PASSED")
+
 def selftest():
+    structural_selftest()
     kita_reference_selftest()
     p=[("1401","05")]
     b=[("1401","05")]
