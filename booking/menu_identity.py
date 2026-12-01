@@ -58,7 +58,7 @@ def matrix_cells(page,day):
     data=page.evaluate("""() => ({
       tables:Array.from(document.querySelectorAll('table.AKITABLE, table'), t =>
         Array.from(t.rows,r=>Array.from(r.cells,c=>({text:c.textContent,links:Array.from(c.querySelectorAll('a'),a=>({href:a.getAttribute('href'),onclick:a.getAttribute('onclick')}))})))),
-      forms:Array.from(document.querySelectorAll('form'),f=>({name:f.name,action:f.getAttribute('action'),fields:Object.fromEntries(Array.from(f.elements).filter(e=>['sisetu','kyocd','rimd','syumoku'].includes(e.name)).map(e=>[e.name,e.value]))}))
+      forms:Array.from(document.querySelectorAll('form'),f=>({name:f.name,action:f.getAttribute('action'),fields:Object.fromEntries((()=>{const es=Array.from(f.elements); if(!es.length && f.parentElement?.matches('table.AKITABLE')) {for(let n=f.nextElementSibling;n && n.tagName==='INPUT';n=n.nextElementSibling) es.push(n);} return es;})().filter(e=>['sisetu','kyocd','rimd','syumoku'].includes(e.name)).map(e=>[e.name,e.value]))}))
     })""")
     forms={f["name"]:f["fields"] for f in data["forms"] if re.fullmatch(r"SP05003\d+",f["name"]) and (f["action"] or "").lower() in ("sp05003","sps05003")}
     def norm(s): return re.sub(r"\s+","",unicodedata.normalize("NFKC",s))
@@ -108,6 +108,8 @@ def matrix_cells(page,day):
             if len(matches)==1:
                 for j,t in slots.items():
                     if j<len(row): put(matches[0],t,row[j])
+    # Corroborate public slot codes using explicitly linked cells on other dates.
+    # Never assign a code based solely on form order or a date-only hidden form.
     # Hidden forms also exist for unavailable dates; retain separately from links.
     for (ds,t),item in cells.items():
         item["date_public_forms"]=[f for f in forms.values() if f.get("rimd")==ds.replace("-","") and f.get("syumoku")=="024"]
