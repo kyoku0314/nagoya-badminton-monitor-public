@@ -10,6 +10,8 @@ jobs:
     env:
       BOOKING_MODE: "OFF"
       BOOKING_SUBMIT: "NO"
+      BOOKING_GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+      BOOKING_GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
       DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
       NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
       NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
