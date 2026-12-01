@@ -3,95 +3,101 @@ from pathlib import Path
 from collections import defaultdict, Counter
 from datetime import datetime, date
 from zoneinfo import ZoneInfo
-from urllib.parse import urlsplit, parse_qsl, urljoin
 from playwright.sync_api import sync_playwright
 from history import read_history_retry, norm
 from safety_controller import safety_config
 from remote_guard_test import notify, NoRedirect
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from monitor import Parser, fetch, valid_results, BASE
+from monitor import Parser, fetch, valid_results
+from browser_fallback import BrowserSession
 
+FIELDS=("sh_cd","kyo_cd","sy_cd","sisetunm","ymd")
 def normalized(s): return "".join(norm(s).split())
 
-def inspect(page, html):
+def extract(page,html,day):
     page.set_content(html,wait_until="domcontentloaded")
-    return page.evaluate("""() => ({
-      menus: [...document.querySelectorAll('select')].map(s=>({name:s.name,options:[...s.options].map(o=>({label:o.label,value:o.value}))})),
-      hidden: [...document.querySelectorAll('input[type=hidden][name]')].map(e=>e.name),
-      links: [...document.querySelectorAll('a[href]')].map(a=>({label:a.innerText,href:a.getAttribute('href')}))
-    })""")
+    forms=page.evaluate("""keys => [...document.forms].map(f => {
+      const fields={};
+      for(const k of keys) fields[k]=[...f.elements].filter(e=>e.name===k && e.type==='hidden').map(e=>e.value);
+      const table=f.closest('table');
+      return {fields,text:table ? table.innerText : ''};
+    })""",list(FIELDS))
+    rows=[]
+    for form in forms:
+        values=form["fields"]
+        if any(len(values[k])!=1 for k in FIELDS): continue
+        sh,kyo,sy,name,ymd=(norm(values[k][0]) for k in FIELDS)
+        if not all(re.fullmatch(r"[0-9A-Za-z_-]{1,32}",x) for x in (sh,kyo,sy)): continue
+        if sy!="024" or re.sub(r"[-/]","",ymd)!=day.replace("-",""): continue
+        if not name or len(name)>120: continue
+        # Only accept time when the enclosing table names exactly one interval.
+        times=set(re.findall(r"([0-9]{1,2}):([0-9]{2})\\s*[-−ー~～]\\s*([0-9]{1,2}):([0-9]{2})",norm(form["text"])))
+        slot=None
+        if len(times)==1:
+            h,m,j,n=next(iter(times))
+            if int(h)<24 and int(j)<=24 and int(m)<60 and int(n)<60:
+                slot=f"{int(h):02}:{m}-{int(j):02}:{n}"
+        rows.append((day,normalized(name),sh,kyo,slot))
+    return rows
 
-def collect(meta, mapping, slots, shape):
-    # Only public identifier-shaped names; never print unknown values or URLs.
-    for menu in meta["menus"]:
-        name=menu["name"].lower()
-        shape["menu:"+name]+=1
-        for opt in menu["options"]:
-            value=opt["value"]
-            if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}",value): continue
-            label=normalized(opt["label"])
-            if not label: continue
-            if name in ("facility_id","shisetsu","sisetu","arena_id"):
-                mapping[label].add((name,value))
-            elif name in ("kyoyo1","kyoyo2","slot_id"):
-                slots[label].add((name,value))
-    for name in meta["hidden"]:
-        if re.fullmatch(r"[A-Za-z0-9_-]{1,40}",name): shape["hidden:"+name]+=1
-    for link in meta["links"]:
-        u=urlsplit(urljoin(BASE,link["href"]))
-        if u.scheme!="https" or u.netloc!="www.net.city.nagoya.jp": continue
-        params=parse_qsl(u.query)
-        for key,value in params:
-            if re.fullmatch(r"[A-Za-z0-9_-]{1,40}",key): shape["link:"+key]+=1
-            if key in ("facility_id","shisetsu","sisetu","arena_id") and re.fullmatch(r"[A-Za-z0-9_-]{1,32}",value):
-                mapping[normalized(link["label"])].add((key,value))
+def query(day):
+    d=date.fromisoformat(day)
+    fields=dict(syumoku="024",joken="1",kyoyo1="07",kyoyo2="00",chiiki="20",button="照会",syumokunm="バドミントン",chiikinm="全地域",kyoyo1nm="全供用",kyoyo2nm="−−",month=d.strftime("%m"),day=d.strftime("%d"))
+    def validated(html):
+        p=Parser();p.feed(html)
+        if not valid_results(p): raise RuntimeError("UNVERIFIED_RESULT")
+        return html
+    for attempt in range(2):
+        try:
+            opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+            form=Parser();form.feed(fetch(opener,"sps04001"))
+            if "syumoku" not in form.fields: raise RuntimeError("NO_FORM")
+            return validated(fetch(opener,"sps04002",{**form.fields,**fields}))
+        except Exception as e:
+            print("HTTP public query failed",day,attempt+1,type(e).__name__,flush=True)
+            time.sleep(2)
+    browser=BrowserSession()
+    try:
+        # Existing read-only query helper; never click result forms.
+        return validated(browser.query(d,fields))
+    finally: browser.close()
 
 def main():
     if not safety_config(): raise RuntimeError("UNSAFE_CONFIG")
-    now=datetime.now(ZoneInfo("Asia/Tokyo"))
-    if now.hour<8: raise RuntimeError("OFFICIAL_CLOSED")
+    if datetime.now(ZoneInfo("Asia/Tokyo")).hour<8: raise RuntimeError("OFFICIAL_CLOSED")
     history=read_history_retry()
-    mapping=defaultdict(set); slots=defaultdict(set); shape=Counter()
-    successes=0
-    with sync_playwright() as p:
-        browser=p.chromium.launch()
+    rows=set(); successes=set()
+    # Keep network browser outside the inert DOM parser's Playwright lifecycle.
+    for day in sorted({d for d,v,s in history})[:15]:
         try:
-            context=browser.new_context(java_script_enabled=False)
-            context.route("**/*",lambda route:route.abort())
-            page=context.new_page()
-            for day in sorted({d for d,v,s in history})[:15]:
+            html=query(day)
+            with sync_playwright() as p:
+                browser=p.chromium.launch()
                 try:
-                    opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-                    html=fetch(opener,"sps04001")
-                    form=Parser(); form.feed(html)
-                    if "syumoku" not in form.fields: raise RuntimeError("NO_FORM")
-                    collect(inspect(page,html),mapping,slots,shape)
-                    d=date.fromisoformat(day)
-                    fields=dict(form.fields)
-                    fields.update(syumoku="024",joken="1",kyoyo1="07",kyoyo2="00",chiiki="20",button="照会",syumokunm="バドミントン",chiikinm="全地域",kyoyo1nm="全供用",kyoyo2nm="−−",month=d.strftime("%m"),day=d.strftime("%d"))
-                    html=fetch(opener,"sps04002",fields)
-                    result=Parser(); result.feed(html)
-                    if not valid_results(result): raise RuntimeError("UNVERIFIED_RESULT")
-                    collect(inspect(page,html),mapping,slots,shape)
-                    successes+=1
-                except Exception as e: print("Public query failed:",type(e).__name__,flush=True)
-                time.sleep(1)
-        finally: browser.close()
+                    context=browser.new_context(java_script_enabled=False)
+                    context.route("**/*",lambda route:route.abort())
+                    rows.update(extract(context.new_page(),html,day))
+                finally: browser.close()
+            successes.add(day)
+        except Exception as e: print("Public query failed",day,type(e).__name__,flush=True)
+        time.sleep(1)
     if history!=read_history_retry(): raise RuntimeError("HISTORY_CHANGED")
-    reverse=defaultdict(set)
-    for label,ids in mapping.items():
-        for identity in ids: reverse[identity].add(label)
+    byname=defaultdict(set); reverse=defaultdict(set); exact=defaultdict(set)
+    for day,name,sh,kyo,slot in rows:
+        byname[name].add(sh); reverse[sh].add(name)
+        if slot: exact[(day,name,slot)].add((sh,kyo))
     summary=Counter()
     for day,venue,slot in history:
-        ids=mapping.get(normalized(venue),set())
-        status="BLOCKED_MISSING" if not ids else "BLOCKED_AMBIGUOUS" if len(ids)!=1 or any(len(reverse[i])!=1 for i in ids) else "CANDIDATE_ONLY"
+        name=normalized(venue); ids=byname[name]; matches=exact[(day,name,slot)]
+        status="BLOCKED_MISSING" if not ids else "BLOCKED_AMBIGUOUS" if len(ids)!=1 or any(len(reverse[i])!=1 for i in ids) or len(matches)>1 else "BLOCKED_SLOT_UNVERIFIED" if not matches else "CANDIDATE_EXACT_ONLY"
         summary[status]+=1
-    print("Public query success:",successes,"history sessions:",len(history),"identity:",dict(summary),"slot option labels:",len(slots),flush=True)
-    print("Public field names:",dict(shape),flush=True)
-    notify("🧪 公开查询编号诊断｜成功查询"+str(successes)+"天｜"+str(dict(summary))+"｜全部禁止真实预约")
+    print("Public query success:",len(successes),"history sessions:",len(history),"validated forms:",len(rows),"identity:",dict(summary),flush=True)
+    notify("🧪 真实字段诊断｜查询成功"+str(len(successes))+"天｜"+str(dict(summary))+"｜全部禁止真实预约")
     if not successes: raise RuntimeError("NO_VERIFIED_PUBLIC_RESULTS")
 if __name__=="__main__":
     try: main()
     except Exception as e:
         print("Public identity diagnostic failed:",type(e).__name__,flush=True)
+        try: notify("⚠️ 真实编号诊断失败｜未预约")
+        except Exception: pass
         raise SystemExit(1) from None
