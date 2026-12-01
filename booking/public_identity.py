@@ -1,7 +1,7 @@
-import sys, re, time, http.cookiejar, urllib.request
+import sys, re, time, http.cookiejar, urllib.request, json
 from pathlib import Path
 from collections import defaultdict, Counter
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 from history import read_history_retry, norm
@@ -68,7 +68,10 @@ def main():
     history=read_history_retry()
     rows=set(); successes=set()
     # Keep network browser outside the inert DOM parser's Playwright lifecycle.
-    for day in sorted({d for d,v,s in history})[:15]:
+    today=datetime.now(ZoneInfo('Asia/Tokyo')).date()
+    days=[(today+timedelta(days=i)).isoformat() for i in range(30)]
+    for day in days+days:
+        if day in successes: continue
         try:
             html=query(day)
             with sync_playwright() as p:
@@ -86,14 +89,24 @@ def main():
     for day,name,sh,kyo,slot in rows:
         byname[name].add(sh); reverse[sh].add(name)
         if slot: exact[(day,name,slot)].add((sh,kyo))
+    dictionary=defaultdict(set)
+    for day,name,sh,kyo,slot in rows:
+        dictionary[name].add((sh,kyo,slot or "UNVERIFIED"))
+    for name,entries in sorted(dictionary.items()):
+        print("PUBLIC VENUE",json.dumps({"name":name,"codes":sorted(entries)},ensure_ascii=False),flush=True)
+    print("Public venue names:",len(dictionary),"name conflicts:",sum(len(x)>1 for x in byname.values()),"code conflicts:",sum(len(x)>1 for x in reverse.values()),flush=True)
     summary=Counter()
     for day,venue,slot in history:
         name=normalized(venue); ids=byname[name]; matches=exact[(day,name,slot)]
         status="BLOCKED_MISSING" if not ids else "BLOCKED_AMBIGUOUS" if len(ids)!=1 or any(len(reverse[i])!=1 for i in ids) or len(matches)>1 else "BLOCKED_SLOT_UNVERIFIED" if not matches else "CANDIDATE_EXACT_ONLY"
         summary[status]+=1
-    print("Public query success:",len(successes),"history sessions:",len(history),"validated forms:",len(rows),"identity:",dict(summary),flush=True)
+        if not ids:
+            from difflib import get_close_matches
+            suggestions=get_close_matches(name,list(dictionary),n=3,cutoff=0.55)
+            print("Name comparison",json.dumps({"history_name":name,"public_suggestions":suggestions},ensure_ascii=False),flush=True)
+    print("Public query success:",len(successes),"of",len(days),"history sessions:",len(history),"validated forms:",len(rows),"identity:",dict(summary),flush=True)
     notify("🧪 真实字段诊断｜查询成功"+str(len(successes))+"天｜"+str(dict(summary))+"｜全部禁止真实预约")
-    if not successes: raise RuntimeError("NO_VERIFIED_PUBLIC_RESULTS")
+    if len(successes)!=len(days): raise RuntimeError("INCOMPLETE_PUBLIC_COVERAGE")
 if __name__=="__main__":
     try: main()
     except Exception as e:
