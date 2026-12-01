@@ -28,6 +28,66 @@ def classify(menus,catalog,history):
             result["CATALOG_CANDIDATE_ONLY"]+=1
     return corroborated,result
 
+
+def targeted(history,catalog,names):
+    from datetime import date
+    from public_identity import extract
+    known=defaultdict(set)
+    for e in catalog["venues"]:
+        for sh,kyo,slot,raw,area in e["codes"]: known[normalized(raw)].add(slot)
+    targets=[(d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)]]
+    results=[]
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        try:
+            for day,venue,slot in sorted(targets):
+                ctx=browser.new_context(timezone_id="Asia/Tokyo")
+                try:
+                    def guard(route):
+                        from urllib.parse import urlsplit
+                        u=urlsplit(route.request.url)
+                        if u.scheme=="https" and u.hostname=="www.net.city.nagoya.jp" and u.path in ("/cgi-bin/sps05001","/cgi-bin/sps05002") and route.request.method in ("GET","POST"):
+                            route.continue_()
+                        else: route.abort()
+                    ctx.route("**/*",guard)
+                    page=ctx.new_page()
+                    page.goto("https://www.net.city.nagoya.jp/cgi-bin/sps05001",wait_until="domcontentloaded")
+                    with page.expect_navigation(wait_until="domcontentloaded"):
+                        page.locator("select[name=syumoku]").select_option("024")
+                    options=page.locator("select[name=sisetu] option").evaluate_all("xs=>xs.map(o=>({value:o.value,label:o.textContent.trim()}))")
+                    matches=[o for o in options if normalized(o["label"])==normalized(venue) and re.fullmatch(r"[0-9]{4}",o["value"]) and o["value"]!="0000"]
+                    if len(matches)!=1: raise RuntimeError("FACILITY_NOT_UNIQUE")
+                    page.locator("select[name=sisetu]").select_option(matches[0]["value"])
+                    d=date.fromisoformat(day)
+                    for field,value in (("month",d.strftime("%m")),("day",d.strftime("%d")),("time","1")):
+                        page.locator("select[name="+field+"]").select_option(value)
+                    if page.locator("select[name=syumoku]").input_value()!="024": raise RuntimeError("SPORT_CHANGED")
+                    with page.expect_navigation(wait_until="domcontentloaded"):
+                        page.locator("form[action=sps05002] input[name=B1]").click()
+                    if not page.url.endswith("/sps05002"): raise RuntimeError("WRONG_RESULT")
+                    html=page.content()
+                    inert=browser.new_context(java_script_enabled=False)
+                    try:
+                        inert.route("**/*",lambda r:r.abort())
+                        rows=extract(inert.new_page(),html,day)
+                    finally: inert.close()
+                    matches=[r for r in rows if r[1]==normalized(venue) and r[4]==slot]
+                    pairs={(r[2],r[3]) for r in matches}
+                    if len(pairs)==1:
+                        results.extend(matches)
+                        print("TARGET VERIFIED",flush=True)
+                    else: print("TARGET UNRESOLVED",flush=True)
+                except Exception as e: print("TARGET BLOCKED",type(e).__name__,flush=True)
+                finally: ctx.close()
+                time.sleep(1)
+        finally: browser.close()
+    print("Targeted verification:",len({(r[0],r[1],r[4]) for r in results}),"of",len(targets),flush=True)
+    # Public codes only; omit private reservation dates.
+    Path("public_target_identity.json").write_text(json.dumps(sorted({tuple(r[2:]) for r in results}),ensure_ascii=False,indent=2))
+    if history!=read_history_retry(): raise RuntimeError("HISTORY_CHANGED_AFTER_TARGET")
+    return len({(r[0],r[1],r[4]) for r in results}),len(targets)
+
+
 def main():
     if not safety_config(): raise RuntimeError("UNSAFE_CONFIG")
     opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -85,5 +145,7 @@ def main():
         finally: browser.close()
     print("Corroborated public facility names:",len(names),flush=True)
     print("History identity diagnostic:",dict(result),flush=True)
-    notify("🧪 独立菜单诊断｜场馆交叉核对"+str(len(names))+"｜"+str(dict(result))+"｜未预约")
+    verified,total=targeted(history,catalog,names)
+    notify("🧪 独立场馆只读核对｜"+str(verified)+"/"+str(total)+"｜未预约")
+    if verified!=total: raise RuntimeError("TARGETS_UNRESOLVED")
 if __name__=="__main__": main()
