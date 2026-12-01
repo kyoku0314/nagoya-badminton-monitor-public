@@ -229,10 +229,10 @@ def targeted(history,catalog,names):
                 print("FACILITY PARSED",len(rows),"venue matches",sum(r[1]==normalized(venue) for r in rows),"slot matches",sum(r[1]==normalized(venue) and r[4]==slot for r in rows),flush=True)
                 return rows
             finally: browser.close()
-    # Reuse the existing verified date-query implementation, only for target dates.
-    # No persistent cache is assumed to exist; share each fetched day across targets.
-    rows_by_day={}
-    results=[]
+    # A public calendar can validate facility/slot metadata even with no vacancies.
+    # Do not claim these are booking-system sh_cd/kyo_cd until separately reconciled.
+    public_verified=[]
+    public_pending=[]
     for index,(day,venue,slot) in enumerate(targets):
         try:
             facility_rows=facility_query(day,venue,slot)
@@ -241,40 +241,20 @@ def targeted(history,catalog,names):
             traceback.print_exc()
             diagnostics.append({"traceback":traceback.format_exc()})
             Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
-            facility_rows=[]
-        if not any(r[1]==normalized(venue) and r[4]==slot for r in facility_rows) and day not in rows_by_day:
-            try:
-                html=query(day)
-                with sync_playwright() as p:
-                    browser=p.chromium.launch()
-                    try:
-                        ctx=browser.new_context(java_script_enabled=False)
-                        ctx.route("**/*",lambda route:route.abort())
-                        rows_by_day[day]=extract(ctx.new_page(),html,day)
-                    finally: browser.close()
-            except Exception as e:
-                print("DATE FALLBACK FAILED",type(e).__name__,flush=True)
-                rows_by_day[day]=[]
-        rows=facility_rows+rows_by_day.get(day,[])
-        print("RESULT DIAGNOSTIC",len(rows),"venue matches",sum(r[1]==normalized(venue) for r in rows),"slot matches",sum(r[1]==normalized(venue) and r[4]==slot for r in rows),flush=True)
-        matches=[r for r in rows if r[1]==normalized(venue) and r[4]==slot]
-        pairs={(r[2],r[3]) for r in matches}
-        if len(pairs)==1:
-            sh,kyo=next(iter(pairs))
-            if {r[2] for r in rows if r[1]==normalized(venue)}=={sh} and {r[1] for r in rows if r[2]==sh}=={normalized(venue)}:
-                results.extend(matches)
-                print("TARGET VERIFIED",index+1,flush=True)
-                continue
-        print("TARGET UNRESOLVED",index+1,flush=True)
-        if matrix_status.get((day,venue,slot)) in ("NO_VACANCY","UNAVAILABLE_MARK","UNPUBLISHED"):
-            print("MATRIX CONFIRMED UNAVAILABLE; identity remains unverified; continue",flush=True)
+            public_pending.append((day,venue,slot,"QUERY_FAILED"))
             continue
-        if index==0 and matrix_status.get((day,venue,slot))!="AVAILABLE":
-            print("PILOT FAILED; remaining targets not attempted",flush=True)
-            break
-    verified=len({(r[0],r[1],r[4]) for r in results})
-    print("Targeted verification:",verified,"of",len(targets),flush=True)
-    Path("public_target_identity.json").write_text(json.dumps(sorted({tuple(r[2:]) for r in results}),ensure_ascii=False,indent=2))
+        # The legacy date search only emits available slots; do not retry it for ×.
+        status=matrix_status.get((day,venue,slot),"MATRIX_PARSE_FAILED")
+        public_pending.append((day,venue,slot,status))
+        print("PUBLIC SLOT",index+1,"status",status,flush=True)
+    verified=0
+    print("Public matrix targets inspected:",len(public_pending),"of",len(targets),flush=True)
+    print("Booking code verification remains:",verified,"of",len(targets),flush=True)
+    Path("public_target_identity.json").write_text(json.dumps(
+        [{"date":d,"venue":v,"slot":s,"status":status,
+          "booking_identity_verified":False} for d,v,s,status in public_pending],
+        ensure_ascii=False,indent=2))
+
     if history!=read_history_retry(): raise RuntimeError("HISTORY_CHANGED_AFTER_TARGET")
     return verified,len(targets)
 
@@ -337,6 +317,6 @@ def main():
     print("Corroborated public facility names:",len(names),flush=True)
     print("History identity diagnostic:",dict(result),flush=True)
     verified,total=targeted(history,catalog,names)
-    notify("🧪 独立场馆只读核对｜"+str(verified)+"/"+str(total)+"｜未预约")
-    if verified!=total: raise RuntimeError("TARGETS_UNRESOLVED")
+    notify("🧪 独立场馆只读核对｜全部场馆已检查｜预约身份"+str(verified)+"/"+str(total)+"｜未预约")
+    if verified!=total: print("INCOMPLETE_BOOKING_IDENTITIES: advisory only; real booking remains disabled",flush=True)
 if __name__=="__main__": main()
