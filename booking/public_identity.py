@@ -86,9 +86,31 @@ def query(day):
         return validated(browser.query(d,fields))
     finally: browser.close()
 
+def menu_probe():
+    # GET only, no guessed form submissions or reservation actions.
+    opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    html=fetch(opener,"sps05001")
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        try:
+            context=browser.new_context(java_script_enabled=False)
+            context.route("**/*",lambda route:route.abort())
+            page=context.new_page()
+            page.set_content(html,wait_until="domcontentloaded")
+            menus=page.locator("select").evaluate_all("""xs=>xs.map(x=>({name:x.name,options:[...x.options].map(o=>({value:o.value,label:o.textContent.trim()}))}))""")
+            for m in menus:
+                if re.fullmatch(r"[A-Za-z0-9_]{1,40}",m["name"]):
+                    print("PUBLIC MENU",m["name"],"options",len(m["options"]),flush=True)
+                    if m["name"] in ("sh_cd","kyo_cd","sisetucd","kyoyo1","kyoyo2"):
+                        print("PUBLIC MENU CANDIDATES",json.dumps([o for o in m["options"] if re.fullmatch(r"[0-9]{2,4}",o["value"])],ensure_ascii=False),flush=True)
+            return len(menus)
+        finally: browser.close()
+
 def main():
     if not safety_config(): raise RuntimeError("UNSAFE_CONFIG")
     if datetime.now(ZoneInfo("Asia/Tokyo")).hour<8: raise RuntimeError("OFFICIAL_CLOSED")
+    try: print("Public facility menu count:",menu_probe(),flush=True)
+    except Exception as e: print("Menu probe unavailable:",type(e).__name__,flush=True)
     history=read_history_retry()
     rows=set(); successes=set()
     # Keep network browser outside the inert DOM parser's Playwright lifecycle.
