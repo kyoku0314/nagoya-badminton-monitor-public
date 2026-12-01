@@ -1,4 +1,4 @@
-import json,re,time,http.cookiejar,urllib.request,urllib.error
+import json,re,time,http.cookiejar,urllib.request,urllib.error,traceback
 from collections import Counter,defaultdict
 from pathlib import Path
 from public_identity import normalized,fetch,NoRedirect,sync_playwright
@@ -53,7 +53,14 @@ def network_detail(exc):
 def matrix_cells(page,day):
     from datetime import date,timedelta
     start=date.fromisoformat(day)
-    tables=page.evaluate("""()=>[...document.tables].map(t=>[...t.rows].map(r=>[...r.cells].map(c=>({text:c.innerText,links:[...c.querySelectorAll('a')].map(a=>({text:a.innerText,href:a.getAttribute('href'),onclick:a.getAttribute('onclick')}))}))))""")
+    tables=page.evaluate("""() => Array.from(document.tables, table =>
+      Array.from(table.rows, row => Array.from(row.cells, cell => ({
+        text: cell.innerText,
+        links: Array.from(cell.querySelectorAll('a'), a => ({
+          text: a.innerText, href: a.getAttribute('href'), onclick: a.getAttribute('onclick')
+        }))
+      })))
+    )""")
     cells={}
     for table in tables:
         slots={}
@@ -79,6 +86,29 @@ def matrix_cells(page,day):
                 if key in cells and cells[key]!=item: raise RuntimeError("MATRIX_CONFLICT")
                 cells[key]=item
     return cells
+
+def matrix_selftest():
+    # Synthetic historical fixture transcribed from the user's screenshot, not live data.
+    html="""<table><tr><td>12月</td><td></td><td>０９：００<br>－１２：００（午前）</td><td>１２：００<br>－１５：００（午後１）</td></tr>
+    <tr><td>4</td><td>金</td><td><a href="javascript:void(0)">3</a></td><td>2</td></tr>
+    <tr><td>5</td><td>土</td><td>×</td><td>－</td></tr></table>
+    <table><tr><td>12月</td><td></td><td>１５：００<br>－１８：００（午後２）</td><td>１８：００<br>－２１：００（夜間）</td></tr>
+    <tr><td>4</td><td>金</td><td>2</td><td>×</td></tr></table>"""
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        try:
+            ctx=browser.new_context(java_script_enabled=False)
+            ctx.route("**/*",lambda r:r.abort())
+            page=ctx.new_page()
+            page.set_content(html)
+            cells=matrix_cells(page,"2026-12-04")
+            slots=("09:00-12:00","12:00-15:00","15:00-18:00","18:00-21:00")
+            assert [cells[("2026-12-04",s)]["count"] for s in slots]==[3,2,2,0]
+            assert cells[("2026-12-05",slots[0])]["status"]=="NO_VACANCY"
+            assert cells[("2026-12-05",slots[1])]["status"]=="UNAVAILABLE_MARK"
+            assert cells[("2026-12-04",slots[0])]["links"]
+            print("OFFLINE MATRIX FIXTURE PASSED",flush=True)
+        finally: browser.close()
 
 def targeted(history,catalog,names):
     from public_identity import extract,query
@@ -143,6 +173,15 @@ def targeted(history,catalog,names):
                 with page.expect_navigation(url=result_url,wait_until="domcontentloaded",timeout=25000) as nav:
                     page.evaluate("()=>Check()")
                 if not nav.value or nav.value.status!=200: raise RuntimeError("RESULT_HTTP_FAILED")
+                # Anonymous public query only. Keep evidence even when parsing fails.
+                evidence={"response_html":nav.value.text(),"dom_html":page.content()}
+                try:
+                    import base64
+                    evidence["screenshot_png_base64"]=base64.b64encode(page.screenshot(full_page=True,timeout=10000)).decode("ascii")
+                except Exception:
+                    evidence["screenshot_error"]=traceback.format_exc()
+                diagnostics.append({"public_evidence":evidence})
+                Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
                 cells=matrix_cells(page,day)
                 cell=cells.get((day,slot),{"status":"MATRIX_PARSE_FAILED","count":None})
                 matrix_status[(day,venue,slot)]=cell["status"]
@@ -170,6 +209,9 @@ def targeted(history,catalog,names):
             facility_rows=facility_query(day,venue,slot)
         except Exception as e:
             print("FACILITY QUERY FAILED",type(e).__name__,flush=True)
+            traceback.print_exc()
+            diagnostics.append({"traceback":traceback.format_exc()})
+            Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
             facility_rows=[]
         if not any(r[1]==normalized(venue) and r[4]==slot for r in facility_rows) and day not in rows_by_day:
             try:
@@ -209,6 +251,7 @@ def targeted(history,catalog,names):
 
 def main():
     if not safety_config(): raise RuntimeError("UNSAFE_CONFIG")
+    matrix_selftest()
     opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     html=fetch(opener,"sps05001")
     with sync_playwright() as p:
