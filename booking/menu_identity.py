@@ -149,6 +149,7 @@ def targeted(history,catalog,names):
     targets=sorted(((d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)]),key=lambda x:(normalized(x[1])!=normalized("東SC第1競技場"),x))
     matrix_status={}
     diagnostics=[]
+    identity_reports=[]
     def facility_query(day,venue,slot):
         from datetime import date
         from urllib.parse import parse_qsl
@@ -217,6 +218,14 @@ def targeted(history,catalog,names):
                 print("MATRIX TARGET",cell["status"],"count",cell["count"],"cells",len(cells),flush=True)
                 # Capture public link wiring without clicking or interpreting positional arguments as IDs.
                 wiring=page.evaluate("""()=>({scripts:[...document.scripts].map(s=>({src:s.getAttribute("src"),inline:s.src?"":s.textContent})),forms:[...document.forms].map(f=>({action:f.getAttribute("action"),fields:[...f.elements].map(e=>e.name)}))})""")
+                from identity_reconcile import public_pairs,reconcile
+                flat=[{"date":k[0],"slot":k[1],**v} for k,v in sorted(cells.items())]
+                pp=public_pairs(flat,slot,selected)
+                bp=sorted({(sh,kyo) for e in catalog["venues"] for sh,kyo,t,raw,area in e["codes"] if normalized(raw)==normalized(venue) and t==slot})
+                state=reconcile(pp,bp,(day,venue,slot) in history)
+                identity_reports.append({"date":day,"venue":venue,"slot":slot,"public_pairs":pp,"booking_candidates":bp,"state":state,"booking_authorized":False})
+                print("IDENTITY STATE",state,flush=True)
+                diagnostics.append({"identity_reports":identity_reports.copy()})
                 diagnostics.append({"cells":[{"date":k[0],"slot":k[1],**v} for k,v in sorted(cells.items())],"wiring":wiring})
                 Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
                 html=page.content()
@@ -261,6 +270,8 @@ def targeted(history,catalog,names):
 def main():
     if not safety_config(): raise RuntimeError("UNSAFE_CONFIG")
     matrix_selftest()
+    from identity_reconcile import selftest
+    selftest()
     opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     html=fetch(opener,"sps05001")
     with sync_playwright() as p:
