@@ -53,7 +53,7 @@ def network_detail(exc):
 def matrix_cells(page,day):
     from datetime import date,timedelta
     start=date.fromisoformat(day)
-    tables=page.evaluate("""() => Array.from(document.tables, table =>
+    tables=page.evaluate("""() => Array.from(document.querySelectorAll('table'), table =>
       Array.from(table.rows, row => Array.from(row.cells, cell => ({
         text: cell.innerText,
         links: Array.from(cell.querySelectorAll('a'), a => ({
