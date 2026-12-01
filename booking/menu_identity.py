@@ -51,101 +51,78 @@ def network_detail(exc):
     return type(exc).__name__
 
 def targeted(history,catalog,names):
-    from datetime import date
-    from public_identity import extract
+    from public_identity import extract,query
+    from monitor import BASE
+    from urllib.parse import urlsplit,unquote_to_bytes
     known=defaultdict(set)
     for e in catalog["venues"]:
         for sh,kyo,slot,raw,area in e["codes"]: known[normalized(raw)].add(slot)
-    targets=[(d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)]]
+    targets=sorted((d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)])
+    if targets:
+        # Observe the actual browser-generated request; block every submission.
+        with sync_playwright() as p:
+            browser=p.chromium.launch()
+            try:
+                ctx=browser.new_context()
+                entry=BASE+"sps05001"
+                def intercept(route):
+                    req=route.request
+                    if req.url==entry and req.method=="GET":
+                        route.continue_()
+                        return
+                    if req.is_navigation_request() or req.method!="GET":
+                        raw=req.post_data_buffer or b""
+                        pairs=raw.split(b"&") if raw else urlsplit(req.url).query.encode("ascii").split(b"&")
+                        keys=[x.split(b"=",1)[0].decode("ascii",errors="replace") for x in pairs if x]
+                        encoded=b"".join(unquote_to_bytes(x.split(b"=",1)[-1]) for x in pairs if x)
+                        encodings=[]
+                        for enc in ("utf-8","shift_jis","cp932"):
+                            try: encoded.decode(enc); encodings.append(enc)
+                            except UnicodeError: pass
+                        print("BROWSER REQUEST BLOCKED",req.method,urlsplit(req.url).path,"fields",keys,"encoding candidates",encodings,"content-type",req.headers.get("content-type"),flush=True)
+                    route.abort()
+                ctx.route("**/*",intercept)
+                page=ctx.new_page()
+                page.goto(entry,wait_until="domcontentloaded",timeout=25000)
+                print("BROWSER FORM METADATA",page.evaluate("""()=>({charset:document.characterSet,forms:[...document.forms].map(f=>({name:f.name,method:f.method,action:f.getAttribute('action'),acceptCharset:f.acceptCharset,hidden:[...f.elements].filter(e=>e.type==='hidden').map(e=>e.name)})),scripts:[...document.scripts].map(s=>({src:s.getAttribute('src'),inline:s.src?'':s.textContent}))})"""),flush=True)
+                loc=page.locator("form[name=user] select[name=syumoku]")
+                if loc.count()!=1: raise RuntimeError("SPORT_CONTROL_UNVERIFIED")
+                loc.select_option("024",timeout=5000)
+                page.wait_for_timeout(1500)
+            except Exception as e:
+                print("BROWSER CAPTURE",type(e).__name__,flush=True)
+            finally: browser.close()
+    # Reuse the existing verified date-query implementation, only for target dates.
+    # No persistent cache is assumed to exist; share each fetched day across targets.
+    rows_by_day={}
     results=[]
-    def form(page,name,action):
-        return page.evaluate("""([name,action])=>{
-          const fs=[...document.forms].filter(f=>f.name===name && f.getAttribute('action')===action);
-          if(fs.length!==1) throw Error('FORM_MISMATCH');
-          const out={};
-          for(const e of fs[0].elements){
-            if(!e.name || !['hidden','select-one'].includes(e.type)) continue;
-            if(Object.hasOwn(out,e.name)) throw Error('DUPLICATE_FIELD');
-            out[e.name]=e.value;
-          }
-          return out;
-        }""",[name,action])
-    def options(page,name):
-        return page.locator("form[name=user] select[name="+name+"] option").evaluate_all("xs=>xs.map(o=>({value:o.value,label:o.textContent,disabled:o.disabled}))")
-    def choice(page,name,value):
-        matches=[o for o in options(page,name) if o["value"]==value and not o["disabled"]]
-        if len(matches)!=1: raise RuntimeError("OPTION_UNVERIFIED")
-        return matches[0]
-    with sync_playwright() as p:
-        browser=p.chromium.launch()
-        try:
-            ctx=browser.new_context(java_script_enabled=False)
-            ctx.route("**/*",lambda r:r.abort())
-            page=ctx.new_page()
-            for index,(day,venue,slot) in enumerate(sorted(targets)):
-                stage="http_entry"
-                before=len(results)
-                for attempt in range(1,4):
-                    print("TARGET ATTEMPT",index+1,attempt,flush=True)
+    for index,(day,venue,slot) in enumerate(targets):
+        if day not in rows_by_day:
+            try:
+                html=query(day)
+                with sync_playwright() as p:
+                    browser=p.chromium.launch()
                     try:
-                        opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-                        print("TARGET STAGE",index+1,stage,flush=True)
-                        page.set_content(facility_fetch(opener,"sps05001"),wait_until="domcontentloaded")
-                        user=form(page,"user",None)
-                        fields=form(page,"user1","sps05001")
-                        if user.get("shselect")!="1" or user.get("smselect")!="1": raise RuntimeError("UNEXPECTED_INITIAL_MODE")
-                        choice(page,"syumoku","024")
-                        for k in ("syorikbn","area","kana","shselect","sisetu","smselect","syumoku","month","day","time"):
-                            if k not in fields or k not in user: raise RuntimeError("MISSING_FILTER_FIELD")
-                            fields[k]=user[k]
-                        fields.update(syorikbn="05",shselect="2",smselect="3",syumoku="024")
-                        stage="http_sport_filter"
-                        print("TARGET STAGE",index+1,stage,flush=True)
-                        page.set_content(facility_fetch(opener,"sps05001",fields),wait_until="domcontentloaded")
-                        stage="filtered_facility"
-                        print("TARGET STAGE",index+1,stage,flush=True)
-                        user=form(page,"user",None)
-                        if user.get("syumoku")!="024" or user.get("smselect") not in ("3","4"): raise RuntimeError("FILTER_NOT_CONFIRMED")
-                        matches=[o for o in options(page,"sisetu") if normalized(o["label"])==normalized(venue) and re.fullmatch(r"[0-9]{4}",o["value"]) and o["value"]!="0000" and not o["disabled"]]
-                        if len(matches)!=1: raise RuntimeError("FACILITY_NOT_UNIQUE")
-                        facility=matches[0]
-                        sport=choice(page,"syumoku","024")
-                        d=date.fromisoformat(day)
-                        month=choice(page,"month",d.strftime("%m"))["value"]
-                        dom=choice(page,"day",d.strftime("%d"))["value"]
-                        period=choice(page,"time","1")
-                        fields=form(page,"entry","sps05002")
-                        if fields.get("sub0")!="0": raise RuntimeError("FORM_BUSY")
-                        updates=dict(sisetu=facility["value"],sisetunm=facility["label"],syumoku="024",syumokunm=sport["label"],page=" ",month=month,rimon=month,day=dom,riday=dom,time="1",timenm=period["label"][3:9])
-                        if not updates.keys()<=fields.keys(): raise RuntimeError("MISSING_QUERY_FIELD")
-                        fields.update(updates)
-                        stage="http_readonly_result"
-                        print("TARGET STAGE",index+1,stage,flush=True)
-                        html=facility_fetch(opener,"sps05002",fields)
-                        stage="extract_identity"
-                        print("TARGET STAGE",index+1,stage,flush=True)
-                        rows=extract(page,html,day)
-                        print("PUBLIC RESULT CODED ROWS",len(rows),flush=True)
-                        matches=[r for r in rows if r[1]==normalized(venue) and r[4]==slot]
-                        pairs={(r[2],r[3]) for r in matches}
-                        if len(pairs)==1:
-                            results.extend(matches)
-                            print("TARGET VERIFIED",flush=True)
-                        else: print("TARGET UNRESOLVED",flush=True)
-                    except (OSError, urllib.error.URLError) as e:
-                        print("TARGET NETWORK",stage,network_detail(e),flush=True)
-                        if attempt<3:
-                            print("RETRY NEW COOKIE SESSION after 10s",flush=True)
-                            time.sleep(10)
-                            continue
-                    except Exception as e:
-                        print("TARGET BLOCKED",stage,network_detail(e),flush=True)
-                    break
-                if index==0 and len(results)==before:
-                    print("PILOT FAILED; remaining targets not attempted",flush=True)
-                    break
-                time.sleep(1)
-        finally: browser.close()
+                        ctx=browser.new_context(java_script_enabled=False)
+                        ctx.route("**/*",lambda route:route.abort())
+                        rows_by_day[day]=extract(ctx.new_page(),html,day)
+                    finally: browser.close()
+            except Exception as e:
+                print("DATE FALLBACK FAILED",type(e).__name__,flush=True)
+                rows_by_day[day]=[]
+        rows=rows_by_day[day]
+        matches=[r for r in rows if r[1]==normalized(venue) and r[4]==slot]
+        pairs={(r[2],r[3]) for r in matches}
+        if len(pairs)==1:
+            sh,kyo=next(iter(pairs))
+            if {r[2] for r in rows if r[1]==normalized(venue)}=={sh} and {r[1] for r in rows if r[2]==sh}=={normalized(venue)}:
+                results.extend(matches)
+                print("TARGET VERIFIED",index+1,flush=True)
+                continue
+        print("TARGET UNRESOLVED",index+1,flush=True)
+        if index==0:
+            print("PILOT FAILED; remaining targets not attempted",flush=True)
+            break
     verified=len({(r[0],r[1],r[4]) for r in results})
     print("Targeted verification:",verified,"of",len(targets),flush=True)
     Path("public_target_identity.json").write_text(json.dumps(sorted({tuple(r[2:]) for r in results}),ensure_ascii=False,indent=2))
