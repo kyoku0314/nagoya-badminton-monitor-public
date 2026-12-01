@@ -123,15 +123,23 @@ def main():
     known=defaultdict(set)
     age=(today-date.fromisoformat(catalog["observed_date"])).days
     print("Catalog age days:",age,flush=True)
-    for entry in catalog["venues"] if 0<=age<=7 else []:
+    merged=defaultdict(dict)
+    for entry in catalog["venues"]:
+        for code in entry["codes"]:
+            key=tuple(code)
+            merged[entry["name"]][key]=entry.get("seen",{}).get("|".join(key),catalog["observed_date"])
+    for name,entries in dictionary.items():
+        for code in entries: merged[name][tuple(code)]=today.isoformat()
+    for entry in catalog["venues"]:
         for sh,kyo,slot,raw,area in entry["codes"]:
-            known[normalized(raw)].add((sh,kyo,slot))
+            seen=merged[entry["name"]][(sh,kyo,slot,raw,area)]
+            if 0<=(today-date.fromisoformat(seen)).days<=7: known[normalized(raw)].add((sh,kyo,slot))
     for name,entries in dictionary.items():
         for sh,kyo,slot,raw,area in entries:
             known[name].add((sh,kyo,slot))
     if len(successes)==len(days) and dictionary and all(len(v)==1 for v in byname.values()) and all(len(v)==1 for v in reverse.values()):
         # Public-only refreshed snapshot; no account data in the artifact.
-        Path("venue_catalog_refresh.json").write_text(json.dumps({"observed_date":today.isoformat(),"venues":[{"name":name,"codes":sorted(entries)} for name,entries in sorted(dictionary.items())]},ensure_ascii=False,indent=2))
+        Path("venue_catalog_refresh.json").write_text(json.dumps({"observed_date":today.isoformat(),"venues":[{"name":name,"codes":sorted(entries),"seen":{"|".join(k):v for k,v in sorted(entries.items())}} for name,entries in sorted(merged.items())]},ensure_ascii=False,indent=2))
     # Cross-date evidence is advisory; no guessed slot codes.
     summary=Counter()
     joint=Counter()
