@@ -190,6 +190,8 @@ def targeted(history,catalog,names):
     identity_reports=[]
     calendar_cache={}
     query_counts=Counter()
+    archive_path=Path('public_anchor_archive.json')
+    archive=json.loads(archive_path.read_text()) if archive_path.exists() else []
     def facility_query(day,venue,slot):
         from datetime import date
         from urllib.parse import parse_qsl
@@ -294,8 +296,10 @@ def targeted(history,catalog,names):
                 query_counts["cache_hits"]+=1
             cells,selected=calendar_cache[key]
             matrix_status[(day,venue,slot)]=cells.get((day,slot),{}).get("status","MATRIX_PARSE_FAILED")
-            from identity_reconcile import cross_date_pairs,reconcile,structural_candidate
+            from identity_reconcile import cross_date_pairs,reconcile,structural_candidate,merge_public_anchors
             flat=[{"date":k[0],"slot":k[1],**v} for k,v in sorted(cells.items())]
+            flat,archive=merge_public_anchors(flat,selected,archive)
+            archive_path.write_text(json.dumps(archive,ensure_ascii=False,indent=2))
             from identity_reconcile import public_pairs
             anchors={t:public_pairs(flat,t,selected) for t in sorted({x["slot"] for x in flat})}
             target_cells=[x for x in flat if x["date"]==day and x["slot"]==slot]
