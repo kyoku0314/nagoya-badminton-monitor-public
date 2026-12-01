@@ -7,6 +7,8 @@ from playwright.sync_api import sync_playwright
 from history import read_history_retry, norm
 from safety_controller import safety_config
 from remote_guard_test import notify, NoRedirect
+from stable_guard import StableGuard
+from safety_controller import preflight
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from monitor import Parser, fetch, valid_results
 from browser_fallback import BrowserSession
@@ -117,15 +119,49 @@ def main():
     for name,entries in sorted(dictionary.items()):
         print("PUBLIC VENUE",json.dumps({"name":name,"codes":sorted(entries)},ensure_ascii=False),flush=True)
     print("Public venue names:",len(dictionary),"name conflicts:",sum(len(x)>1 for x in byname.values()),"code conflicts:",sum(len(x)>1 for x in reverse.values()),flush=True)
+    catalog=json.loads(Path(__file__).with_name("venue_catalog.json").read_text())
+    known=defaultdict(set)
+    for entry in catalog["venues"]:
+        for sh,kyo,slot,raw,area in entry["codes"]:
+            known[normalized(raw)].add((sh,kyo,slot))
+    for name,entries in dictionary.items():
+        for sh,kyo,slot,raw,area in entries:
+            known[name].add((sh,kyo,slot))
+    # Cross-date evidence is advisory; no guessed slot codes.
     summary=Counter()
+    joint=Counter()
+    captured=int(time.time()*1000)
     for day,venue,slot in history:
         name=normalized(venue); ids=byname[name]; matches=exact[(day,name,slot)]
         status="BLOCKED_MISSING" if not ids else "BLOCKED_AMBIGUOUS" if len(ids)!=1 or any(len(reverse[i])!=1 for i in ids) or len(matches)>1 else "BLOCKED_SLOT_UNVERIFIED" if not matches else "CANDIDATE_EXACT_ONLY"
+        candidates={(sh,kyo) for sh,kyo,t in known[name] if t==slot}
+        allcodes={sh for sh,kyo,t in known[name]}
+        if status=="BLOCKED_SLOT_UNVERIFIED" and len(candidates)==1 and len(allcodes)==1:
+            status="CANDIDATE_CROSS_DATE_ONLY"
         summary[status]+=1
+        count=history[(day,venue,slot)]
+        if status not in ("CANDIDATE_EXACT_ONLY","CANDIDATE_CROSS_DATE_ONLY") or type(count) is not int or not 0<=count<4:
+            joint["BLOCKED_IDENTITY_OR_CAP"]+=1
+            continue
+        try:
+            cloud=StableGuard(day,venue,slot).inspect(count)
+            # Only real cloud /status; controller observation is local simulation.
+            state={"count":count,"captured":captured,"frozen":cloud!="CLEAR_REHEARSAL_ONLY"}
+            def local(action,body):
+                if action=="/sync/observe": return {"accepted":True,"eligible":False,"state":state}
+                if action=="/sync/status": return {"eligible":False,"state":state}
+                raise RuntimeError("READ_ONLY")
+            result=preflight({"complete":True,"count":count,"captured":captured},local,notify)
+            if result["real_submit"] is not False: raise RuntimeError("UNSAFE")
+            joint[result["decision"]]+=1
+        except Exception:
+            joint["BLOCKED_CLOUD"]+=1
+            notify("⚠️ 编号联合演练云端核对失败｜未预约")
         if not ids:
             from difflib import get_close_matches
             suggestions=get_close_matches(name,list(dictionary),n=3,cutoff=0.55)
             print("Name comparison",json.dumps({"history_name":name,"public_suggestions":suggestions},ensure_ascii=False),flush=True)
+    print('Read-only joint rehearsal:',dict(joint),flush=True)
     print("Public query success:",len(successes),"of",len(days),"history sessions:",len(history),"validated forms:",len(rows),"identity:",dict(summary),flush=True)
     notify("🧪 真实字段诊断｜查询成功"+str(len(successes))+"天｜"+str(dict(summary))+"｜全部禁止真实预约")
     if not rows: raise RuntimeError("NO_BOUND_IDENTITIES")
