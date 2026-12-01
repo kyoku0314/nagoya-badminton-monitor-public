@@ -275,6 +275,7 @@ def targeted(history,catalog,names):
             finally: browser.close()
     # A public calendar can validate facility/slot metadata even with no vacancies.
     # Do not claim these are booking-system sh_cd/kyo_cd until separately reconciled.
+    supplement_seen=set()
     public_verified=[]
     public_pending=[]
     for index,(day,venue,slot) in enumerate(targets):
@@ -305,6 +306,32 @@ def targeted(history,catalog,names):
             target_cells=[x for x in flat if x["date"]==day and x["slot"]==slot]
             target_forms=[f for x in target_cells for f in x.get("date_public_forms",[]) if f.get("sisetu")==selected and f.get("syumoku")=="024" and f.get("rimd")==day.replace("-","")]
             pp,conflict=structural_candidate(flat,slot,selected,day)
+            # One additional non-overlapping fortnight per missing facility per run.
+            # Only the existing guarded anonymous calendar query is permitted.
+            if not pp and not conflict and normalized(venue) in {normalized(n) for n in ("天白SC第2競技場","中村SC第1競技場","昭和SC第2競技場")} and selected not in supplement_seen:
+                from datetime import date,timedelta
+                supplement_seen.add(selected)
+                extra_day=(date.fromisoformat(day)+timedelta(days=14)).isoformat()
+                extra_key=(extra_day,normalized(venue))
+                print("SUPPLEMENT PUBLIC CALENDAR",venue,extra_day,"missing",sorted(t for t,a in anchors.items() if not a),flush=True)
+                try:
+                    query_counts["supplement_attempts"]+=1
+                    facility_query(extra_day,venue,slot)
+                    extra_cells,extra_selected=calendar_cache[extra_key]
+                    if extra_selected!=selected: raise ValueError("SUPPLEMENT_FACILITY_CONFLICT")
+                    extra_flat=[{"date":k[0],"slot":k[1],**v} for k,v in extra_cells.items()]
+                    _,archive=merge_public_anchors(extra_flat,selected,archive)
+                    archive_path.write_text(json.dumps(archive,ensure_ascii=False,indent=2))
+                    flat,archive=merge_public_anchors([{"date":k[0],"slot":k[1],**v} for k,v in cells.items()],selected,archive)
+                    anchors={t:public_pairs(flat,t,selected) for t in sorted({x["slot"] for x in flat})}
+                    pp,conflict=structural_candidate(flat,slot,selected,day)
+                    query_counts["supplement_success"]+=1
+                    print("SUPPLEMENT RESULT",len(extra_cells),"anchors",json.dumps(anchors),flush=True)
+                except Exception as exc:
+                    query_counts["supplement_failed"]+=1
+                    if isinstance(exc,ValueError): pp,conflict=[],True
+                    print("SUPPLEMENT FAILED",type(exc).__name__,flush=True)
+
             reason=("CONFLICT" if conflict else ("MATCHED" if anchors.get(slot) else "STRUCTURAL_CANDIDATE") if pp else "TARGET_CELL_MISSING" if not target_cells else "NO_LINK_ANCHOR" if not anchors.get(slot) else "TARGET_FORM_MISMATCH")
             evidence_stats={"venue":venue,"date":day,"slot":slot,"selected":selected,"cells":len(flat),"linked_cells":sum(bool(x.get("public_identities")) for x in flat),"anchors":anchors,"target_form_count":len(target_forms),"target_codes":sorted({f.get("kyocd","") for f in target_forms}),"reason":reason}
             print("VENUE EVIDENCE",json.dumps(evidence_stats,ensure_ascii=False),flush=True)
