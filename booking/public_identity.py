@@ -108,7 +108,27 @@ def main():
             successes.add(day)
         except Exception as e: print("Public query failed",day,type(e).__name__,flush=True)
         time.sleep(1)
-    if history!=read_history_retry(): raise RuntimeError("HISTORY_CHANGED")
+    # Requery only unresolved history dates, with the existing verified public search.
+    seen={(d,n,t) for d,n,sh,kyo,t,raw,area in rows}
+    targets={d for d,v,t in history if d in days and (d,normalized(v),t) not in seen}
+    print("Targeted read-only dates:",len(targets),flush=True)
+    for day in sorted(targets):
+        try:
+            html=query(day)
+            with sync_playwright() as p:
+                browser=p.chromium.launch()
+                try:
+                    context=browser.new_context(java_script_enabled=False)
+                    context.route("**/*",lambda route:route.abort())
+                    rows.update(extract(context.new_page(),html,day))
+                finally: browser.close()
+        except Exception as e: print("Targeted query failed:",type(e).__name__,flush=True)
+        time.sleep(1)
+    fresh=read_history_retry()
+    if history!=fresh:
+        changed=sum(history.get(k)!=fresh.get(k) for k in history.keys()|fresh.keys())
+        notify("⚠️ 官网预约记录变化｜"+str(changed)+"个时段｜停止联合演练｜未预约")
+        raise RuntimeError("HISTORY_CHANGED")
     byname=defaultdict(set); reverse=defaultdict(set); exact=defaultdict(set)
     for day,name,sh,kyo,slot,raw,area in rows:
         byname[name].add(sh); reverse[sh].add(name)
@@ -179,6 +199,9 @@ def main():
             print("Cloud check failed:",detail,flush=True)
             joint["BLOCKED_CLOUD"]+=1
             notify("⚠️ 编号联合演练云端核对失败｜未预约")
+    if history!=read_history_retry():
+        notify("⚠️ 联合演练期间官网记录变化｜停止｜未预约")
+        raise RuntimeError("HISTORY_CHANGED_AFTER_GUARD")
     print('Read-only joint rehearsal:',dict(joint),flush=True)
     print("Public query success:",len(successes),"of",len(days),"history sessions:",len(history),"validated forms:",len(rows),"identity:",dict(summary),flush=True)
     notify("🧪 真实字段诊断｜查询成功"+str(len(successes))+"天｜"+str(dict(summary))+"｜全部禁止真实预约")
