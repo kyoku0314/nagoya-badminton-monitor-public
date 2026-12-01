@@ -37,59 +37,72 @@ def targeted(history,catalog,names):
         for sh,kyo,slot,raw,area in e["codes"]: known[normalized(raw)].add(slot)
     targets=[(d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)]]
     results=[]
+    def form(page,name,action):
+        return page.evaluate("""([name,action])=>{
+          const fs=[...document.forms].filter(f=>f.name===name && f.getAttribute('action')===action);
+          if(fs.length!==1) throw Error('FORM_MISMATCH');
+          const out={};
+          for(const e of fs[0].elements){
+            if(!e.name || !['hidden','select-one'].includes(e.type)) continue;
+            if(Object.hasOwn(out,e.name)) throw Error('DUPLICATE_FIELD');
+            out[e.name]=e.value;
+          }
+          return out;
+        }""",[name,action])
+    def options(page,name):
+        return page.locator("form[name=user] select[name="+name+"] option").evaluate_all("xs=>xs.map(o=>({value:o.value,label:o.textContent,disabled:o.disabled}))")
+    def choice(page,name,value):
+        matches=[o for o in options(page,name) if o["value"]==value and not o["disabled"]]
+        if len(matches)!=1: raise RuntimeError("OPTION_UNVERIFIED")
+        return matches[0]
     with sync_playwright() as p:
         browser=p.chromium.launch()
         try:
+            ctx=browser.new_context(java_script_enabled=False)
+            ctx.route("**/*",lambda r:r.abort())
+            page=ctx.new_page()
             for index,(day,venue,slot) in enumerate(sorted(targets)):
-                stage="entry"
+                stage="http_entry"
                 before=len(results)
-                ctx=browser.new_context(timezone_id="Asia/Tokyo")
                 try:
-                    def guard(route):
-                        from urllib.parse import urlsplit
-                        u=urlsplit(route.request.url)
-                        if u.scheme=="https" and u.hostname=="www.net.city.nagoya.jp" and u.path in ("/cgi-bin/sps05001","/cgi-bin/sps05002") and route.request.method in ("GET","POST"):
-                            route.continue_()
-                        else: route.abort()
-                    ctx.route("**/*",guard)
-                    page=ctx.new_page()
-                    page.set_default_timeout(12000)
-                    page.on("dialog",lambda d:d.dismiss())
+                    opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
                     print("TARGET STAGE",index+1,stage,flush=True)
-                    page.goto("https://www.net.city.nagoya.jp/cgi-bin/sps05001",wait_until="domcontentloaded")
-                    stage="sport_filter"
+                    page.set_content(fetch(opener,"sps05001"),wait_until="domcontentloaded")
+                    user=form(page,"user",None)
+                    fields=form(page,"user1","sps05001")
+                    if user.get("shselect")!="1" or user.get("smselect")!="1": raise RuntimeError("UNEXPECTED_INITIAL_MODE")
+                    choice(page,"syumoku","024")
+                    for k in ("syorikbn","area","kana","shselect","sisetu","smselect","syumoku","month","day","time"):
+                        if k not in fields or k not in user: raise RuntimeError("MISSING_FILTER_FIELD")
+                        fields[k]=user[k]
+                    fields.update(syorikbn="05",shselect="2",smselect="3",syumoku="024")
+                    stage="http_sport_filter"
                     print("TARGET STAGE",index+1,stage,flush=True)
-                    with page.expect_navigation(wait_until="domcontentloaded",timeout=12000):
-                        page.locator("form[name=user] select[name=syumoku]").select_option("024")
-                    stage="filtered_menu"
+                    page.set_content(fetch(opener,"sps05001",fields),wait_until="domcontentloaded")
+                    stage="filtered_facility"
                     print("TARGET STAGE",index+1,stage,flush=True)
-                    options=page.locator("form[name=user] select[name=sisetu] option").evaluate_all("xs=>xs.map(o=>({value:o.value,label:o.textContent.trim()}))")
-                    matches=[o for o in options if normalized(o["label"])==normalized(venue) and re.fullmatch(r"[0-9]{4}",o["value"]) and o["value"]!="0000"]
+                    user=form(page,"user",None)
+                    if user.get("syumoku")!="024" or user.get("smselect") not in ("3","4"): raise RuntimeError("FILTER_NOT_CONFIRMED")
+                    matches=[o for o in options(page,"sisetu") if normalized(o["label"])==normalized(venue) and re.fullmatch(r"[0-9]{4}",o["value"]) and o["value"]!="0000" and not o["disabled"]]
                     if len(matches)!=1: raise RuntimeError("FACILITY_NOT_UNIQUE")
-                    stage="facility_filter"
-                    print("TARGET STAGE",index+1,stage,flush=True)
-                    page.locator("form[name=user] select[name=sisetu]").select_option(matches[0]["value"])
-                    page.wait_for_load_state("domcontentloaded")
-                    stage="date_fields"
-                    print("TARGET STAGE",index+1,stage,flush=True)
+                    facility=matches[0]
+                    sport=choice(page,"syumoku","024")
                     d=date.fromisoformat(day)
-                    for field,value in (("month",d.strftime("%m")),("day",d.strftime("%d")),("time","1")):
-                        page.locator("form[name=user] select[name="+field+"]").select_option(value)
-                    if page.locator("form[name=user] select[name=syumoku]").input_value()!="024": raise RuntimeError("SPORT_CHANGED")
-                    stage="readonly_result"
+                    month=choice(page,"month",d.strftime("%m"))["value"]
+                    dom=choice(page,"day",d.strftime("%d"))["value"]
+                    period=choice(page,"time","1")
+                    fields=form(page,"entry","sps05002")
+                    if fields.get("sub0")!="0": raise RuntimeError("FORM_BUSY")
+                    updates=dict(sisetu=facility["value"],sisetunm=facility["label"],syumoku="024",syumokunm=sport["label"],page=" ",month=month,rimon=month,day=dom,riday=dom,time="1",timenm=period["label"][3:9])
+                    if not updates.keys()<=fields.keys(): raise RuntimeError("MISSING_QUERY_FIELD")
+                    fields.update(updates)
+                    stage="http_readonly_result"
                     print("TARGET STAGE",index+1,stage,flush=True)
-                    if page.locator("form[name=entry] input[name=sub0]").input_value()!="0": raise RuntimeError("FORM_BUSY")
-                    with page.expect_navigation(wait_until="domcontentloaded",timeout=12000):
-                        page.locator("form[name=entry][action=sps05002] input[name=B1][type=button]").click()
-                    if not page.url.endswith("/sps05002"): raise RuntimeError("WRONG_RESULT")
+                    html=fetch(opener,"sps05002",fields)
                     stage="extract_identity"
                     print("TARGET STAGE",index+1,stage,flush=True)
-                    html=page.content()
-                    inert=browser.new_context(java_script_enabled=False)
-                    try:
-                        inert.route("**/*",lambda r:r.abort())
-                        rows=extract(inert.new_page(),html,day)
-                    finally: inert.close()
+                    rows=extract(page,html,day)
+                    print("PUBLIC RESULT CODED ROWS",len(rows),flush=True)
                     matches=[r for r in rows if r[1]==normalized(venue) and r[4]==slot]
                     pairs={(r[2],r[3]) for r in matches}
                     if len(pairs)==1:
@@ -97,18 +110,16 @@ def targeted(history,catalog,names):
                         print("TARGET VERIFIED",flush=True)
                     else: print("TARGET UNRESOLVED",flush=True)
                 except Exception as e: print("TARGET BLOCKED",stage,type(e).__name__,flush=True)
-                finally: ctx.close()
                 if index==0 and len(results)==before:
                     print("PILOT FAILED; remaining targets not attempted",flush=True)
                     break
                 time.sleep(1)
         finally: browser.close()
-    print("Targeted verification:",len({(r[0],r[1],r[4]) for r in results}),"of",len(targets),flush=True)
-    # Public codes only; omit private reservation dates.
+    verified=len({(r[0],r[1],r[4]) for r in results})
+    print("Targeted verification:",verified,"of",len(targets),flush=True)
     Path("public_target_identity.json").write_text(json.dumps(sorted({tuple(r[2:]) for r in results}),ensure_ascii=False,indent=2))
     if history!=read_history_retry(): raise RuntimeError("HISTORY_CHANGED_AFTER_TARGET")
-    return len({(r[0],r[1],r[4]) for r in results}),len(targets)
-
+    return verified,len(targets)
 
 def main():
     if not safety_config(): raise RuntimeError("UNSAFE_CONFIG")
