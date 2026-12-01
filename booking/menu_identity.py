@@ -40,7 +40,9 @@ def targeted(history,catalog,names):
     with sync_playwright() as p:
         browser=p.chromium.launch()
         try:
-            for day,venue,slot in sorted(targets):
+            for index,(day,venue,slot) in enumerate(sorted(targets)):
+                stage="entry"
+                before=len(results)
                 ctx=browser.new_context(timezone_id="Asia/Tokyo")
                 try:
                     def guard(route):
@@ -51,20 +53,37 @@ def targeted(history,catalog,names):
                         else: route.abort()
                     ctx.route("**/*",guard)
                     page=ctx.new_page()
+                    page.set_default_timeout(12000)
+                    page.on("dialog",lambda d:d.dismiss())
+                    print("TARGET STAGE",index+1,stage,flush=True)
                     page.goto("https://www.net.city.nagoya.jp/cgi-bin/sps05001",wait_until="domcontentloaded")
-                    with page.expect_navigation(wait_until="domcontentloaded"):
-                        page.locator("select[name=syumoku]").select_option("024")
-                    options=page.locator("select[name=sisetu] option").evaluate_all("xs=>xs.map(o=>({value:o.value,label:o.textContent.trim()}))")
+                    stage="sport_filter"
+                    print("TARGET STAGE",index+1,stage,flush=True)
+                    with page.expect_navigation(wait_until="domcontentloaded",timeout=12000):
+                        page.locator("form[name=user] select[name=syumoku]").select_option("024")
+                    stage="filtered_menu"
+                    print("TARGET STAGE",index+1,stage,flush=True)
+                    options=page.locator("form[name=user] select[name=sisetu] option").evaluate_all("xs=>xs.map(o=>({value:o.value,label:o.textContent.trim()}))")
                     matches=[o for o in options if normalized(o["label"])==normalized(venue) and re.fullmatch(r"[0-9]{4}",o["value"]) and o["value"]!="0000"]
                     if len(matches)!=1: raise RuntimeError("FACILITY_NOT_UNIQUE")
-                    page.locator("select[name=sisetu]").select_option(matches[0]["value"])
+                    stage="facility_filter"
+                    print("TARGET STAGE",index+1,stage,flush=True)
+                    page.locator("form[name=user] select[name=sisetu]").select_option(matches[0]["value"])
+                    page.wait_for_load_state("domcontentloaded")
+                    stage="date_fields"
+                    print("TARGET STAGE",index+1,stage,flush=True)
                     d=date.fromisoformat(day)
                     for field,value in (("month",d.strftime("%m")),("day",d.strftime("%d")),("time","1")):
-                        page.locator("select[name="+field+"]").select_option(value)
-                    if page.locator("select[name=syumoku]").input_value()!="024": raise RuntimeError("SPORT_CHANGED")
-                    with page.expect_navigation(wait_until="domcontentloaded"):
-                        page.locator("form[action=sps05002] input[name=B1]").click()
+                        page.locator("form[name=user] select[name="+field+"]").select_option(value)
+                    if page.locator("form[name=user] select[name=syumoku]").input_value()!="024": raise RuntimeError("SPORT_CHANGED")
+                    stage="readonly_result"
+                    print("TARGET STAGE",index+1,stage,flush=True)
+                    if page.locator("form[name=entry] input[name=sub0]").input_value()!="0": raise RuntimeError("FORM_BUSY")
+                    with page.expect_navigation(wait_until="domcontentloaded",timeout=12000):
+                        page.locator("form[name=entry][action=sps05002] input[name=B1][type=button]").click()
                     if not page.url.endswith("/sps05002"): raise RuntimeError("WRONG_RESULT")
+                    stage="extract_identity"
+                    print("TARGET STAGE",index+1,stage,flush=True)
                     html=page.content()
                     inert=browser.new_context(java_script_enabled=False)
                     try:
@@ -77,8 +96,11 @@ def targeted(history,catalog,names):
                         results.extend(matches)
                         print("TARGET VERIFIED",flush=True)
                     else: print("TARGET UNRESOLVED",flush=True)
-                except Exception as e: print("TARGET BLOCKED",type(e).__name__,flush=True)
+                except Exception as e: print("TARGET BLOCKED",stage,type(e).__name__,flush=True)
                 finally: ctx.close()
+                if index==0 and len(results)==before:
+                    print("PILOT FAILED; remaining targets not attempted",flush=True)
+                    break
                 time.sleep(1)
         finally: browser.close()
     print("Targeted verification:",len({(r[0],r[1],r[4]) for r in results}),"of",len(targets),flush=True)
@@ -141,7 +163,7 @@ def main():
                 for sh,kyo,slot,raw,area in e["codes"]: known[normalized(raw)].add(slot)
             targets=[(d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)]]
             print("Targeted unresolved sessions:",len(targets),flush=True)
-            print("Targeted query dispatch: BLOCKED_UNVERIFIED_FORM",flush=True)
+            print("Targeted query dispatch: GUARDED_PILOT",flush=True)
         finally: browser.close()
     print("Corroborated public facility names:",len(names),flush=True)
     print("History identity diagnostic:",dict(result),flush=True)
