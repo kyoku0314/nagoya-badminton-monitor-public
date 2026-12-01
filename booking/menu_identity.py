@@ -294,14 +294,14 @@ def targeted(history,catalog,names):
                 query_counts["cache_hits"]+=1
             cells,selected=calendar_cache[key]
             matrix_status[(day,venue,slot)]=cells.get((day,slot),{}).get("status","MATRIX_PARSE_FAILED")
-            from identity_reconcile import cross_date_pairs,reconcile
+            from identity_reconcile import cross_date_pairs,reconcile,structural_candidate
             flat=[{"date":k[0],"slot":k[1],**v} for k,v in sorted(cells.items())]
             from identity_reconcile import public_pairs
             anchors={t:public_pairs(flat,t,selected) for t in sorted({x["slot"] for x in flat})}
             target_cells=[x for x in flat if x["date"]==day and x["slot"]==slot]
             target_forms=[f for x in target_cells for f in x.get("date_public_forms",[]) if f.get("sisetu")==selected and f.get("syumoku")=="024" and f.get("rimd")==day.replace("-","")]
-            pp,conflict=cross_date_pairs(flat,slot,selected,day)
-            reason=("CONFLICT" if conflict else "MATCHED" if pp else "TARGET_CELL_MISSING" if not target_cells else "NO_LINK_ANCHOR" if not anchors.get(slot) else "TARGET_FORM_MISMATCH")
+            pp,conflict=structural_candidate(flat,slot,selected,day)
+            reason=("CONFLICT" if conflict else ("MATCHED" if anchors.get(slot) else "STRUCTURAL_CANDIDATE") if pp else "TARGET_CELL_MISSING" if not target_cells else "NO_LINK_ANCHOR" if not anchors.get(slot) else "TARGET_FORM_MISMATCH")
             evidence_stats={"venue":venue,"date":day,"slot":slot,"selected":selected,"cells":len(flat),"linked_cells":sum(bool(x.get("public_identities")) for x in flat),"anchors":anchors,"target_form_count":len(target_forms),"target_codes":sorted({f.get("kyocd","") for f in target_forms}),"reason":reason}
             print("VENUE EVIDENCE",json.dumps(evidence_stats,ensure_ascii=False),flush=True)
             diagnostics.append({"venue_evidence":evidence_stats})
