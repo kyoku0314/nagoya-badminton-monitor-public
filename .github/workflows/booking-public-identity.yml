@@ -2,7 +2,10 @@ name: Booking Public Identity Diagnostic
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: booking-catalog-refresh
+  cancel-in-progress: false
 jobs:
   readonly:
     runs-on: ubuntu-latest
@@ -24,6 +27,18 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: python booking/test_public_identity.py
       - run: python booking/public_identity.py
+      - name: Persist validated public catalog
+        if: success() && github.ref == 'refs/heads/main'
+        run: |
+          test -f venue_catalog_refresh.json
+          cp venue_catalog_refresh.json booking/venue_catalog.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add booking/venue_catalog.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Refresh public venue catalog'
+            git push origin HEAD:main
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always()
