@@ -3,6 +3,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: booking-public-anchor-diagnostic
+  cancel-in-progress: false
 jobs:
   readonly:
     runs-on: ubuntu-latest
@@ -20,7 +23,18 @@ jobs:
           python-version: "3.12"
       - run: pip install playwright
       - run: python -m playwright install --with-deps chromium
+      - uses: actions/cache/restore@v4
+        with:
+          path: public_anchor_archive.json
+          key: public-anchor-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            public-anchor-v1-
       - run: python booking/menu_identity.py
+      - uses: actions/cache/save@v4
+        if: success()
+        with:
+          path: public_anchor_archive.json
+          key: public-anchor-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -28,5 +42,6 @@ jobs:
           path: |
             public_menu_options.json
             public_facility_form.json
+            public_anchor_archive.json
           if-no-files-found: ignore
           retention-days: 7
