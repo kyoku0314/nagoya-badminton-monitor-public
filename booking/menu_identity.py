@@ -50,7 +50,34 @@ def network_detail(exc):
         return "URL_REASON_"+type(reason).__name__+"_ERRNO_"+str(getattr(reason,"errno",None))
     return type(exc).__name__
 
-def matrix_cells(page,day):
+def raw_public_forms(html):
+    from html.parser import HTMLParser
+    class Parser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.active=None
+            self.forms={}
+            self.invalid=set()
+        def handle_starttag(self,tag,attrs):
+            a=dict(attrs)
+            if tag=="form":
+                self.active=None
+                name=a.get("name","")
+                if re.fullmatch(r"SP05003\d+",name) and a.get("action","").lower() in ("sp05003","sps05003"):
+                    if name in self.forms: self.invalid.add(name)
+                    self.active=name
+                    self.forms[name]={}
+            elif tag=="input" and self.active and a.get("type","").lower()=="hidden" and a.get("name") in ("sisetu","kyocd","rimd","syumoku"):
+                fields=self.forms[self.active]
+                if a["name"] in fields: self.invalid.add(self.active)
+                fields[a["name"]]=a.get("value","")
+        def handle_endtag(self,tag):
+            if tag=="form": self.active=None
+    p=Parser()
+    p.feed(html)
+    return {n:f for n,f in p.forms.items() if n not in p.invalid and set(f)=={"sisetu","kyocd","rimd","syumoku"}}
+
+def matrix_cells(page,day,raw_html=None):
     from datetime import date,timedelta
     import unicodedata
     start=date.fromisoformat(day)
@@ -61,6 +88,8 @@ def matrix_cells(page,day):
       forms:Array.from(document.querySelectorAll('form'),f=>({name:f.name,action:f.getAttribute('action'),fields:Object.fromEntries((()=>{const es=Array.from(f.elements); if(!es.length && f.parentElement?.matches('table.AKITABLE')) {for(let n=f.nextElementSibling;n && n.tagName==='INPUT';n=n.nextElementSibling) es.push(n);} return es;})().filter(e=>['sisetu','kyocd','rimd','syumoku'].includes(e.name)).map(e=>[e.name,e.value]))}))
     })""")
     forms={f["name"]:f["fields"] for f in data["forms"] if re.fullmatch(r"SP05003\d+",f["name"]) and (f["action"] or "").lower() in ("sp05003","sps05003")}
+    if raw_html is not None: forms=raw_public_forms(raw_html)
+    print("RAW PUBLIC FORMS",len(forms),flush=True)
     def norm(s): return re.sub(r"\s+","",unicodedata.normalize("NFKC",s))
     def slot(s):
         m=re.search(r"(\d{1,2}):(\d{2})[-−ー~～〜–—](\d{1,2}):(\d{2})",norm(s))
@@ -138,6 +167,13 @@ def matrix_selftest():
             assert cells[("2026-12-06",slots[1])]["status"]=="UNAVAILABLE_MARK"
             page.set_content("<table><tr><td>12月</td><td></td><td>09:00<br>−12:00</td></tr><tr><td>4</td><td>金</td><td>3</td></tr></table>")
             assert matrix_cells(page,"2026-12-04")[("2026-12-04",slots[0])]["count"]==3
+            raw='<table class="AKITABLE"><form name="SP050030" action="sps05003"><input type="hidden" name="sisetu" value="1401"><input type="hidden" name="kyocd" value="02"><input type="hidden" name="rimd" value="20261204"><input type="hidden" name="syumoku" value="024"></form></table>'
+            assert raw_public_forms(raw)["SP050030"]["kyocd"]=="02"
+            assert raw_public_forms(raw+raw)=={}
+            page.set_content(html)
+            assert matrix_cells(page,"2026-12-04",raw)[("2026-12-04",slots[0])]["public_identities"][0]["kyocd"]=="02"
+            assert not matrix_cells(page,"2026-12-04",raw)[("2026-12-04",slots[3])]["public_identities"]
+            print("OFFLINE RAW HTML FORM TEST PASSED",flush=True)
             print("OFFLINE MATRIX FIXTURE PASSED",flush=True)
         finally: browser.close()
 
@@ -216,7 +252,7 @@ def targeted(history,catalog,names):
                     evidence["screenshot_error"]=traceback.format_exc()
                 diagnostics.append({"public_evidence":evidence})
                 Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
-                cells=matrix_cells(page,day)
+                cells=matrix_cells(page,day,evidence["response_html"])
                 cell=cells.get((day,slot),{"status":"MATRIX_PARSE_FAILED","count":None})
                 matrix_status[(day,venue,slot)]=cell["status"]
                 print("MATRIX TARGET",cell["status"],"count",cell["count"],"cells",len(cells),flush=True)
