@@ -279,7 +279,16 @@ def targeted(history,catalog,names):
         try:
             key=(day,normalized(venue))
             if key not in calendar_cache:
-                facility_query(day,venue,slot)
+                for attempt in range(3):
+                    query_counts["network_attempts"]+=1
+                    try:
+                        facility_query(day,venue,slot)
+                        break
+                    except Exception as exc:
+                        calendar_cache.pop(key,None)
+                        if type(exc).__name__!="TimeoutError" or attempt==2: raise
+                        print("PUBLIC SESSION RETRY",attempt+1,flush=True)
+                        time.sleep(2)
                 query_counts["network_queries"]+=1
             else:
                 query_counts["cache_hits"]+=1
@@ -319,8 +328,12 @@ def targeted(history,catalog,names):
         status=matrix_status.get((day,venue,slot),"MATRIX_PARSE_FAILED")
         public_pending.append((day,venue,slot,status))
         print("PUBLIC SLOT",index+1,"status",status,flush=True)
+    # Persist only public linked evidence in the existing diagnostic artifact.
+    # Do not reuse historical availability or authorize booking.
+    diagnostics.append({"public_anchor_archive":[x["venue_evidence"] for x in diagnostics if "venue_evidence" in x]})
+    Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
     verified=0
-    print("Public matrix targets inspected:",len(public_pending),"of",len(targets),flush=True)
+    print("Public matrix targets inspected:",len(identity_reports),"of",len(targets),flush=True)
     print("Booking code verification remains:",verified,"of",len(targets),flush=True)
     Path("public_target_identity.json").write_text(json.dumps(
         [{"date":d,"venue":v,"slot":s,"status":status,
