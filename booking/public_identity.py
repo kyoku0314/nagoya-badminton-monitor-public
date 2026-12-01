@@ -140,18 +140,23 @@ def main():
         name=normalized(venue); ids=byname[name]; matches=exact[(day,name,slot)]
         status="BLOCKED_MISSING" if not ids else "BLOCKED_AMBIGUOUS" if len(ids)!=1 or any(len(reverse[i])!=1 for i in ids) or len(matches)>1 else "BLOCKED_SLOT_UNVERIFIED" if not matches else "CANDIDATE_EXACT_ONLY"
         candidates={(sh,kyo) for sh,kyo,t in known[name] if t==slot}
+        if len(candidates)>1 or any(len({t for a,b,t in known[name] if (a,b)==pair})>1 for pair in candidates): status="BLOCKED_AMBIGUOUS"
         allcodes={sh for sh,kyo,t in known[name]}
         if status=="BLOCKED_SLOT_UNVERIFIED" and len(candidates)==1 and len(allcodes)==1 and allcodes==ids:
             status="CANDIDATE_CROSS_DATE_ONLY"
         summary[status]+=1
         if status.startswith("BLOCKED"):
-            print("Unresolved identity:",json.dumps({"name":name,"slot":slot,"reason":status},ensure_ascii=False),flush=True)
+            print("Unresolved identity:",status,flush=True)
         count=history[(day,venue,slot)]
         if status not in ("CANDIDATE_EXACT_ONLY","CANDIDATE_CROSS_DATE_ONLY") or type(count) is not int or not 0<=count<4:
             joint["BLOCKED_IDENTITY_OR_CAP"]+=1
             continue
         try:
-            cloud=StableGuard(day,venue,slot).inspect(count)
+            sh,kyo=next(iter(matches if status=="CANDIDATE_EXACT_ONLY" else candidates))
+            # Check legacy and code-based synthetic identities, all count levels.
+            guards=(StableGuard(day,venue,slot),StableGuard(day,"code-v2:"+sh+":"+kyo,slot))
+            checks=[g.inspect(n) for g in guards for n in range(4)]
+            cloud="CLEAR_REHEARSAL_ONLY" if all(x=="CLEAR_REHEARSAL_ONLY" for x in checks) else "BLOCKED"
             # Only real cloud /status; controller observation is local simulation.
             state={"count":count,"captured":captured,"frozen":cloud!="CLEAR_REHEARSAL_ONLY"}
             def local(action,body):
@@ -166,10 +171,6 @@ def main():
             print("Cloud check failed:",detail,flush=True)
             joint["BLOCKED_CLOUD"]+=1
             notify("⚠️ 编号联合演练云端核对失败｜未预约")
-        if not ids:
-            from difflib import get_close_matches
-            suggestions=get_close_matches(name,list(dictionary),n=3,cutoff=0.55)
-            print("Name comparison",json.dumps({"history_name":name,"public_suggestions":suggestions},ensure_ascii=False),flush=True)
     print('Read-only joint rehearsal:',dict(joint),flush=True)
     print("Public query success:",len(successes),"of",len(days),"history sessions:",len(history),"validated forms:",len(rows),"identity:",dict(summary),flush=True)
     notify("🧪 真实字段诊断｜查询成功"+str(len(successes))+"天｜"+str(dict(summary))+"｜全部禁止真实预约")
