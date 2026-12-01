@@ -5,6 +5,10 @@ from public_identity import visible_identity, extract
 class Tests(unittest.TestCase):
     def test_labels(self):
         self.assertEqual(visible_identity(["施設","試験競技場","地域","試験区","供用区分","夜間 18:00～21:00"]),("試験競技場","試験区","18:00-21:00"))
+    def test_time_formats(self):
+        for period in ("１８：００ ～ ２１：００","18:00 - 21:00","18:00〜21:00","18:00−21:00","18:00–21:00"):
+            with self.subTest(period=period):
+                self.assertEqual(visible_identity(["施設","A","地域","B","供用区分",period]),("A","B","18:00-21:00"))
     def test_global(self):
         self.assertIsNone(visible_identity(["施設","全地域","地域","試験区","供用区分","18:00-21:00"]))
     def test_duplicate(self):
