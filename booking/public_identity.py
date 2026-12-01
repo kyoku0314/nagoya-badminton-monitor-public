@@ -11,7 +11,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from monitor import Parser, fetch, valid_results
 from browser_fallback import BrowserSession
 
-FIELDS=("sh_cd","kyo_cd","sy_cd","sisetunm","ymd")
+FIELDS=("sh_cd","kyo_cd","sy_cd","ymd")
 def normalized(s): return "".join(norm(s).split())
 
 def extract(page,html,day):
@@ -19,26 +19,48 @@ def extract(page,html,day):
     forms=page.evaluate("""keys => [...document.forms].map(f => {
       const fields={};
       for(const k of keys) fields[k]=[...f.elements].filter(e=>e.name===k && e.type==='hidden').map(e=>e.value);
-      const table=f.closest('table');
-      return {fields,text:table ? table.innerText : ''};
+      // Use the smallest ancestor with exactly one coded result form and all labels.
+      let block=f;
+      while(block && block!==document.body){
+        const forms=[...document.forms].filter(x=>block.contains(x) && x.elements.namedItem('sh_cd'));
+        if(forms.length>1) break;
+        const tokens=[];
+        const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
+        while(walker.nextNode()){
+          const n=walker.currentNode;
+          if(!n.parentElement.closest('script,style,select,textarea,[hidden]') && n.parentElement.getClientRects().length && n.textContent.trim()) tokens.push(n.textContent.trim());
+        }
+        if(forms.length===1 && ['施設','地域','供用区分'].every(k=>tokens.includes(k))) return {fields,tokens};
+        block=block.parentElement;
+      }
+      return {fields,tokens:[]};
     })""",list(FIELDS))
     rows=[]
     for form in forms:
         values=form["fields"]
         if any(len(values[k])!=1 for k in FIELDS): continue
-        sh,kyo,sy,name,ymd=(norm(values[k][0]) for k in FIELDS)
+        sh,kyo,sy,ymd=(norm(values[k][0]) for k in FIELDS)
         if not all(re.fullmatch(r"[0-9A-Za-z_-]{1,32}",x) for x in (sh,kyo,sy)): continue
         if sy!="024" or re.sub(r"[-/]","",ymd)!=day.replace("-",""): continue
-        if not name or len(name)>120: continue
-        # Only accept time when the enclosing table names exactly one interval.
-        times=set(re.findall(r"([0-9]{1,2}):([0-9]{2})\\s*[-−ー~～]\\s*([0-9]{1,2}):([0-9]{2})",norm(form["text"])))
-        slot=None
-        if len(times)==1:
-            h,m,j,n=next(iter(times))
-            if int(h)<24 and int(j)<=24 and int(m)<60 and int(n)<60:
-                slot=f"{int(h):02}:{m}-{int(j):02}:{n}"
-        rows.append((day,normalized(name),sh,kyo,slot))
+        result=visible_identity(form["tokens"])
+        if result is None: continue
+        name,area,slot=result
+        rows.append((day,normalized(name),sh,kyo,slot,name,area))
     return rows
+
+def visible_identity(tokens):
+    tokens=[norm(x) for x in tokens]
+    labels=("施設","地域","供用区分")
+    if any(tokens.count(k)!=1 for k in labels): return None
+    try:
+        name,area,period=(tokens[tokens.index(k)+1] for k in labels)
+    except IndexError: return None
+    if any(not x or x in labels or x=="全地域" or len(x)>120 for x in (name,area,period)): return None
+    times=re.findall(r"([0-9]{1,2}):([0-9]{2})\\s*[-−ー~～〜]\\s*([0-9]{1,2}):([0-9]{2})",period)
+    if len(times)!=1: return None
+    h,m,j,n=map(int,times[0])
+    if not (0<=h<24 and 0<=j<=24 and 0<=m<60 and 0<=n<60 and (j<24 or n==0) and h*60+m<j*60+n): return None
+    return name,area,f"{h:02}:{m:02}-{j:02}:{n:02}"
 
 def query(day):
     d=date.fromisoformat(day)
@@ -86,12 +108,12 @@ def main():
         time.sleep(1)
     if history!=read_history_retry(): raise RuntimeError("HISTORY_CHANGED")
     byname=defaultdict(set); reverse=defaultdict(set); exact=defaultdict(set)
-    for day,name,sh,kyo,slot in rows:
+    for day,name,sh,kyo,slot,raw,area in rows:
         byname[name].add(sh); reverse[sh].add(name)
         if slot: exact[(day,name,slot)].add((sh,kyo))
     dictionary=defaultdict(set)
-    for day,name,sh,kyo,slot in rows:
-        dictionary[name].add((sh,kyo,slot or "UNVERIFIED"))
+    for day,name,sh,kyo,slot,raw,area in rows:
+        dictionary[name].add((sh,kyo,slot,raw,area))
     for name,entries in sorted(dictionary.items()):
         print("PUBLIC VENUE",json.dumps({"name":name,"codes":sorted(entries)},ensure_ascii=False),flush=True)
     print("Public venue names:",len(dictionary),"name conflicts:",sum(len(x)>1 for x in byname.values()),"code conflicts:",sum(len(x)>1 for x in reverse.values()),flush=True)
@@ -106,6 +128,7 @@ def main():
             print("Name comparison",json.dumps({"history_name":name,"public_suggestions":suggestions},ensure_ascii=False),flush=True)
     print("Public query success:",len(successes),"of",len(days),"history sessions:",len(history),"validated forms:",len(rows),"identity:",dict(summary),flush=True)
     notify("🧪 真实字段诊断｜查询成功"+str(len(successes))+"天｜"+str(dict(summary))+"｜全部禁止真实预约")
+    if not rows: raise RuntimeError("NO_BOUND_IDENTITIES")
     if len(successes)!=len(days): raise RuntimeError("INCOMPLETE_PUBLIC_COVERAGE")
 if __name__=="__main__":
     try: main()
