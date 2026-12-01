@@ -11,6 +11,7 @@ export class BookingGuard {
   const action=new URL(req.url).pathname;
   let b;
   try { b=await req.json(); } catch { return new Response("Bad JSON",{status:400}); }
+  if (action.startsWith("/code-test/")) return this.codeTest(action,b);
   if (action.startsWith("/sync/")) return this.reconcile(action,b);
   if (action.startsWith("/joint/")) return this.joint(action,b);
   if (!/^test-[0-9]+$/.test(b.id||"")) return new Response("Test ID required",{status:400});
@@ -33,6 +34,24 @@ export class BookingGuard {
    return {accepted:false,state:old||null};
   });
   return Response.json(result);
+ }
+ async codeTest(action,b) {
+  // Isolated synthetic namespace, never accepts actual reservation dates.
+  if(!/^test-[0-9]{1,30}$/.test(b?.suite||"") || !/^2099-01-(0[1-9]|[12][0-9]|3[01])$/.test(b.day||"") || !/^\d{4}$/.test(b.sh||"") || !/^\d{2}$/.test(b.kyo||"") || !Number.isInteger(b.start)||!Number.isInteger(b.end)||b.start<0||b.end>1440||b.start>=b.end) return new Response("Synthetic identity required",{status:400});
+  const key="code-test:v1:"+b.suite+":"+b.day;
+  return Response.json(await this.ctx.storage.transaction(async tx=>{
+   const rows=await tx.get(key)||[];
+   const old=rows.find(r=>r.sh===b.sh&&r.kyo===b.kyo&&r.start===b.start&&r.end===b.end);
+   if(action==="/code-test/status") return {state:old||null,eligible:false};
+   if(action!=="/code-test/observe"||b.complete!==true||!Number.isInteger(b.count)||b.count<0||b.count>100||!Number.isSafeInteger(b.captured)||b.captured>Date.now()||Date.now()-b.captured>120000||(old&&b.captured<=old.captured)) return {accepted:false,eligible:false};
+   const conflict=rows.some(r=>r!==old&&r.start<b.end&&b.start<r.end);
+   const reason=old?.frozen?"PREVIOUS_FREEZE":conflict?"OVERLAP":old&&old.count!==b.count?"MANUAL_CHANGE":b.count>=4?"CAP":null;
+   const state={sh:b.sh,kyo:b.kyo,start:b.start,end:b.end,count:b.count,captured:b.captured,frozen:!!reason,reason};
+   if(!old&&rows.length>=128) return {accepted:false,eligible:false};
+   if(old) rows[rows.indexOf(old)]=state; else rows.push(state);
+   await tx.put(key,rows);
+   return {accepted:true,state,eligible:false};
+  }));
  }
  async joint(action,b) {
   // Synthetic fixtures only. No official booking endpoint or credentials.
