@@ -21,6 +21,25 @@ def public_pairs(cells,slot,selected):
         and f.get("syumoku")=="024" and f.get("rimd")==c["date"].replace("-","")
         and re.fullmatch(r"[0-9]{2}",f.get("kyocd",""))})
 
+def cross_date_pairs(cells,slot,selected,day):
+    # Same facility only. A linked cell anchors a code to a named time.
+    anchors={}
+    for cell in cells:
+        for pair in public_pairs([cell],cell["slot"],selected):
+            anchors.setdefault(cell["slot"],set()).add(tuple(pair))
+    pairs=anchors.get(slot,set())
+    if len(pairs)>1 or any(pairs & values for t,values in anchors.items() if t!=slot):
+        return [],True
+    target=[c for c in cells if c["date"]==day and c["slot"]==slot]
+    if len(target)!=1 or len(pairs)!=1:
+        return [],False
+    pair=next(iter(pairs))
+    matches=[f for f in target[0].get("date_public_forms",[]) if
+        (f.get("sisetu"),f.get("kyocd"))==pair and f.get("syumoku")=="024"
+        and f.get("rimd")==day.replace("-","")]
+    if len(matches)>1: return [],True
+    return [pair] if len(matches)==1 else [],False
+
 def selftest():
     p=[("1401","05")]
     b=[("1401","05")]
@@ -31,6 +50,16 @@ def selftest():
     assert reconcile([],b,True)=="UNVERIFIED"
     assert reconcile(p,b,False)=="UNVERIFIED"
     assert public_pairs([{"slot":"18:00-21:00","date":"2026-12-04","date_public_forms":[{"sisetu":"1401","kyocd":"05"}]}],"18:00-21:00","1401")==[]
+    # Sanitized evidence shape from public calendar: linked 0702 afternoon code 10.
+    field={"sisetu":"0702","kyocd":"10","syumoku":"024","rimd":"20261209"}
+    anchor={"date":"2026-12-09","slot":"12:00-15:00","public_identities":[field]}
+    target={"date":"2026-12-04","slot":"12:00-15:00","date_public_forms":[dict(field,rimd="20261204")]}
+    assert cross_date_pairs([anchor,target],target["slot"],"0702",target["date"])==([("0702","10")],False)
+    assert cross_date_pairs([target],target["slot"],"0702",target["date"])==([],False)
+    assert cross_date_pairs([anchor,target],target["slot"],"0261",target["date"])==([],False)
+    conflict=dict(anchor,slot="15:00-18:00")
+    assert cross_date_pairs([anchor,target,conflict],target["slot"],"0702",target["date"])==([],True)
+    print("OFFLINE CROSS DATE SAFETY TEST PASSED")
     print("OFFLINE IDENTITY SAFETY TEST PASSED")
 
 if __name__=="__main__": selftest()
