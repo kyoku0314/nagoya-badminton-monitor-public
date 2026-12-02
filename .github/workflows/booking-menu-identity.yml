@@ -24,21 +24,43 @@ jobs:
       - run: pip install playwright
       - run: python -m playwright install --with-deps chromium
       - uses: actions/cache/restore@v4
+        id: anchors
         with:
-          path: |
-            public_anchor_archive.json
-            public_probe_coverage.json
+          path: public_anchor_archive.json
           key: public-anchor-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             public-anchor-v1-
+      - uses: actions/cache/restore@v4
+        id: coverage
+        with:
+          path: public_probe_coverage.json
+          key: public-coverage-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            public-coverage-v1-
+      - name: Diagnose restored public evidence
+        env:
+          ANCHOR_MATCHED_KEY: ${{ steps.anchors.outputs.cache-matched-key }}
+          COVERAGE_MATCHED_KEY: ${{ steps.coverage.outputs.cache-matched-key }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          for filename, key, default in [('public_anchor_archive.json','ANCHOR_MATCHED_KEY',[]),('public_probe_coverage.json','COVERAGE_MATCHED_KEY',{})]:
+              p=Path(filename)
+              print('CACHE RESTORE',filename,os.environ.get(key) or 'MISS','exists',p.exists(), 'records',len(json.loads(p.read_text())) if p.exists() else 0)
+              if not p.exists(): p.write_text(json.dumps(default))
+          PY
       - run: python booking/menu_identity.py
       - uses: actions/cache/save@v4
         if: success()
         with:
-          path: |
-            public_anchor_archive.json
-            public_probe_coverage.json
+          path: public_anchor_archive.json
           key: public-anchor-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/cache/save@v4
+        if: success()
+        with:
+          path: public_probe_coverage.json
+          key: public-coverage-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
