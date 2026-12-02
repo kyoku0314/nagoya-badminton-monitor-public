@@ -192,6 +192,8 @@ def targeted(history,catalog,names):
     query_counts=Counter()
     archive_path=Path('public_anchor_archive.json')
     archive=json.loads(archive_path.read_text()) if archive_path.exists() else []
+    coverage_path=Path("public_probe_coverage.json")
+    coverage=json.loads(coverage_path.read_text()) if coverage_path.exists() else {}
     def facility_query(day,venue,slot):
         from datetime import date
         from urllib.parse import parse_qsl
@@ -306,14 +308,15 @@ def targeted(history,catalog,names):
             target_cells=[x for x in flat if x["date"]==day and x["slot"]==slot]
             target_forms=[f for x in target_cells for f in x.get("date_public_forms",[]) if f.get("sisetu")==selected and f.get("syumoku")=="024" and f.get("rimd")==day.replace("-","")]
             pp,conflict=structural_candidate(flat,slot,selected,day)
-            # At most two extra guarded public queries per facility, four per run.
+            # At most one fresh window per facility per run; stop on no new evidence.
             if not pp and not conflict and normalized(venue) in {normalized(n) for n in ("中村SC第1競技場","昭和SC第2競技場")} and selected not in supplement_seen:
                 from datetime import datetime
                 from zoneinfo import ZoneInfo
                 from identity_reconcile import supplement_plan
                 supplement_seen.add(selected)
                 today=datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat()
-                for extra_day,probe_slot in supplement_plan(day,today,slot,anchors):
+                covered=set(coverage.get(selected,[]))
+                for extra_day,probe_slot in supplement_plan(day,today,slot,anchors,flat,selected,covered):
                     if pp or conflict or query_counts["supplement_attempts"]>=4: break
                     extra_key=(extra_day,normalized(venue))
                     print("SUPPLEMENT PUBLIC CALENDAR",venue,extra_day,"priority",probe_slot,"missing",sorted(t for t,a in anchors.items() if not a),flush=True)
@@ -330,7 +333,12 @@ def targeted(history,catalog,names):
                         flat,archive=merge_public_anchors([{"date":k[0],"slot":k[1],**v} for k,v in cells.items()],selected,archive)
                         anchors={t:public_pairs(flat,t,selected) for t in sorted({x["slot"] for x in flat})}
                         pp,conflict=structural_candidate(flat,slot,selected,day)
+                        covered.update(k[0] for k in extra_cells)
+                        coverage[selected]=sorted(d for d in covered if d>=today)
+                        coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
                         query_counts["supplement_success"]+=1
+                        if len(archive)==old_count:
+                            print("SUPPLEMENT STOP NO NEW EVIDENCE",venue,flush=True)
                         print("SUPPLEMENT RESULT",len(extra_cells),"anchors",json.dumps(anchors),flush=True)
                     except Exception as exc:
                         query_counts["supplement_failed"]+=1
