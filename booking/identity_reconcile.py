@@ -153,25 +153,38 @@ def archive_selftest():
     assert structural_candidate(merged,slots[3],"1401",day)==([],False)
     print("OFFLINE PUBLIC ARCHIVE SAFETY PASSED")
 
-def supplement_plan(day, today, slot, anchors):
+def supplement_plan(day,today,slot,anchors,cells,selected,covered):
     from datetime import date,timedelta
-    d=date.fromisoformat(day)
+    from collections import Counter
     now=date.fromisoformat(today)
-    missing=[s for s in sorted(SLOTS) if not anchors.get(s)]
-    if slot in missing: missing.remove(slot); missing.insert(0,slot)
+    missing=SLOTS-{s for s in SLOTS if anchors.get(s)}
     if not missing: return []
-    # Prefer near-term non-overlapping windows, then a later fortnight.
-    dates=[now,d-timedelta(days=14),d+timedelta(days=14),d+timedelta(days=28)]
-    out=[]
-    for x in dates:
-        if now<=x<=now+timedelta(days=45) and abs((x-d).days)>=7 and all(abs((x-date.fromisoformat(y)).days)>=7 for y in out):
-            out.append(x.isoformat())
-    return [(x,missing[0]) for x in out[:2]]
+    # Only actual linked cells contribute to weekday scores; no inferred IDs.
+    observed={(c["date"],c["slot"]) for c in cells if public_pairs([c],c["slot"],selected)}
+    scores=Counter(date.fromisoformat(d).weekday() for d,s in observed)
+    blocked=set(covered)|{c["date"] for c in cells}
+    options=[]
+    for offset in range(1,31):
+        start=now+timedelta(days=offset)
+        window={(start+timedelta(days=i)).isoformat() for i in range(14)}
+        fresh=window-blocked
+        if len(fresh)<7: continue
+        score=sum(scores[date.fromisoformat(d).weekday()] for d in fresh)
+        options.append((score,len(fresh),-offset,start.isoformat()))
+    if not options: return []
+    # With no links at all, select the nearest substantially fresh window.
+    return [(max(options)[3],slot if slot in missing else sorted(missing)[0])]
 
 def supplement_selftest():
-    a=supplement_plan("2026-12-16","2026-12-02","18:00-21:00",{"12:00-15:00":[1],"15:00-18:00":[1]})
-    assert a==[("2026-12-02","18:00-21:00"),("2026-12-30","18:00-21:00")]
-    assert supplement_plan("2026-12-23","2026-12-02","18:00-21:00",{s:[1] for s in SLOTS})==[]
+    day="2026-12-16"
+    today="2026-12-02"
+    slot="18:00-21:00"
+    from datetime import date,timedelta
+    covered={(date.fromisoformat(today)+timedelta(days=i)).isoformat() for i in range(45)}
+    assert supplement_plan(day,today,slot,{},[],"1001",covered)==[]
+    p=supplement_plan(day,today,slot,{},[],"1001",set())
+    assert p==[("2026-12-03",slot)]
+    assert supplement_plan(day,today,slot,{s:[1] for s in SLOTS},[],"1001",set())==[]
     print("OFFLINE SUPPLEMENT PLAN SAFETY PASSED")
 
 def selftest():
