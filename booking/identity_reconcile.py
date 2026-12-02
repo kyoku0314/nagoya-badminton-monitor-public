@@ -164,7 +164,7 @@ def supplement_plan(day,today,slot,anchors,cells,selected,covered):
     scores=Counter(date.fromisoformat(d).weekday() for d,s in observed)
     blocked=set(covered)|{c["date"] for c in cells}
     options=[]
-    for offset in range(1,31):
+    for offset in range(2,31):
         start=now+timedelta(days=offset)
         window={(start+timedelta(days=i)).isoformat() for i in range(14)}
         fresh=window-blocked
@@ -183,7 +183,7 @@ def supplement_selftest():
     covered={(date.fromisoformat(today)+timedelta(days=i)).isoformat() for i in range(45)}
     assert supplement_plan(day,today,slot,{},[],"1001",covered)==[]
     p=supplement_plan(day,today,slot,{},[],"1001",set())
-    assert p==[("2026-12-03",slot)]
+    assert p==[("2026-12-04",slot)]
     assert supplement_plan(day,today,slot,{s:[1] for s in SLOTS},[],"1001",set())==[]
     print("OFFLINE SUPPLEMENT PLAN SAFETY PASSED")
 
