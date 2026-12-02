@@ -306,31 +306,36 @@ def targeted(history,catalog,names):
             target_cells=[x for x in flat if x["date"]==day and x["slot"]==slot]
             target_forms=[f for x in target_cells for f in x.get("date_public_forms",[]) if f.get("sisetu")==selected and f.get("syumoku")=="024" and f.get("rimd")==day.replace("-","")]
             pp,conflict=structural_candidate(flat,slot,selected,day)
-            # One additional non-overlapping fortnight per missing facility per run.
-            # Only the existing guarded anonymous calendar query is permitted.
-            if not pp and not conflict and normalized(venue) in {normalized(n) for n in ("天白SC第2競技場","中村SC第1競技場","昭和SC第2競技場")} and selected not in supplement_seen:
-                from datetime import date,timedelta
+            # At most two extra guarded public queries per facility, four per run.
+            if not pp and not conflict and normalized(venue) in {normalized(n) for n in ("中村SC第1競技場","昭和SC第2競技場")} and selected not in supplement_seen:
+                from datetime import datetime
+                from zoneinfo import ZoneInfo
+                from identity_reconcile import supplement_plan
                 supplement_seen.add(selected)
-                extra_day=(date.fromisoformat(day)+timedelta(days=14)).isoformat()
-                extra_key=(extra_day,normalized(venue))
-                print("SUPPLEMENT PUBLIC CALENDAR",venue,extra_day,"missing",sorted(t for t,a in anchors.items() if not a),flush=True)
-                try:
-                    query_counts["supplement_attempts"]+=1
-                    facility_query(extra_day,venue,slot)
-                    extra_cells,extra_selected=calendar_cache[extra_key]
-                    if extra_selected!=selected: raise ValueError("SUPPLEMENT_FACILITY_CONFLICT")
-                    extra_flat=[{"date":k[0],"slot":k[1],**v} for k,v in extra_cells.items()]
-                    _,archive=merge_public_anchors(extra_flat,selected,archive)
-                    archive_path.write_text(json.dumps(archive,ensure_ascii=False,indent=2))
-                    flat,archive=merge_public_anchors([{"date":k[0],"slot":k[1],**v} for k,v in cells.items()],selected,archive)
-                    anchors={t:public_pairs(flat,t,selected) for t in sorted({x["slot"] for x in flat})}
-                    pp,conflict=structural_candidate(flat,slot,selected,day)
-                    query_counts["supplement_success"]+=1
-                    print("SUPPLEMENT RESULT",len(extra_cells),"anchors",json.dumps(anchors),flush=True)
-                except Exception as exc:
-                    query_counts["supplement_failed"]+=1
-                    if isinstance(exc,ValueError): pp,conflict=[],True
-                    print("SUPPLEMENT FAILED",type(exc).__name__,flush=True)
+                today=datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat()
+                for extra_day,probe_slot in supplement_plan(day,today,slot,anchors):
+                    if pp or conflict or query_counts["supplement_attempts"]>=4: break
+                    extra_key=(extra_day,normalized(venue))
+                    print("SUPPLEMENT PUBLIC CALENDAR",venue,extra_day,"priority",probe_slot,"missing",sorted(t for t,a in anchors.items() if not a),flush=True)
+                    try:
+                        query_counts["supplement_attempts"]+=1
+                        if extra_key not in calendar_cache: facility_query(extra_day,venue,probe_slot)
+                        extra_cells,extra_selected=calendar_cache[extra_key]
+                        if extra_selected!=selected: raise ValueError("SUPPLEMENT_FACILITY_CONFLICT")
+                        extra_flat=[{"date":k[0],"slot":k[1],**v} for k,v in extra_cells.items()]
+                        old_count=len(archive)
+                        _,archive=merge_public_anchors(extra_flat,selected,archive)
+                        query_counts["supplement_new_anchors"]+=len(archive)-old_count
+                        archive_path.write_text(json.dumps(archive,ensure_ascii=False,indent=2))
+                        flat,archive=merge_public_anchors([{"date":k[0],"slot":k[1],**v} for k,v in cells.items()],selected,archive)
+                        anchors={t:public_pairs(flat,t,selected) for t in sorted({x["slot"] for x in flat})}
+                        pp,conflict=structural_candidate(flat,slot,selected,day)
+                        query_counts["supplement_success"]+=1
+                        print("SUPPLEMENT RESULT",len(extra_cells),"anchors",json.dumps(anchors),flush=True)
+                    except Exception as exc:
+                        query_counts["supplement_failed"]+=1
+                        if isinstance(exc,ValueError): pp,conflict=[],True
+                        print("SUPPLEMENT FAILED",type(exc).__name__,flush=True)
 
             reason=("CONFLICT" if conflict else ("MATCHED" if anchors.get(slot) else "STRUCTURAL_CANDIDATE") if pp else "TARGET_CELL_MISSING" if not target_cells else "NO_LINK_ANCHOR" if not anchors.get(slot) else "TARGET_FORM_MISMATCH")
             evidence_stats={"venue":venue,"date":day,"slot":slot,"selected":selected,"cells":len(flat),"linked_cells":sum(bool(x.get("public_identities")) for x in flat),"anchors":anchors,"target_form_count":len(target_forms),"target_codes":sorted({f.get("kyocd","") for f in target_forms}),"reason":reason}
@@ -373,7 +378,7 @@ def targeted(history,catalog,names):
 
     print("IDENTITY SUMMARY",dict(query_counts),flush=True)
     if history!=read_history_retry(): raise RuntimeError("HISTORY_CHANGED_AFTER_TARGET")
-    notify("🧪 只读身份诊断｜成功查询目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜已验证 "+str(query_counts["VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜未预约")
+    notify("🧪 只读身份诊断｜成功查询目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜已验证 "+str(query_counts["VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜补查 "+str(query_counts["supplement_success"])+"/"+str(query_counts["supplement_attempts"])+"｜新增公开证据 "+str(query_counts["supplement_new_anchors"])+"｜未预约")
     return verified,len(targets)
 
 def main():
