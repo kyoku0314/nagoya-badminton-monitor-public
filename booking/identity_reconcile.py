@@ -153,7 +153,29 @@ def archive_selftest():
     assert structural_candidate(merged,slots[3],"1401",day)==([],False)
     print("OFFLINE PUBLIC ARCHIVE SAFETY PASSED")
 
+def supplement_plan(day, today, slot, anchors):
+    from datetime import date,timedelta
+    d=date.fromisoformat(day)
+    now=date.fromisoformat(today)
+    missing=[s for s in sorted(SLOTS) if not anchors.get(s)]
+    if slot in missing: missing.remove(slot); missing.insert(0,slot)
+    if not missing: return []
+    # Prefer near-term non-overlapping windows, then a later fortnight.
+    dates=[now,d-timedelta(days=14),d+timedelta(days=14),d+timedelta(days=28)]
+    out=[]
+    for x in dates:
+        if now<=x<=now+timedelta(days=45) and abs((x-d).days)>=7 and all(abs((x-date.fromisoformat(y)).days)>=7 for y in out):
+            out.append(x.isoformat())
+    return [(x,missing[0]) for x in out[:2]]
+
+def supplement_selftest():
+    a=supplement_plan("2026-12-16","2026-12-02","18:00-21:00",{"12:00-15:00":[1],"15:00-18:00":[1]})
+    assert a==[("2026-12-02","18:00-21:00"),("2026-12-30","18:00-21:00")]
+    assert supplement_plan("2026-12-23","2026-12-02","18:00-21:00",{s:[1] for s in SLOTS})==[]
+    print("OFFLINE SUPPLEMENT PLAN SAFETY PASSED")
+
 def selftest():
+    supplement_selftest()
     archive_selftest()
     structural_selftest()
     kita_reference_selftest()
