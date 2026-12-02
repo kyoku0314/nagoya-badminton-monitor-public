@@ -192,6 +192,8 @@ def targeted(history,catalog,names):
     query_counts=Counter()
     archive_path=Path('public_anchor_archive.json')
     archive=json.loads(archive_path.read_text()) if archive_path.exists() else []
+    initial_anchors={tuple(row) for row in archive}
+    print("PUBLIC ANCHOR BASELINE",len(initial_anchors),flush=True)
     coverage_path=Path("public_probe_coverage.json")
     coverage=json.loads(coverage_path.read_text()) if coverage_path.exists() else {}
     def facility_query(day,venue,slot):
@@ -384,6 +386,10 @@ def targeted(history,catalog,names):
           "booking_identity_verified":False} for d,v,s,status in public_pending],
         ensure_ascii=False,indent=2))
 
+    final_anchors={tuple(row) for row in archive}
+    lost=initial_anchors-final_anchors
+    print("PUBLIC ANCHOR COMPARISON",json.dumps({"before":len(initial_anchors),"after":len(final_anchors),"added":len(final_anchors-initial_anchors),"lost":len(lost)}),flush=True)
+    if lost: raise RuntimeError("PUBLIC_ANCHOR_LOSS")
     print("IDENTITY SUMMARY",dict(query_counts),flush=True)
     if history!=read_history_retry(): raise RuntimeError("HISTORY_CHANGED_AFTER_TARGET")
     notify("🧪 只读身份诊断｜成功查询目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜已验证 "+str(query_counts["VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜补查 "+str(query_counts["supplement_success"])+"/"+str(query_counts["supplement_attempts"])+"｜新增公开证据 "+str(query_counts["supplement_new_anchors"])+"｜未预约")
