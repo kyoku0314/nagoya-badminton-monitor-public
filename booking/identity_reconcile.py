@@ -187,7 +187,25 @@ def supplement_selftest():
     assert supplement_plan(day,today,slot,{s:[1] for s in SLOTS},[],"1001",set())==[]
     print("OFFLINE SUPPLEMENT PLAN SAFETY PASSED")
 
+def cache_regression_selftest():
+    day="2026-12-06"
+    slot="15:00-18:00"
+    forms=[dict(sisetu="0702",rimd="20261206",syumoku="024",kyocd=k) for k in ("02","05","10","11")]
+    fresh=[dict(date=day,slot=s,date_public_forms=forms) for s in sorted(SLOTS)]
+    old=[["0702","2026-12-20",slot,"11"]]
+    assert structural_candidate(fresh,slot,"0702",day)==([],False)
+    merged,saved=merge_public_anchors(fresh,"0702",old)
+    assert structural_candidate(merged,slot,"0702",day)==([("0702","11")],False)
+    assert saved==old
+    merged,saved=merge_public_anchors(fresh,"0702",saved+old)
+    assert saved==old
+    assert structural_candidate(merged,slot,"0702",day)==([("0702","11")],False)
+    merged,_=merge_public_anchors(fresh,"0702",old+[["0702","2026-12-21",slot,"05"]])
+    assert structural_candidate(merged,slot,"0702",day)==([],True)
+    print("OFFLINE CACHE REGRESSION SAFETY PASSED")
+
 def selftest():
+    cache_regression_selftest()
     supplement_selftest()
     archive_selftest()
     structural_selftest()
