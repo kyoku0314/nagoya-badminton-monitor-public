@@ -185,6 +185,12 @@ def targeted(history,catalog,names):
     for e in catalog["venues"]:
         for sh,kyo,slot,raw,area in e["codes"]: known[normalized(raw)].add(slot)
     targets=sorted(((d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)]),key=lambda x:(normalized(x[1])!=normalized("東SC第1競技場"),x))
+    from mobile_bridge import collect,bridge,selftest as bridge_selftest
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    bridge_selftest()
+    mobile_rows=collect([d for d,n,t in targets],datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat())
+    print("MOBILE BRIDGE TOTAL",len(mobile_rows),flush=True)
     matrix_status={}
     diagnostics=[]
     identity_reports=[]
@@ -353,8 +359,12 @@ def targeted(history,catalog,names):
             diagnostics.append({"venue_evidence":evidence_stats})
             query_counts["evidence_"+reason]+=1
             bp=sorted({(sh,kyo) for e in catalog["venues"] for sh,kyo,t,raw,area in e["codes"] if normalized(raw)==normalized(venue) and t==slot})
-            state="CONFLICT" if conflict else reconcile(pp,bp,(day,venue,slot) in history)
-            identity_reports.append({"date":day,"venue":venue,"slot":slot,"public_pairs":pp,"booking_candidates":bp,"state":state,"booking_authorized":False})
+            fresh_bp,independent,bridge_conflict=bridge(mobile_rows,venue,slot,selected,pp)
+            # Historical catalog is advisory, but contradictions block verification.
+            if bp and fresh_bp and set(bp)!=set(fresh_bp): bridge_conflict=True
+            state="CONFLICT" if conflict or bridge_conflict else reconcile(pp,fresh_bp or bp,(day,venue,slot) in history,independent)
+            print("MOBILE BRIDGE EVIDENCE",json.dumps({"venue":venue,"slot":slot,"fresh_pairs":fresh_bp,"independent":independent,"conflict":bridge_conflict},ensure_ascii=False),flush=True)
+            identity_reports.append({"date":day,"venue":venue,"slot":slot,"public_pairs":pp,"booking_candidates":bp,"fresh_mobile_pairs":fresh_bp,"independent_bridge":independent,"state":state,"booking_authorized":False})
             print("IDENTITY STATE",state,flush=True)
             diagnostics.append({"identity_reports":identity_reports.copy()})
             Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
@@ -378,12 +388,12 @@ def targeted(history,catalog,names):
     # Do not reuse historical availability or authorize booking.
     diagnostics.append({"public_anchor_archive":[x["venue_evidence"] for x in diagnostics if "venue_evidence" in x]})
     Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
-    verified=0
+    verified=query_counts['VERIFIED']
     print("Public matrix targets inspected:",len(identity_reports),"of",len(targets),flush=True)
     print("Booking code verification remains:",verified,"of",len(targets),flush=True)
     Path("public_target_identity.json").write_text(json.dumps(
         [{"date":d,"venue":v,"slot":s,"status":status,
-          "booking_identity_verified":False} for d,v,s,status in public_pending],
+          "booking_identity_verified":any(r["date"]==d and r["venue"]==v and r["slot"]==s and r["state"]=="VERIFIED" for r in identity_reports),"booking_authorized":False} for d,v,s,status in public_pending],
         ensure_ascii=False,indent=2))
 
     final_anchors={tuple(row) for row in archive}
