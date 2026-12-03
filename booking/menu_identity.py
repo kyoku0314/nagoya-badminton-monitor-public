@@ -397,6 +397,8 @@ def targeted(history,catalog,names):
             query_counts["evidence_"+reason]+=1
             bp=sorted({(sh,kyo) for e in catalog["venues"] for sh,kyo,t,raw,area in e["codes"] if normalized(raw)==normalized(venue) and t==slot})
             fresh_bp,independent,bridge_conflict=bridge(mobile_rows,venue,slot,selected,pp)
+            if normalized(venue) in {normalized("昭和SC第1競技場"),normalized("昭和SC第2競技場")}:
+                print("SHOWA INDEPENDENT EVIDENCE",json.dumps({"venue":venue,"desktop_anchors":anchors,"mobile_slots":sorted({(r[4],r[2],r[3]) for r in mobile_rows if r[1]==normalized(venue)}),"target_slot":slot},ensure_ascii=False),flush=True)
             # Historical catalog is advisory, but contradictions block verification.
             if bp and fresh_bp and set(bp)!=set(fresh_bp): bridge_conflict=True
             state="CONFLICT" if conflict or bridge_conflict else reconcile(pp,fresh_bp or bp,(day,venue,slot) in history,independent)
