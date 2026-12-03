@@ -353,7 +353,7 @@ def targeted(history,catalog,names):
                         anchors={t:public_pairs(flat,t,selected) for t in sorted({x["slot"] for x in flat})}
                         pp,conflict=structural_candidate(flat,slot,selected,day)
                         covered.update(k[0] for k in extra_cells)
-                        coverage[selected]=sorted(d for d in covered if d>=today)
+                        coverage[selected]=sorted(d for d in covered if d>=supplement_today)
                         coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
                         query_counts["supplement_success"]+=1
                         if len(archive)==old_count:
