@@ -203,7 +203,8 @@ def targeted(history,catalog,names):
     archive=json.loads(archive_path.read_text()) if archive_path.exists() else []
     mobile_path=Path("public_mobile_evidence.json")
     old_mobile=json.loads(mobile_path.read_text()) if mobile_path.exists() else []
-    days=plan_days(today.isoformat(),targets,old_mobile,coverage,archive)
+    facility_names=[(sh,raw) for e in catalog["venues"] for sh,kyo,slot,raw,area in e["codes"]]
+    days=plan_days(today.isoformat(),targets,old_mobile,coverage,archive,facility_names)
     print("MOBILE ROTATION PLAN",json.dumps(days),flush=True)
     mobile_rows=cached_collect(days,today.isoformat(),coverage)
     coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
@@ -273,6 +274,7 @@ def targeted(history,catalog,names):
                 with page.expect_navigation(url=entry,wait_until="domcontentloaded",timeout=25000) as nav:
                     page.locator("form[name=user] select[name=syumoku]").select_option("024")
                 if not nav.value or nav.value.status!=200: raise RuntimeError("FILTER_HTTP_FAILED")
+                print("PUBLIC CONNECTION FILTER",venue,round(time.monotonic()-started,2),flush=True)
                 user=page.locator("form[name=user]")
                 if user.locator("select[name=syumoku]").input_value()!="024": raise RuntimeError("FILTER_UNVERIFIED")
                 opts=user.locator("select[name=sisetu] option").evaluate_all("xs=>xs.map(o=>({value:o.value,label:o.textContent,disabled:o.disabled}))")
@@ -286,6 +288,7 @@ def targeted(history,catalog,names):
                 with page.expect_navigation(url=result_url,wait_until="domcontentloaded",timeout=25000) as nav:
                     page.evaluate("()=>Check()")
                 if not nav.value or nav.value.status!=200: raise RuntimeError("RESULT_HTTP_FAILED")
+                print("PUBLIC CONNECTION RESULT",venue,round(time.monotonic()-started,2),flush=True)
                 # Anonymous public query only. Keep evidence even when parsing fails.
                 evidence={"response_html":nav.value.text(),"dom_html":page.content()}
                 try:
