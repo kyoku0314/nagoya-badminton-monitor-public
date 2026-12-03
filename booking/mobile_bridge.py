@@ -1,6 +1,7 @@
 """Anonymous mobile search evidence, never submits result forms."""
 import json, re, urllib.request, urllib.parse, http.cookiejar
 from datetime import date, timedelta
+from pathlib import Path
 from collections import defaultdict
 from public_identity import extract, normalized, NoRedirect, sync_playwright
 from monitor import BASE, HEADERS, Parser, valid_results
@@ -12,6 +13,36 @@ def fetch_public(opener,path,fields=None):
     req=urllib.request.Request(BASE+path,data=data,headers=HEADERS)
     with opener.open(req,timeout=25) as response:
         return response.read().decode("shift_jis",errors="replace")
+
+SOURCE="sps04002"
+TTL=7
+
+def merge_cache(old,fresh,today):
+    now=date.fromisoformat(today)
+    records={}
+    for item in old:
+        if item["source"]!=SOURCE: raise ValueError("INVALID_MOBILE_SOURCE")
+        observed=date.fromisoformat(item["observed"])
+        row=tuple(item["row"])
+        if len(row)!=7 or row[1]!=normalized(row[5]) or not re.fullmatch(r"[0-9]{4}",row[2]) or not re.fullmatch(r"[0-9]{2}",row[3]): raise ValueError("INVALID_MOBILE_ROW")
+        date.fromisoformat(row[0])
+        if observed>now: raise ValueError("FUTURE_MOBILE_EVIDENCE")
+        if (now-observed).days<TTL:
+            records[row]=max(records.get(row,""),item["observed"])
+    for row in fresh:
+        row=tuple(row)
+        if len(row)!=7 or row[1]!=normalized(row[5]) or not re.fullmatch(r"[0-9]{4}",row[2]) or not re.fullmatch(r"[0-9]{2}",row[3]): continue
+        records[row]=today
+    return [{"source":SOURCE,"observed":v,"row":list(k)} for k,v in sorted(records.items())]
+
+def cached_collect(days,today):
+    path=Path("public_mobile_evidence.json")
+    old=json.loads(path.read_text()) if path.exists() else []
+    fresh=collect(days,today)
+    merged=merge_cache(old,fresh,today)
+    path.write_text(json.dumps(merged,ensure_ascii=False,indent=2))
+    print("MOBILE CACHE",json.dumps({"before":len(old),"fresh":len(fresh),"active":len(merged),"expired":sum((date.fromisoformat(today)-date.fromisoformat(x["observed"])).days>=TTL for x in old)}),flush=True)
+    return [tuple(x["row"]) for x in merged]
 
 def collect(days,today):
     rows=set()
@@ -65,4 +96,12 @@ def selftest():
     assert bridge([r],"TEST",r[4],"0702",[("0702","05")])[2]
     assert bridge([r,(*r[:3],"05",*r[4:])],"TEST",r[4],"0702",[("0702","11")])[2]
     assert not bridge([r],"OTHER",r[4],"0702",[("0702","11")])[1]
+    old=merge_cache([], [r], "2026-12-02")
+    retained=merge_cache(old, [], "2026-12-03")
+    assert retained==old
+    assert bridge([tuple(x["row"]) for x in retained],"TEST",r[4],"0702",[("0702","11")])[1]
+    assert merge_cache(old, [], "2026-12-09")==[]
+    conflicting=merge_cache(old,[(*r[:3],"05",*r[4:])],"2026-12-03")
+    assert bridge([tuple(x["row"]) for x in conflicting],"TEST",r[4],"0702",[("0702","11")])[2]
+    print("OFFLINE MOBILE CACHE SAFETY PASSED",flush=True)
     print("OFFLINE MOBILE BRIDGE SAFETY PASSED",flush=True)
