@@ -91,7 +91,10 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None):
     print("MOBILE EVIDENCE PRIORITIES",json.dumps({"missing":sorted(missing),"selected":[[d,scores[d]] for d in ranked[:7]]},ensure_ascii=False),flush=True)
     # Reserve at most two slots for previously failed, high-value dates.
     retry_dates=sorted((d for d in candidates if outcomes.get(d)=="failed" and scores[d]>0),key=lambda d:(-scores[d],attempts.get(d,""),d))[:2]
-    chosen=list(dict.fromkeys(retry_dates+ranked))[:7]
+    # Reserve four slots for evidence-bearing dates, leaving three for exploration.
+    valuable=sorted((d for d in candidates if scores[d]>0),key=lambda d:(-scores[d],attempts.get(d,""),outcomes.get(d)=="ok",d))
+    focused=list(dict.fromkeys(retry_dates+valuable))[:4]
+    chosen=list(dict.fromkeys(focused+ranked))[:7]
     print("MOBILE FINAL PRIORITIES",json.dumps([[d,scores[d]] for d in chosen]),flush=True)
     print("MOBILE RETRY PRIORITY",json.dumps(retry_dates),flush=True)
     return chosen
@@ -193,7 +196,7 @@ def selftest():
     assert bridge([tuple(x["row"]) for x in conflicting],"TEST",r[4],"0702",[("0702","11")])[2]
     first=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{},[])
     second=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{"_mobile_attempts":{d:"2026-12-03" for d in first}},[])
-    assert len(first)==len(second)==7 and not set(first)&set(second)
+    assert len(first)==len(second)==7 and len(set(second)-set(first))>=3
     assert first[0]=="2026-12-06"
     anchored=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{},[("0702","2026-12-20",r[4],"11")],[("0702","TEST")])
     assert anchored[0]=="2026-12-20"
