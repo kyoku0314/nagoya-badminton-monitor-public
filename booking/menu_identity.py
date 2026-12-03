@@ -232,7 +232,11 @@ def targeted(history,catalog,names):
     print("PUBLIC ANCHOR BASELINE",len(initial_anchors),flush=True)
     coverage_path=Path("public_probe_coverage.json")
     coverage=json.loads(coverage_path.read_text()) if coverage_path.exists() else {}
+    from connection_circuit import Circuit,CircuitOpen,selftest as circuit_selftest
+    circuit_selftest()
+    desktop_circuit=Circuit(coverage,"desktop",lambda:coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2)))
     def facility_query(day,venue,slot):
+        if not desktop_circuit.allow(): raise CircuitOpen("DESKTOP_COOLDOWN")
         from datetime import date
         from urllib.parse import parse_qsl
         d=date.fromisoformat(day)
@@ -270,6 +274,7 @@ def targeted(history,catalog,names):
                 started=time.monotonic()
                 page.on("requestfailed",lambda req: print("PUBLIC CONNECTION FAILURE",phase,urlsplit(req.url).path,req.failure,flush=True) if req.is_navigation_request() and req.url in (entry,result_url) else None)
                 page.goto(entry,wait_until="domcontentloaded",timeout=25000)
+                desktop_circuit.success()
                 print("PUBLIC CONNECTION ENTRY",venue,round(time.monotonic()-started,2),"cookie_count",len(ctx.cookies()),flush=True)
                 phase="filter"
                 with page.expect_navigation(url=entry,wait_until="domcontentloaded",timeout=25000) as nav:
@@ -318,6 +323,7 @@ def targeted(history,catalog,names):
                 print("FACILITY PARSED",len(rows),"venue matches",sum(r[1]==normalized(venue) for r in rows),"slot matches",sum(r[1]==normalized(venue) and r[4]==slot for r in rows),flush=True)
                 return rows
             except Exception as exc:
+                if phase=="entry": desktop_circuit.failure(type(exc).__name__=="TimeoutError")
                 print("PUBLIC CONNECTION DIAGNOSTIC",venue,day,phase,type(exc).__name__,flush=True)
                 raise
             finally: browser.close()
@@ -344,7 +350,7 @@ def targeted(history,catalog,names):
                         break
                     except Exception as exc:
                         calendar_cache.pop(key,None)
-                        if type(exc).__name__!="TimeoutError" or attempt==1: raise
+                        if type(exc).__name__!="TimeoutError" or attempt==1 or not desktop_circuit.allow(): raise
                         print("PUBLIC SESSION RETRY",attempt+1,flush=True)
                         time.sleep(2)
                 query_counts["network_queries"]+=1
@@ -372,7 +378,7 @@ def targeted(history,catalog,names):
                 recent_failed={d for d,v in failed_windows.get(selected,{}).items() if v==supplement_today}
                 covered=set(coverage.get(selected,[]))|recent_failed
                 for extra_day,probe_slot in supplement_plan(day,supplement_today,slot,anchors,flat,selected,covered):
-                    if pp or conflict or query_counts["supplement_attempts"]>=4: break
+                    if pp or conflict or query_counts["supplement_attempts"]>=4 or not desktop_circuit.allow(): break
                     extra_key=(extra_day,normalized(venue))
                     print("SUPPLEMENT PUBLIC CALENDAR",venue,extra_day,"priority",probe_slot,"missing",sorted(t for t,a in anchors.items() if not a),flush=True)
                     try:
@@ -428,9 +434,9 @@ def targeted(history,catalog,names):
             traceback.print_exc()
             diagnostics.append({"traceback":traceback.format_exc()})
             Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
-            failure="TIMEOUT" if type(e).__name__=="TimeoutError" else "QUERY_FAILED"
+            failure="DEFERRED_CIRCUIT" if isinstance(e,CircuitOpen) else "TIMEOUT" if type(e).__name__=="TimeoutError" else "QUERY_FAILED"
             query_counts[failure]+=1
-            if failure=="TIMEOUT":
+            if failure in ("TIMEOUT","DEFERRED_CIRCUIT"):
                 historical=retain(verified_records,venue,slot,today.isoformat(),mobile_rows,archive)
                 if historical!="TIMEOUT": query_counts[historical]+=1
                 print("HISTORICAL IDENTITY",json.dumps({"venue":venue,"slot":slot,"state":historical,"booking_authorized":False},ensure_ascii=False),flush=True)
@@ -489,7 +495,8 @@ def targeted(history,catalog,names):
     print("FINAL HISTORY RECHECK PASSED",flush=True)
     print("IDENTITY COVERAGE",json.dumps({"fresh":verified,"historical_advisory":query_counts["STALE_VERIFIED"],"total_targets":len(targets),"booking_authorized":False}),flush=True)
     Path("public_evidence_checkpoint.ok").write_text("public-only")
-    notify("🧪 只读身份诊断｜成功查询目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜本轮验证 "+str(query_counts["VERIFIED"])+"｜历史验证复用(非实时) "+str(query_counts["STALE_VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜补查 "+str(query_counts["supplement_success"])+"/"+str(query_counts["supplement_attempts"])+"｜新增公开证据 "+str(query_counts["supplement_new_anchors"])+"｜未预约")
+    print("CONNECTION CIRCUITS",json.dumps(coverage.get("_connection_circuits",{})),flush=True)
+    notify("🧪 只读身份诊断｜成功查询目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜本轮验证 "+str(query_counts["VERIFIED"])+"｜历史验证复用(非实时) "+str(query_counts["STALE_VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜补查 "+str(query_counts["supplement_success"])+"/"+str(query_counts["supplement_attempts"])+"｜新增公开证据 "+str(query_counts["supplement_new_anchors"])+"｜熔断延后 "+str(query_counts["DEFERRED_CIRCUIT"])+"｜连接状态 "+json.dumps(coverage.get("_connection_circuits",{}))+"｜未预约")
     return verified,len(targets)
 
 def final_history_check(expected,reader):
