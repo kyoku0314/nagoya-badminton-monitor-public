@@ -2,7 +2,7 @@ import json,re,time,http.cookiejar,urllib.request,urllib.error,traceback
 from collections import Counter,defaultdict
 from pathlib import Path
 from public_identity import normalized,fetch,NoRedirect,sync_playwright
-from history import read_history_retry
+from history import read_history_retry, HistoryReadError
 from safety_controller import safety_config
 from remote_guard_test import notify
 
@@ -438,7 +438,8 @@ def targeted(history,catalog,names):
     # Do not reuse historical availability or authorize booking.
     diagnostics.append({"public_anchor_archive":[x["venue_evidence"] for x in diagnostics if "venue_evidence" in x]})
     Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
-    verified_path.write_text(json.dumps(verified_records,ensure_ascii=False,indent=2))
+    # Commit verified history only after the final account-history check.
+    pending_verified=verified_records
     print("VERIFIED HISTORY",len(verified_records),flush=True)
     verified=query_counts['VERIFIED']
     print("Public matrix targets inspected:",len(identity_reports),"of",len(targets),flush=True)
@@ -453,12 +454,47 @@ def targeted(history,catalog,names):
     print("PUBLIC ANCHOR COMPARISON",json.dumps({"before":len(initial_anchors),"after":len(final_anchors),"added":len(final_anchors-initial_anchors),"lost":len(lost)}),flush=True)
     if lost: raise RuntimeError("PUBLIC_ANCHOR_LOSS")
     print("IDENTITY SUMMARY",dict(query_counts),flush=True)
-    if history!=read_history_retry(): raise RuntimeError("HISTORY_CHANGED_AFTER_TARGET")
+    try:
+        final_history_check(history,read_history_retry)
+    except (HistoryReadError,RuntimeError) as exc:
+        path=Path("public_target_identity.json")
+        rows=json.loads(path.read_text())
+        for row in rows:
+            row["booking_identity_verified"]=False
+            row["booking_authorized"]=False
+            row["history_recheck"]="FAILED"
+        path.write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+        # Diagnostics must not publish a newly verified identity after a failed check.
+        for report in identity_reports:
+            if report["state"]=="VERIFIED": report["state"]="PENDING_HISTORY_RECHECK"
+        Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
+        Path("public_evidence_checkpoint.ok").write_text("public-only")
+        print("FINAL HISTORY RECHECK FAILED",type(exc).__name__,flush=True)
+        try: notify("⚠️ 只读身份诊断安全停止｜最终预约历史复核失败｜公开证据保留｜未授权预约")
+        except Exception: print("HISTORY FAILURE NOTIFICATION FAILED",flush=True)
+        raise
+    verified_path.write_text(json.dumps(pending_verified,ensure_ascii=False,indent=2))
+    Path("public_evidence_checkpoint.ok").write_text("public-only")
     notify("🧪 只读身份诊断｜成功查询目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜已验证 "+str(query_counts["VERIFIED"])+"｜历史验证(本次超时) "+str(query_counts["STALE_VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜补查 "+str(query_counts["supplement_success"])+"/"+str(query_counts["supplement_attempts"])+"｜新增公开证据 "+str(query_counts["supplement_new_anchors"])+"｜未预约")
     return verified,len(targets)
 
+def final_history_check(expected,reader):
+    if expected!=reader(): raise RuntimeError("HISTORY_CHANGED_AFTER_TARGET")
+
+def final_history_selftest():
+    final_history_check({1},lambda:{1})
+    try: final_history_check({1},lambda:{2})
+    except RuntimeError: pass
+    else: raise AssertionError("history mismatch accepted")
+    def fail(): raise HistoryReadError("test")
+    try: final_history_check({1},fail)
+    except HistoryReadError: pass
+    else: raise AssertionError("history failure accepted")
+    print("OFFLINE FINAL HISTORY SAFETY PASSED",flush=True)
+
 def main():
     if not safety_config(): raise RuntimeError("UNSAFE_CONFIG")
+    final_history_selftest()
     matrix_selftest()
     from identity_reconcile import selftest
     selftest()
