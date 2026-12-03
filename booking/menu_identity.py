@@ -191,17 +191,34 @@ def targeted(history,catalog,names):
     bridge_selftest()
     from datetime import date,timedelta
     today=datetime.now(ZoneInfo("Asia/Tokyo")).date()
-    # Prioritize eligible unresolved night targets, then nearby alternate dates.
-    focus={normalized(n) for n in ("東SC第1競技場","瑞穂アリーナ第1競技場","中村SC第1競技場","昭和SC第2競技場")}
-    days=sorted({d for d,n,t in targets if normalized(n) in focus and date.fromisoformat(d)>=today+timedelta(days=2)})
-    days+=sorted({d for d,n,t in targets if date.fromisoformat(d)>=today+timedelta(days=2) and d not in days})
-    days+= [(today+timedelta(days=i)).isoformat() for i in (2,3,4,7,8) if (today+timedelta(days=i)).isoformat() not in days]
-    mobile_rows=cached_collect(days[:7],today.isoformat())
-    print("MOBILE BRIDGE TOTAL",len(mobile_rows),flush=True)
+    from mobile_bridge import plan_days
     from verified_history import retain,update,selftest as verified_selftest
+    import copy
     verified_selftest()
     verified_path=Path("public_verified_history.json")
     verified_records=json.loads(verified_path.read_text()) if verified_path.exists() else {}
+    coverage_path=Path("public_probe_coverage.json")
+    coverage=json.loads(coverage_path.read_text()) if coverage_path.exists() else {}
+    archive_path=Path("public_anchor_archive.json")
+    archive=json.loads(archive_path.read_text()) if archive_path.exists() else []
+    mobile_path=Path("public_mobile_evidence.json")
+    old_mobile=json.loads(mobile_path.read_text()) if mobile_path.exists() else []
+    days=plan_days(today.isoformat(),targets,old_mobile,coverage,archive)
+    print("MOBILE ROTATION PLAN",json.dumps(days),flush=True)
+    mobile_rows=cached_collect(days,today.isoformat(),coverage)
+    coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
+    print("MOBILE BRIDGE TOTAL",len(mobile_rows),flush=True)
+    # Simulate a timeout using a copy of the actual restored record, never a live submission.
+    venue="中村SC第1競技場"
+    slot="18:00-21:00"
+    from verified_history import key as verified_key
+    if verified_key(venue,slot) in verified_records:
+        snapshot=copy.deepcopy(verified_records)
+        simulated=retain(snapshot,venue,slot,today.isoformat(),mobile_rows,archive)
+        print("SIMULATED VERIFIED TIMEOUT",simulated,"booking_authorized",False,flush=True)
+        assert simulated in ("STALE_VERIFIED","EXPIRED_VERIFIED","CONFLICT")
+    else:
+        print("SIMULATED VERIFIED TIMEOUT SKIPPED NO RECORD",flush=True)
     matrix_status={}
     diagnostics=[]
     identity_reports=[]
@@ -248,7 +265,10 @@ def targeted(history,catalog,names):
                     else: route.abort()
                 ctx.route("**/*",intercept)
                 page=ctx.new_page()
+                started=time.monotonic()
+                page.on("requestfailed",lambda req: print("PUBLIC CONNECTION FAILURE",phase,urlsplit(req.url).path,req.failure,flush=True) if req.is_navigation_request() and req.url in (entry,result_url) else None)
                 page.goto(entry,wait_until="domcontentloaded",timeout=25000)
+                print("PUBLIC CONNECTION ENTRY",venue,round(time.monotonic()-started,2),"cookie_count",len(ctx.cookies()),flush=True)
                 phase="filter"
                 with page.expect_navigation(url=entry,wait_until="domcontentloaded",timeout=25000) as nav:
                     page.locator("form[name=user] select[name=syumoku]").select_option("024")
@@ -293,6 +313,9 @@ def targeted(history,catalog,names):
                 rows=extract(inert.new_page(),html,day)
                 print("FACILITY PARSED",len(rows),"venue matches",sum(r[1]==normalized(venue) for r in rows),"slot matches",sum(r[1]==normalized(venue) and r[4]==slot for r in rows),flush=True)
                 return rows
+            except Exception as exc:
+                print("PUBLIC CONNECTION DIAGNOSTIC",venue,day,phase,type(exc).__name__,flush=True)
+                raise
             finally: browser.close()
     # A public calendar can validate facility/slot metadata even with no vacancies.
     # Do not claim these are booking-system sh_cd/kyo_cd until separately reconciled.
@@ -303,14 +326,14 @@ def targeted(history,catalog,names):
         try:
             key=(day,normalized(venue))
             if key not in calendar_cache:
-                for attempt in range(3):
+                for attempt in range(2):
                     query_counts["network_attempts"]+=1
                     try:
                         facility_query(day,venue,slot)
                         break
                     except Exception as exc:
                         calendar_cache.pop(key,None)
-                        if type(exc).__name__!="TimeoutError" or attempt==2: raise
+                        if type(exc).__name__!="TimeoutError" or attempt==1: raise
                         print("PUBLIC SESSION RETRY",attempt+1,flush=True)
                         time.sleep(2)
                 query_counts["network_queries"]+=1
@@ -328,7 +351,7 @@ def targeted(history,catalog,names):
             target_forms=[f for x in target_cells for f in x.get("date_public_forms",[]) if f.get("sisetu")==selected and f.get("syumoku")=="024" and f.get("rimd")==day.replace("-","")]
             pp,conflict=structural_candidate(flat,slot,selected,day)
             # At most one fresh window per facility per run; stop on no new evidence.
-            if not pp and not conflict and normalized(venue) in {normalized(n) for n in ("中村SC第1競技場","昭和SC第2競技場")} and selected not in supplement_seen:
+            if not pp and not conflict and normalized(venue) in {normalized(n) for n in ("天白SC第1競技場","昭和SC第1競技場","昭和SC第2競技場")} and selected not in supplement_seen:
                 from datetime import datetime
                 from zoneinfo import ZoneInfo
                 from identity_reconcile import supplement_plan
