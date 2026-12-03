@@ -198,6 +198,10 @@ def targeted(history,catalog,names):
     days+= [(today+timedelta(days=i)).isoformat() for i in (2,3,4,7,8) if (today+timedelta(days=i)).isoformat() not in days]
     mobile_rows=cached_collect(days[:7],today.isoformat())
     print("MOBILE BRIDGE TOTAL",len(mobile_rows),flush=True)
+    from verified_history import retain,update,selftest as verified_selftest
+    verified_selftest()
+    verified_path=Path("public_verified_history.json")
+    verified_records=json.loads(verified_path.read_text()) if verified_path.exists() else {}
     matrix_status={}
     diagnostics=[]
     identity_reports=[]
@@ -370,6 +374,7 @@ def targeted(history,catalog,names):
             # Historical catalog is advisory, but contradictions block verification.
             if bp and fresh_bp and set(bp)!=set(fresh_bp): bridge_conflict=True
             state="CONFLICT" if conflict or bridge_conflict else reconcile(pp,fresh_bp or bp,(day,venue,slot) in history,independent)
+            state=update(verified_records,venue,slot,state,pp,today.isoformat())
             print("MOBILE BRIDGE EVIDENCE",json.dumps({"venue":venue,"slot":slot,"fresh_pairs":fresh_bp,"independent":independent,"conflict":bridge_conflict},ensure_ascii=False),flush=True)
             identity_reports.append({"date":day,"venue":venue,"slot":slot,"public_pairs":pp,"booking_candidates":bp,"fresh_mobile_pairs":fresh_bp,"independent_bridge":independent,"state":state,"booking_authorized":False})
             print("IDENTITY STATE",state,flush=True)
@@ -384,6 +389,11 @@ def targeted(history,catalog,names):
             Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
             failure="TIMEOUT" if type(e).__name__=="TimeoutError" else "QUERY_FAILED"
             query_counts[failure]+=1
+            if failure=="TIMEOUT":
+                historical=retain(verified_records,venue,slot,today.isoformat(),mobile_rows,archive)
+                if historical!="TIMEOUT": query_counts[historical]+=1
+                print("HISTORICAL IDENTITY",json.dumps({"venue":venue,"slot":slot,"state":historical,"booking_authorized":False},ensure_ascii=False),flush=True)
+                diagnostics.append({"historical_identity":{"venue":venue,"slot":slot,"state":historical,"booking_authorized":False}})
             print("VENUE EVIDENCE",json.dumps({"venue":venue,"date":day,"slot":slot,"reason":failure},ensure_ascii=False),flush=True)
             public_pending.append((day,venue,slot,failure))
             continue
@@ -395,6 +405,8 @@ def targeted(history,catalog,names):
     # Do not reuse historical availability or authorize booking.
     diagnostics.append({"public_anchor_archive":[x["venue_evidence"] for x in diagnostics if "venue_evidence" in x]})
     Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
+    verified_path.write_text(json.dumps(verified_records,ensure_ascii=False,indent=2))
+    print("VERIFIED HISTORY",len(verified_records),flush=True)
     verified=query_counts['VERIFIED']
     print("Public matrix targets inspected:",len(identity_reports),"of",len(targets),flush=True)
     print("Booking code verification remains:",verified,"of",len(targets),flush=True)
@@ -409,7 +421,7 @@ def targeted(history,catalog,names):
     if lost: raise RuntimeError("PUBLIC_ANCHOR_LOSS")
     print("IDENTITY SUMMARY",dict(query_counts),flush=True)
     if history!=read_history_retry(): raise RuntimeError("HISTORY_CHANGED_AFTER_TARGET")
-    notify("🧪 只读身份诊断｜成功查询目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜已验证 "+str(query_counts["VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜补查 "+str(query_counts["supplement_success"])+"/"+str(query_counts["supplement_attempts"])+"｜新增公开证据 "+str(query_counts["supplement_new_anchors"])+"｜未预约")
+    notify("🧪 只读身份诊断｜成功查询目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜已验证 "+str(query_counts["VERIFIED"])+"｜历史验证(本次超时) "+str(query_counts["STALE_VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜补查 "+str(query_counts["supplement_success"])+"/"+str(query_counts["supplement_attempts"])+"｜新增公开证据 "+str(query_counts["supplement_new_anchors"])+"｜未预约")
     return verified,len(targets)
 
 def main():
