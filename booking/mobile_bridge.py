@@ -35,10 +35,30 @@ def merge_cache(old,fresh,today):
         records[row]=today
     return [{"source":SOURCE,"observed":v,"row":list(k)} for k,v in sorted(records.items())]
 
-def cached_collect(days,today):
+def plan_days(today,targets,old,coverage,anchors):
+    start=date.fromisoformat(today)
+    wanted={(normalized(n),s) for _,n,s in targets}
+    covered_pairs={(x["row"][1],x["row"][4]) for x in old if 0<=(start-date.fromisoformat(x["observed"])).days<TTL}
+    missing=wanted-covered_pairs
+    attempts=coverage.get("_mobile_attempts",{})
+    scores=defaultdict(int)
+    for d,n,s in targets:
+        if (normalized(n),s) in missing: scores[d]+=2
+    # Historical public links indicate possible availability, never current vacancy.
+    for facility,d,s,code in anchors:
+        if any(x["row"][2]==facility and (x["row"][1],s) in missing for x in old):
+            scores[d]+=3
+    candidates=[(start+timedelta(days=i)).isoformat() for i in range(2,31)]
+    return sorted(candidates,key=lambda d:(attempts.get(d,""),-scores[d],d))[:7]
+
+def cached_collect(days,today,coverage=None):
     path=Path("public_mobile_evidence.json")
     old=json.loads(path.read_text()) if path.exists() else []
     fresh=collect(days,today)
+    if coverage is not None:
+        attempts=coverage.setdefault('_mobile_attempts',{})
+        attempts.update({d:today for d in days})
+        coverage['_mobile_attempts']={d:v for d,v in attempts.items() if d>=today}
     merged=merge_cache(old,fresh,today)
     path.write_text(json.dumps(merged,ensure_ascii=False,indent=2))
     print("MOBILE CACHE",json.dumps({"before":len(old),"fresh":len(fresh),"active":len(merged),"expired":sum((date.fromisoformat(today)-date.fromisoformat(x["observed"])).days>=TTL for x in old)}),flush=True)
@@ -46,7 +66,7 @@ def cached_collect(days,today):
 
 def collect(days,today):
     rows=set()
-    for day in sorted(set(days))[:7]:
+    for day in list(dict.fromkeys(days))[:7]:
         d=date.fromisoformat(day)
         if d<date.fromisoformat(today)+timedelta(days=2): continue
         try:
@@ -103,5 +123,10 @@ def selftest():
     assert merge_cache(old, [], "2026-12-09")==[]
     conflicting=merge_cache(old,[(*r[:3],"05",*r[4:])],"2026-12-03")
     assert bridge([tuple(x["row"]) for x in conflicting],"TEST",r[4],"0702",[("0702","11")])[2]
+    first=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{},[])
+    second=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{"_mobile_attempts":{d:"2026-12-03" for d in first}},[])
+    assert len(first)==len(second)==7 and not set(first)&set(second)
+    assert first[0]=="2026-12-06"
+    print("OFFLINE MOBILE ROTATION PASSED",flush=True)
     print("OFFLINE MOBILE CACHE SAFETY PASSED",flush=True)
     print("OFFLINE MOBILE BRIDGE SAFETY PASSED",flush=True)
