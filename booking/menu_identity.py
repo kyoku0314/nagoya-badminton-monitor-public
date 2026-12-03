@@ -185,11 +185,18 @@ def targeted(history,catalog,names):
     for e in catalog["venues"]:
         for sh,kyo,slot,raw,area in e["codes"]: known[normalized(raw)].add(slot)
     targets=sorted(((d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)]),key=lambda x:(normalized(x[1])!=normalized("東SC第1競技場"),x))
-    from mobile_bridge import collect,bridge,selftest as bridge_selftest
+    from mobile_bridge import cached_collect,bridge,selftest as bridge_selftest
     from datetime import datetime
     from zoneinfo import ZoneInfo
     bridge_selftest()
-    mobile_rows=collect([d for d,n,t in targets],datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat())
+    from datetime import date,timedelta
+    today=datetime.now(ZoneInfo("Asia/Tokyo")).date()
+    # Prioritize eligible unresolved night targets, then nearby alternate dates.
+    focus={normalized(n) for n in ("東SC第1競技場","瑞穂アリーナ第1競技場","中村SC第1競技場","昭和SC第2競技場")}
+    days=sorted({d for d,n,t in targets if normalized(n) in focus and date.fromisoformat(d)>=today+timedelta(days=2)})
+    days+=sorted({d for d,n,t in targets if date.fromisoformat(d)>=today+timedelta(days=2) and d not in days})
+    days+= [(today+timedelta(days=i)).isoformat() for i in (2,3,4,7,8) if (today+timedelta(days=i)).isoformat() not in days]
+    mobile_rows=cached_collect(days[:7],today.isoformat())
     print("MOBILE BRIDGE TOTAL",len(mobile_rows),flush=True)
     matrix_status={}
     diagnostics=[]
