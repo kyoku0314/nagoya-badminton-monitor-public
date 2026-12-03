@@ -82,7 +82,7 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None):
     candidates=[d for d in candidates if not ("2026-12-29"<=d<="2027-01-03")]
     # A successful empty result is not proof of closure; cool it down for one day.
     empty=coverage.get("_mobile_empty",{})
-    candidates=[d for d in candidates if empty.get(d)!=today]
+    candidates=[d for d in candidates if empty.get(d)!=today and not (attempts.get(d)==today and outcomes.get(d)=="ok")]
     print("MOBILE EMPTY COOLDOWN",json.dumps(sorted(d for d in empty if empty[d]==today)),flush=True)
     weekdays=defaultdict(set)
     for d,n,s in targets:
