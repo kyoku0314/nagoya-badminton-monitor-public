@@ -37,15 +37,23 @@ jobs:
           key: public-coverage-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             public-coverage-v1-
+      - uses: actions/cache/restore@v4
+        id: mobile
+        with:
+          path: public_mobile_evidence.json
+          key: public-mobile-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            public-mobile-v1-
       - name: Diagnose restored public evidence
         env:
           ANCHOR_MATCHED_KEY: ${{ steps.anchors.outputs.cache-matched-key }}
+          MOBILE_MATCHED_KEY: ${{ steps.mobile.outputs.cache-matched-key }}
           COVERAGE_MATCHED_KEY: ${{ steps.coverage.outputs.cache-matched-key }}
         run: |
           python - <<'PY'
           import json, os
           from pathlib import Path
-          for filename, key, default in [('public_anchor_archive.json','ANCHOR_MATCHED_KEY',[]),('public_probe_coverage.json','COVERAGE_MATCHED_KEY',{})]:
+          for filename, key, default in [('public_anchor_archive.json','ANCHOR_MATCHED_KEY',[]),('public_probe_coverage.json','COVERAGE_MATCHED_KEY',{}),('public_mobile_evidence.json','MOBILE_MATCHED_KEY',[])]:
               p=Path(filename)
               print('CACHE RESTORE',filename,os.environ.get(key) or 'MISS','exists',p.exists(), 'records',len(json.loads(p.read_text())) if p.exists() else 0)
               if not p.exists(): p.write_text(json.dumps(default))
@@ -61,6 +69,11 @@ jobs:
         with:
           path: public_probe_coverage.json
           key: public-coverage-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/cache/save@v4
+        if: success()
+        with:
+          path: public_mobile_evidence.json
+          key: public-mobile-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -70,5 +83,7 @@ jobs:
             public_facility_form.json
             public_anchor_archive.json
             public_probe_coverage.json
+            public_mobile_evidence.json
+            public_target_identity.json
           if-no-files-found: ignore
           retention-days: 7
