@@ -1,6 +1,11 @@
 name: Booking Menu Identity Diagnostic
 on:
   workflow_dispatch:
+    inputs:
+      simulate_final_history_timeout:
+        description: 'Force final read-only history timeout (expected failed run)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -13,6 +18,7 @@ jobs:
     env:
       BOOKING_MODE: "OFF"
       BOOKING_SUBMIT: "NO"
+      SIMULATE_FINAL_HISTORY_TIMEOUT: ${{ inputs.simulate_final_history_timeout && 'YES' || 'NO' }}
       DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
       NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
       NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
