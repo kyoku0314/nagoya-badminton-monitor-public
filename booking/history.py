@@ -11,14 +11,24 @@ import time
 class HistoryReadError(RuntimeError):
     pass
 
+def history_error_kind(exc):
+    if isinstance(exc, (PlaywrightTimeout, TimeoutError)): return "TIMEOUT"
+    message=str(exc)
+    for token,kind in (("ERR_NAME_NOT_RESOLVED","DNS"),("ERR_CONNECTION","CONNECTION"),("ERR_TIMED_OUT","TIMEOUT"),("ERR_CERT","TLS")):
+        if token in message: return kind
+    return type(exc).__name__
+
 def stage(label, operation):
     print("History stage:", label, flush=True)
+    started=time.monotonic()
     try:
-        return operation()
+        result=operation()
+        print("History stage OK:",label,round(time.monotonic()-started,2),flush=True)
+        return result
     except Exception as exc:
-        raise HistoryReadError(label + ": " + type(exc).__name__) from None
+        raise HistoryReadError(label + ": " + history_error_kind(exc)) from None
 
-def read_history_retry(*, include_eligibility=False, attempts=3):
+def read_history_retry(*, include_eligibility=False, attempts=3, diagnostic=False):
     for attempt in range(1, attempts+1):
         try:
             return read_history(include_eligibility=include_eligibility)
@@ -27,7 +37,8 @@ def read_history_retry(*, include_eligibility=False, attempts=3):
             print(f"History attempt {attempt}/{attempts} failed: {detail}", flush=True)
             if attempt == attempts:
                 raise HistoryReadError(detail) from None
-            time.sleep(10)
+            print("History session rebuild: fresh browser and cookies",flush=True)
+            time.sleep(2 if diagnostic else 10)
 
 
 def norm(s):
@@ -58,8 +69,12 @@ def read_history(*, include_eligibility=False, playwright=None, identity_rows=No
     with (nullcontext(playwright) if playwright is not None else sync_playwright()) as p, ExitStack() as cleanup:
         browser = stage("browser launch", lambda: p.chromium.launch())
         cleanup.callback(browser.close)
-        page = browser.new_page(timezone_id="Asia/Tokyo")
-        stage("official history entry", lambda: page.goto("https://www.net.city.nagoya.jp/cgi-bin/sp06001", wait_until="domcontentloaded", timeout=45000))
+        context = browser.new_context(timezone_id="Asia/Tokyo")
+        cleanup.callback(context.close)
+        page = context.new_page()
+        response=stage("official history entry", lambda: page.goto("https://www.net.city.nagoya.jp/cgi-bin/sp06001", wait_until="domcontentloaded", timeout=45000))
+        if response is None or response.status>=400:
+            raise HistoryReadError("official history entry: HTTP_"+str(response.status if response else "NO_RESPONSE"))
         page.set_default_timeout(30000)
         stage("login ID field", lambda: page.locator('input[name="id"][type="text"]').fill(os.environ["NAGOYA_USER_ID"]))
         stage("login password field", lambda: page.locator('input[name="pass"][type="password"]').fill(os.environ["NAGOYA_PASSWORD"]))
