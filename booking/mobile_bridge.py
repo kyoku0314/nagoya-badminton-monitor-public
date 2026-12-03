@@ -35,36 +35,49 @@ def merge_cache(old,fresh,today):
         records[row]=today
     return [{"source":SOURCE,"observed":v,"row":list(k)} for k,v in sorted(records.items())]
 
-def plan_days(today,targets,old,coverage,anchors):
+def plan_days(today,targets,old,coverage,anchors,facility_names=None):
     start=date.fromisoformat(today)
     wanted={(normalized(n),s) for _,n,s in targets}
-    covered_pairs={(x["row"][1],x["row"][4]) for x in old if 0<=(start-date.fromisoformat(x["observed"])).days<TTL}
+    active=merge_cache(old,[],today)
+    covered_pairs={(x["row"][1],x["row"][4]) for x in active}
     missing=wanted-covered_pairs
     attempts=coverage.get("_mobile_attempts",{})
+    outcomes=coverage.get("_mobile_outcomes",{})
     scores=defaultdict(int)
+    names=defaultdict(set)
+    for facility,name in (facility_names or []):
+        names[facility].add(normalized(name))
+    for x in active:
+        names[x["row"][2]].add(x["row"][1])
     for d,n,s in targets:
-        if (normalized(n),s) in missing: scores[d]+=2
-    # Historical public links indicate possible availability, never current vacancy.
+        if (normalized(n),s) in missing: scores[d]+=4
     for facility,d,s,code in anchors:
-        if any(x["row"][2]==facility and (x["row"][1],s) in missing for x in old):
-            scores[d]+=3
+        if len(names[facility])==1 and (next(iter(names[facility])),s) in missing:
+            scores[d]+=12
     candidates=[(start+timedelta(days=i)).isoformat() for i in range(2,31)]
-    return sorted(candidates,key=lambda d:(attempts.get(d,""),-scores[d],d))[:7]
+    # Prefer untried dates; failed dates remain eligible after rotation.
+    ranked=sorted(candidates,key=lambda d:(attempts.get(d,""),-scores[d],outcomes.get(d)=="ok",d))
+    print("MOBILE EVIDENCE PRIORITIES",json.dumps({"missing":sorted(missing),"selected":[[d,scores[d]] for d in ranked[:7]]},ensure_ascii=False),flush=True)
+    return ranked[:7]
 
 def cached_collect(days,today,coverage=None):
     path=Path("public_mobile_evidence.json")
     old=json.loads(path.read_text()) if path.exists() else []
-    fresh=collect(days,today)
+    outcomes={}
+    fresh=collect(days,today,outcomes)
     if coverage is not None:
         attempts=coverage.setdefault('_mobile_attempts',{})
-        attempts.update({d:today for d in days})
+        attempts.update({d:today for d in outcomes})
+        previous=coverage.setdefault('_mobile_outcomes',{})
+        previous.update(outcomes)
+        coverage['_mobile_outcomes']={d:v for d,v in previous.items() if d>=today}
         coverage['_mobile_attempts']={d:v for d,v in attempts.items() if d>=today}
     merged=merge_cache(old,fresh,today)
     path.write_text(json.dumps(merged,ensure_ascii=False,indent=2))
     print("MOBILE CACHE",json.dumps({"before":len(old),"fresh":len(fresh),"active":len(merged),"expired":sum((date.fromisoformat(today)-date.fromisoformat(x["observed"])).days>=TTL for x in old)}),flush=True)
     return [tuple(x["row"]) for x in merged]
 
-def collect(days,today):
+def collect(days,today,outcomes=None):
     rows=set()
     for day in list(dict.fromkeys(days))[:7]:
         d=date.fromisoformat(day)
@@ -86,8 +99,10 @@ def collect(days,today):
                     found=extract(ctx.new_page(),html,day)
                     rows.update(found)
                 finally: browser.close()
+            if outcomes is not None: outcomes[day]="ok"
             print("MOBILE BRIDGE QUERY",day,len(found),flush=True)
         except Exception as exc:
+            if outcomes is not None: outcomes[day]="failed"
             print("MOBILE BRIDGE FAILED",day,type(exc).__name__,flush=True)
     return sorted(rows)
 
@@ -127,6 +142,11 @@ def selftest():
     second=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{"_mobile_attempts":{d:"2026-12-03" for d in first}},[])
     assert len(first)==len(second)==7 and not set(first)&set(second)
     assert first[0]=="2026-12-06"
+    anchored=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{},[("0702","2026-12-20",r[4],"11")],[("0702","TEST")])
+    assert anchored[0]=="2026-12-20"
+    ambiguous=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{},[("0702","2026-12-20",r[4],"11")],[("0702","TEST"),("0702","OTHER")])
+    assert ambiguous[0]=="2026-12-06"
+    print("OFFLINE INDEPENDENT EVIDENCE PRIORITY PASSED",flush=True)
     print("OFFLINE MOBILE ROTATION PASSED",flush=True)
     print("OFFLINE MOBILE CACHE SAFETY PASSED",flush=True)
     print("OFFLINE MOBILE BRIDGE SAFETY PASSED",flush=True)
