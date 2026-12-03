@@ -76,7 +76,10 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None):
     for facility,d,s,code in anchors:
         if len(names[facility])==1 and (next(iter(names[facility])),s) in missing:
             scores[d]+=12
+    # City FAQ 724: standard sports-center year-end closure Dec 29-Jan 3.
+    # Diagnostic scheduling only; never modify the general availability monitor.
     candidates=[(start+timedelta(days=i)).isoformat() for i in range(2,31)]
+    candidates=[d for d in candidates if not ("2026-12-29"<=d<="2027-01-03")]
     # A successful empty result is not proof of closure; cool it down for one day.
     empty=coverage.get("_mobile_empty",{})
     candidates=[d for d in candidates if empty.get(d)!=today]
