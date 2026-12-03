@@ -77,6 +77,10 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None):
         if len(names[facility])==1 and (next(iter(names[facility])),s) in missing:
             scores[d]+=12
     candidates=[(start+timedelta(days=i)).isoformat() for i in range(2,31)]
+    # A successful empty result is not proof of closure; cool it down for one day.
+    empty=coverage.get("_mobile_empty",{})
+    candidates=[d for d in candidates if empty.get(d)!=today]
+    print("MOBILE EMPTY COOLDOWN",json.dumps(sorted(d for d in empty if empty[d]==today)),flush=True)
     weekdays=defaultdict(set)
     for d,n,s in targets:
         if (normalized(n),s) in missing:
@@ -109,6 +113,12 @@ def cached_collect(days,today,coverage=None):
         attempts.update({d:today for d in outcomes})
         previous=coverage.setdefault('_mobile_outcomes',{})
         previous.update(outcomes)
+        empty=coverage.setdefault("_mobile_empty",{})
+        for d,v in outcomes.items():
+            if v=="ok":
+                if not any(row[0]==d for row in fresh): empty[d]=today
+                else: empty.pop(d,None)
+        coverage["_mobile_empty"]={d:v for d,v in empty.items() if d>=today}
         coverage['_mobile_outcomes']={d:v for d,v in previous.items() if d>=today}
         coverage['_mobile_attempts']={d:v for d,v in attempts.items() if d>=today}
     merged=merge_cache(old,fresh,today)
@@ -198,6 +208,7 @@ def selftest():
     second=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{"_mobile_attempts":{d:"2026-12-03" for d in first}},[])
     assert len(first)==len(second)==7 and len(set(second)-set(first))>=3
     assert first[0]=="2026-12-06"
+    assert "2026-12-06" not in plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{"_mobile_empty":{"2026-12-06":"2026-12-03"}},[])
     anchored=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{},[("0702","2026-12-20",r[4],"11")],[("0702","TEST")])
     assert anchored[0]=="2026-12-20"
     ambiguous=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{},[("0702","2026-12-20",r[4],"11")],[("0702","TEST"),("0702","OTHER")])
