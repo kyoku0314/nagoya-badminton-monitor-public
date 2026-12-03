@@ -77,12 +77,22 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None):
         if len(names[facility])==1 and (next(iter(names[facility])),s) in missing:
             scores[d]+=12
     candidates=[(start+timedelta(days=i)).isoformat() for i in range(2,31)]
+    weekdays=defaultdict(set)
+    for d,n,s in targets:
+        if (normalized(n),s) in missing:
+            weekdays[date.fromisoformat(d).weekday()].add((normalized(n),s))
+    for facility,d,s,code in anchors:
+        if len(names[facility])==1 and (next(iter(names[facility])),s) in missing:
+            weekdays[date.fromisoformat(d).weekday()].add((next(iter(names[facility])),s))
+    for d in candidates:
+        scores[d]+=len(weekdays[date.fromisoformat(d).weekday()])
     # Prefer untried dates; failed dates remain eligible after rotation.
     ranked=sorted(candidates,key=lambda d:(attempts.get(d,""),-scores[d],outcomes.get(d)=="ok",d))
     print("MOBILE EVIDENCE PRIORITIES",json.dumps({"missing":sorted(missing),"selected":[[d,scores[d]] for d in ranked[:7]]},ensure_ascii=False),flush=True)
     # Reserve at most two slots for previously failed, high-value dates.
     retry_dates=sorted((d for d in candidates if outcomes.get(d)=="failed" and scores[d]>0),key=lambda d:(-scores[d],attempts.get(d,""),d))[:2]
     chosen=list(dict.fromkeys(retry_dates+ranked))[:7]
+    print("MOBILE FINAL PRIORITIES",json.dumps([[d,scores[d]] for d in chosen]),flush=True)
     print("MOBILE RETRY PRIORITY",json.dumps(retry_dates),flush=True)
     return chosen
 
