@@ -333,9 +333,9 @@ def targeted(history,catalog,names):
                 from zoneinfo import ZoneInfo
                 from identity_reconcile import supplement_plan
                 supplement_seen.add(selected)
-                today=datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat()
+                supplement_today=datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat()
                 covered=set(coverage.get(selected,[]))
-                for extra_day,probe_slot in supplement_plan(day,today,slot,anchors,flat,selected,covered):
+                for extra_day,probe_slot in supplement_plan(day,supplement_today,slot,anchors,flat,selected,covered):
                     if pp or conflict or query_counts["supplement_attempts"]>=4: break
                     extra_key=(extra_day,normalized(venue))
                     print("SUPPLEMENT PUBLIC CALENDAR",venue,extra_day,"priority",probe_slot,"missing",sorted(t for t,a in anchors.items() if not a),flush=True)
