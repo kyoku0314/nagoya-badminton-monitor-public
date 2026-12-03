@@ -110,7 +110,9 @@ def cached_collect(days,today,coverage=None):
     path=Path("public_mobile_evidence.json")
     old=json.loads(path.read_text()) if path.exists() else []
     outcomes={}
-    fresh=collect(days,today,outcomes)
+    from connection_circuit import Circuit
+    circuit=Circuit(coverage if coverage is not None else {},"mobile",lambda: Path("public_probe_coverage.json").write_text(json.dumps(coverage,ensure_ascii=False,indent=2)) if coverage is not None else None)
+    fresh=collect(days,today,outcomes,circuit)
     if coverage is not None:
         attempts=coverage.setdefault('_mobile_attempts',{})
         attempts.update({d:today for d in outcomes})
@@ -129,7 +131,7 @@ def cached_collect(days,today,coverage=None):
     print("MOBILE CACHE",json.dumps({"before":len(old),"fresh":len(fresh),"active":len(merged),"expired":sum((date.fromisoformat(today)-date.fromisoformat(x["observed"])).days>=TTL for x in old)}),flush=True)
     return [tuple(x["row"]) for x in merged]
 
-def collect(days,today,outcomes=None):
+def collect(days,today,outcomes=None,circuit=None):
     rows=set()
     retries_left=2
     started=time.monotonic()
@@ -139,7 +141,9 @@ def collect(days,today,outcomes=None):
         if time.monotonic()-started>=300:
             print("MOBILE BUDGET STOP",flush=True)
             break
+        if circuit and not circuit.allow(): break
         for attempt in range(2):
+            if circuit and not circuit.allow(): break
             phase="entry"
             tick=time.monotonic()
             try:
@@ -147,6 +151,7 @@ def collect(days,today,outcomes=None):
                 opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
                 form=Parser()
                 form.feed(fetch_public(opener,"sps04001"))
+                if circuit: circuit.success()
                 if "syumoku" not in form.fields: raise RuntimeError("NO_FORM")
                 fields=dict(syumoku="024",joken="1",kyoyo1="07",kyoyo2="00",chiiki="20",button="照会",syumokunm="バドミントン",chiikinm="全地域",kyoyo1nm="全供用",kyoyo2nm="−−",month=d.strftime("%m"),day=d.strftime("%d"))
                 phase="result"
@@ -167,7 +172,9 @@ def collect(days,today,outcomes=None):
                 break
             except Exception as exc:
                 code=str(exc) if isinstance(exc,PublicNetworkError) else type(exc).__name__
+                if circuit and phase=="entry": circuit.failure(code in ("OPEN_TIMEOUT","READ_TIMEOUT"))
                 if outcomes is not None: outcomes[day]="failed"
+                if circuit and not circuit.allow(): return sorted(rows)
                 print("MOBILE BRIDGE FAILED",day,phase,code,"attempt",attempt+1,"seconds",round(time.monotonic()-tick,2),flush=True)
                 if attempt or not retries_left or not retryable(code) or time.monotonic()-started>=250: break
                 retries_left-=1
