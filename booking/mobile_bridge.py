@@ -1,5 +1,5 @@
 """Anonymous mobile search evidence, never submits result forms."""
-import json, re, urllib.request, urllib.parse, http.cookiejar
+import json, re, urllib.request, urllib.parse, urllib.error, http.cookiejar, socket, time, errno, ssl
 from datetime import date, timedelta
 from pathlib import Path
 from collections import defaultdict
@@ -11,8 +11,30 @@ def fetch_public(opener,path,fields=None):
         raise RuntimeError("READONLY_PATH_DENIED")
     data=urllib.parse.urlencode(fields,encoding="shift_jis").encode("ascii") if fields is not None else None
     req=urllib.request.Request(BASE+path,data=data,headers=HEADERS)
-    with opener.open(req,timeout=25) as response:
-        return response.read().decode("shift_jis",errors="replace")
+    try:
+        response=opener.open(req,timeout=25)
+    except Exception as exc:
+        raise PublicNetworkError(classify_error(exc,"connect")) from exc
+    with response:
+        try:
+            return response.read().decode("shift_jis",errors="replace")
+        except Exception as exc:
+            raise PublicNetworkError(classify_error(exc,"read")) from exc
+
+class PublicNetworkError(Exception):
+    pass
+
+def classify_error(exc,phase):
+    if isinstance(exc,urllib.error.HTTPError): return "HTTP_"+str(exc.code)
+    reason=exc.reason if isinstance(exc,urllib.error.URLError) else exc
+    if isinstance(reason,socket.gaierror): return "DNS"
+    if isinstance(reason,ssl.SSLError): return "TLS"
+    if isinstance(reason,TimeoutError): return "READ_TIMEOUT" if phase=="read" else "OPEN_TIMEOUT"
+    if isinstance(reason,OSError) and reason.errno in (errno.ECONNREFUSED,errno.ECONNRESET,errno.ENETUNREACH,errno.EHOSTUNREACH): return "CONNECTION"
+    return "NETWORK_OTHER"
+
+def retryable(code):
+    return code in ("DNS","CONNECTION","OPEN_TIMEOUT","READ_TIMEOUT","HTTP_502","HTTP_503","HTTP_504")
 
 SOURCE="sps04002"
 TTL=7
@@ -58,7 +80,11 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None):
     # Prefer untried dates; failed dates remain eligible after rotation.
     ranked=sorted(candidates,key=lambda d:(attempts.get(d,""),-scores[d],outcomes.get(d)=="ok",d))
     print("MOBILE EVIDENCE PRIORITIES",json.dumps({"missing":sorted(missing),"selected":[[d,scores[d]] for d in ranked[:7]]},ensure_ascii=False),flush=True)
-    return ranked[:7]
+    # Reserve at most two slots for previously failed, high-value dates.
+    retry_dates=sorted((d for d in candidates if outcomes.get(d)=="failed" and scores[d]>0),key=lambda d:(-scores[d],attempts.get(d,""),d))[:2]
+    chosen=list(dict.fromkeys(retry_dates+ranked))[:7]
+    print("MOBILE RETRY PRIORITY",json.dumps(retry_dates),flush=True)
+    return chosen
 
 def cached_collect(days,today,coverage=None):
     path=Path("public_mobile_evidence.json")
@@ -79,31 +105,48 @@ def cached_collect(days,today,coverage=None):
 
 def collect(days,today,outcomes=None):
     rows=set()
+    retries_left=2
+    started=time.monotonic()
     for day in list(dict.fromkeys(days))[:7]:
         d=date.fromisoformat(day)
         if d<date.fromisoformat(today)+timedelta(days=2): continue
-        try:
-            opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-            form=Parser()
-            form.feed(fetch_public(opener,"sps04001"))
-            if "syumoku" not in form.fields: raise RuntimeError("NO_FORM")
-            fields=dict(syumoku="024",joken="1",kyoyo1="07",kyoyo2="00",chiiki="20",button="照会",syumokunm="バドミントン",chiikinm="全地域",kyoyo1nm="全供用",kyoyo2nm="−−",month=d.strftime("%m"),day=d.strftime("%d"))
-            html=fetch_public(opener,"sps04002",{**form.fields,**fields})
-            parser=Parser(); parser.feed(html)
-            if not valid_results(parser): raise RuntimeError("UNVERIFIED_RESULT")
-            with sync_playwright() as p:
-                browser=p.chromium.launch()
-                try:
-                    ctx=browser.new_context(java_script_enabled=False)
-                    ctx.route("**/*",lambda route:route.abort())
-                    found=extract(ctx.new_page(),html,day)
-                    rows.update(found)
-                finally: browser.close()
-            if outcomes is not None: outcomes[day]="ok"
-            print("MOBILE BRIDGE QUERY",day,len(found),flush=True)
-        except Exception as exc:
-            if outcomes is not None: outcomes[day]="failed"
-            print("MOBILE BRIDGE FAILED",day,type(exc).__name__,flush=True)
+        if time.monotonic()-started>=300:
+            print("MOBILE BUDGET STOP",flush=True)
+            break
+        for attempt in range(2):
+            phase="entry"
+            tick=time.monotonic()
+            try:
+                phase="entry"
+                opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+                form=Parser()
+                form.feed(fetch_public(opener,"sps04001"))
+                if "syumoku" not in form.fields: raise RuntimeError("NO_FORM")
+                fields=dict(syumoku="024",joken="1",kyoyo1="07",kyoyo2="00",chiiki="20",button="照会",syumokunm="バドミントン",chiikinm="全地域",kyoyo1nm="全供用",kyoyo2nm="−−",month=d.strftime("%m"),day=d.strftime("%d"))
+                phase="result"
+                html=fetch_public(opener,"sps04002",{**form.fields,**fields})
+                phase="parse"
+                parser=Parser(); parser.feed(html)
+                if not valid_results(parser): raise RuntimeError("UNVERIFIED_RESULT")
+                with sync_playwright() as p:
+                    browser=p.chromium.launch()
+                    try:
+                        ctx=browser.new_context(java_script_enabled=False)
+                        ctx.route("**/*",lambda route:route.abort())
+                        found=extract(ctx.new_page(),html,day)
+                        rows.update(found)
+                    finally: browser.close()
+                if outcomes is not None: outcomes[day]="ok"
+                print("MOBILE BRIDGE QUERY",day,len(found),"seconds",round(time.monotonic()-tick,2),flush=True)
+                break
+            except Exception as exc:
+                code=str(exc) if isinstance(exc,PublicNetworkError) else type(exc).__name__
+                if outcomes is not None: outcomes[day]="failed"
+                print("MOBILE BRIDGE FAILED",day,phase,code,"attempt",attempt+1,"seconds",round(time.monotonic()-tick,2),flush=True)
+                if attempt or not retries_left or not retryable(code) or time.monotonic()-started>=250: break
+                retries_left-=1
+                print("MOBILE SESSION REBUILD",day,"remaining",retries_left,flush=True)
+                time.sleep(2)
     return sorted(rows)
 
 def bridge(rows,venue,slot,selected,public_pairs):
@@ -146,6 +189,12 @@ def selftest():
     assert anchored[0]=="2026-12-20"
     ambiguous=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{},[("0702","2026-12-20",r[4],"11")],[("0702","TEST"),("0702","OTHER")])
     assert ambiguous[0]=="2026-12-06"
+    assert classify_error(urllib.error.URLError(socket.gaierror(-2,"test")),"connect")=="DNS"
+    assert classify_error(TimeoutError(),"read")=="READ_TIMEOUT"
+    assert classify_error(TimeoutError(),"connect")=="OPEN_TIMEOUT"
+    assert classify_error(urllib.error.HTTPError("https://example.invalid",403,"test",{},None),"connect")=="HTTP_403"
+    assert not retryable("HTTP_403") and not retryable("HTTP_429") and retryable("HTTP_503")
+    print("OFFLINE MOBILE NETWORK CLASSIFICATION PASSED",flush=True)
     print("OFFLINE INDEPENDENT EVIDENCE PRIORITY PASSED",flush=True)
     print("OFFLINE MOBILE ROTATION PASSED",flush=True)
     print("OFFLINE MOBILE CACHE SAFETY PASSED",flush=True)
