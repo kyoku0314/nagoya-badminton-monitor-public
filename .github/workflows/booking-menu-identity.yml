@@ -66,19 +66,25 @@ jobs:
               print('CACHE RESTORE',filename,os.environ.get(key) or 'MISS','exists',p.exists(), 'records',len(json.loads(p.read_text())) if p.exists() else 0)
               if not p.exists(): p.write_text(json.dumps(default))
           PY
-      - run: python booking/menu_identity.py
+      - id: diagnostic
+        run: python booking/menu_identity.py
+      - name: Check public-only checkpoint
+        id: checkpoint
+        if: always() && !cancelled()
+        run: |
+          if test -f public_evidence_checkpoint.ok; then echo 'ready=true' >> "$GITHUB_OUTPUT"; fi
       - uses: actions/cache/save@v4
-        if: success()
+        if: always() && !cancelled() && steps.checkpoint.outputs.ready == 'true'
         with:
           path: public_anchor_archive.json
           key: public-anchor-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/cache/save@v4
-        if: success()
+        if: always() && !cancelled() && steps.checkpoint.outputs.ready == 'true'
         with:
           path: public_probe_coverage.json
           key: public-coverage-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/cache/save@v4
-        if: success()
+        if: always() && !cancelled() && steps.checkpoint.outputs.ready == 'true'
         with:
           path: public_mobile_evidence.json
           key: public-mobile-v1-${{ github.run_id }}-${{ github.run_attempt }}
