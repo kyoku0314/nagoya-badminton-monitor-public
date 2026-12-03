@@ -184,7 +184,8 @@ def targeted(history,catalog,names):
     known=defaultdict(set)
     for e in catalog["venues"]:
         for sh,kyo,slot,raw,area in e["codes"]: known[normalized(raw)].add(slot)
-    targets=sorted(((d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)]),key=lambda x:(normalized(x[1])!=normalized("東SC第1競技場"),x))
+    priority={normalized(n):i for i,n in enumerate(("天白SC第2競技場","東SC第1競技場","瑞穂アリーナ第1競技場","昭和SC第2競技場","昭和SC第1競技場","天白SC第1競技場","中村SC第1競技場"))}
+    targets=sorted(((d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)]),key=lambda x:(priority.get(normalized(x[1]),99),x))
     from mobile_bridge import cached_collect,bridge,selftest as bridge_selftest
     from datetime import datetime
     from zoneinfo import ZoneInfo
@@ -455,7 +456,10 @@ def targeted(history,catalog,names):
     if lost: raise RuntimeError("PUBLIC_ANCHOR_LOSS")
     print("IDENTITY SUMMARY",dict(query_counts),flush=True)
     try:
-        final_history_check(history,read_history_retry)
+        import os
+        def simulated_timeout():
+            raise HistoryReadError("SIMULATED_FINAL_HISTORY_TIMEOUT")
+        final_history_check(history,simulated_timeout if os.environ.get("SIMULATE_FINAL_HISTORY_TIMEOUT")=="YES" else read_history_retry)
     except (HistoryReadError,RuntimeError) as exc:
         path=Path("public_target_identity.json")
         rows=json.loads(path.read_text())
@@ -469,7 +473,7 @@ def targeted(history,catalog,names):
             if report["state"]=="VERIFIED": report["state"]="PENDING_HISTORY_RECHECK"
         Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
         Path("public_evidence_checkpoint.ok").write_text("public-only")
-        print("FINAL HISTORY RECHECK FAILED",type(exc).__name__,flush=True)
+        print("FINAL HISTORY RECHECK FAILED",type(exc).__name__,"simulated",os.environ.get("SIMULATE_FINAL_HISTORY_TIMEOUT")=="YES",flush=True)
         try: notify("⚠️ 只读身份诊断安全停止｜最终预约历史复核失败｜公开证据保留｜未授权预约")
         except Exception: print("HISTORY FAILURE NOTIFICATION FAILED",flush=True)
         raise
