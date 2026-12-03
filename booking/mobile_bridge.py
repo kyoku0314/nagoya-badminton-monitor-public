@@ -57,12 +57,26 @@ def merge_cache(old,fresh,today):
         records[row]=today
     return [{"source":SOURCE,"observed":v,"row":list(k)} for k,v in sorted(records.items())]
 
-def plan_days(today,targets,old,coverage,anchors,facility_names=None):
+def monitor_hints(snapshot,missing):
+    hints=defaultdict(set)
+    if not isinstance(snapshot,dict): return hints
+    for row in snapshot.values():
+        if not isinstance(row,dict): continue
+        d,n,s=(row.get(k) for k in ("date","venue","time"))
+        if not all(isinstance(x,str) for x in (d,n,s)): continue
+        try: date.fromisoformat(d)
+        except ValueError: continue
+        pair=(normalized(n),s)
+        if pair in missing: hints[d].add(pair)
+    return hints
+
+def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=None):
     start=date.fromisoformat(today)
     wanted={(normalized(n),s) for _,n,s in targets}
     active=merge_cache(old,[],today)
     covered_pairs={(x["row"][1],x["row"][4]) for x in active}
     missing=wanted-covered_pairs
+    hints=monitor_hints(snapshot,missing)
     attempts=coverage.get("_mobile_attempts",{})
     outcomes=coverage.get("_mobile_outcomes",{})
     scores=defaultdict(int)
@@ -91,6 +105,10 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None):
     for facility,d,s,code in anchors:
         if len(names[facility])==1 and (next(iter(names[facility])),s) in missing:
             weekdays[date.fromisoformat(d).weekday()].add((next(iter(names[facility])),s))
+    # Public monitor hints are scheduling only, never identity evidence.
+    for d,pairs in hints.items():
+        scores[d]+=sum(40 if n in {normalized("東SC第1競技場"),normalized("瑞穂アリーナ第1競技場")} else 24 for n,s in pairs)
+    print("MONITOR HINTS",json.dumps({d:sorted(p) for d,p in hints.items() if d in candidates},ensure_ascii=False),flush=True)
     for d in candidates:
         scores[d]+=len(weekdays[date.fromisoformat(d).weekday()])
     # Prefer untried dates; failed dates remain eligible after rotation.
@@ -150,22 +168,30 @@ def collect(days,today,outcomes=None,circuit=None):
                 phase="entry"
                 opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
                 form=Parser()
+                stage=time.monotonic()
                 form.feed(fetch_public(opener,"sps04001"))
+                print("MOBILE TIMING",day,"entry",round(time.monotonic()-stage,2),flush=True)
                 if circuit: circuit.success()
                 if "syumoku" not in form.fields: raise RuntimeError("NO_FORM")
                 fields=dict(syumoku="024",joken="1",kyoyo1="07",kyoyo2="00",chiiki="20",button="照会",syumokunm="バドミントン",chiikinm="全地域",kyoyo1nm="全供用",kyoyo2nm="−−",month=d.strftime("%m"),day=d.strftime("%d"))
                 phase="result"
+                stage=time.monotonic()
                 html=fetch_public(opener,"sps04002",{**form.fields,**fields})
+                print("MOBILE TIMING",day,"result",round(time.monotonic()-stage,2),flush=True)
                 phase="parse"
                 parser=Parser(); parser.feed(html)
                 if not valid_results(parser): raise RuntimeError("UNVERIFIED_RESULT")
+                stage=time.monotonic()
                 with sync_playwright() as p:
                     browser=p.chromium.launch()
+                    print("MOBILE TIMING",day,"browser_start",round(time.monotonic()-stage,2),flush=True)
+                    stage=time.monotonic()
                     try:
                         ctx=browser.new_context(java_script_enabled=False)
                         ctx.route("**/*",lambda route:route.abort())
                         found=extract(ctx.new_page(),html,day)
                         rows.update(found)
+                        print("MOBILE TIMING",day,"parse",round(time.monotonic()-stage,2),flush=True)
                     finally: browser.close()
                 if outcomes is not None: outcomes[day]="ok"
                 print("MOBILE BRIDGE QUERY",day,len(found),"seconds",round(time.monotonic()-tick,2),flush=True)
@@ -228,6 +254,10 @@ def selftest():
     assert classify_error(TimeoutError(),"connect")=="OPEN_TIMEOUT"
     assert classify_error(urllib.error.HTTPError("https://example.invalid",403,"test",{},None),"connect")=="HTTP_403"
     assert not retryable("HTTP_403") and not retryable("HTTP_429") and retryable("HTTP_503")
+    hinted=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{},[],snapshot={"a":{"date":"2026-12-25","venue":"TEST","time":r[4]}})
+    assert hinted[0]=="2026-12-25"
+    assert not monitor_hints({"a":{"date":"2026-12-25","venue":"OTHER","time":r[4]}},{(n,r[4])})
+    print("OFFLINE MONITOR HINT SAFETY PASSED",flush=True)
     print("OFFLINE MOBILE NETWORK CLASSIFICATION PASSED",flush=True)
     print("OFFLINE INDEPENDENT EVIDENCE PRIORITY PASSED",flush=True)
     print("OFFLINE MOBILE ROTATION PASSED",flush=True)
