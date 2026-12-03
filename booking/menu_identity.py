@@ -451,7 +451,8 @@ def targeted(history,catalog,names):
     print("VERIFIED HISTORY",len(verified_records),flush=True)
     verified=query_counts['VERIFIED']
     print("Public matrix targets inspected:",len(identity_reports),"of",len(targets),flush=True)
-    print("Booking code verification remains:",verified,"of",len(targets),flush=True)
+    print("Fresh identity verification:",verified,"of",len(targets),flush=True)
+    print("Historical advisory identities:",query_counts["STALE_VERIFIED"],flush=True)
     Path("public_target_identity.json").write_text(json.dumps(
         [{"date":d,"venue":v,"slot":s,"status":status,
           "booking_identity_verified":any(r["date"]==d and r["venue"]==v and r["slot"]==s and r["state"]=="VERIFIED" for r in identity_reports),"booking_authorized":False} for d,v,s,status in public_pending],
@@ -485,8 +486,10 @@ def targeted(history,catalog,names):
         except Exception: print("HISTORY FAILURE NOTIFICATION FAILED",flush=True)
         raise
     verified_path.write_text(json.dumps(pending_verified,ensure_ascii=False,indent=2))
+    print("FINAL HISTORY RECHECK PASSED",flush=True)
+    print("IDENTITY COVERAGE",json.dumps({"fresh":verified,"historical_advisory":query_counts["STALE_VERIFIED"],"total_targets":len(targets),"booking_authorized":False}),flush=True)
     Path("public_evidence_checkpoint.ok").write_text("public-only")
-    notify("🧪 只读身份诊断｜成功查询目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜已验证 "+str(query_counts["VERIFIED"])+"｜历史验证(本次超时) "+str(query_counts["STALE_VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜补查 "+str(query_counts["supplement_success"])+"/"+str(query_counts["supplement_attempts"])+"｜新增公开证据 "+str(query_counts["supplement_new_anchors"])+"｜未预约")
+    notify("🧪 只读身份诊断｜成功查询目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜本轮验证 "+str(query_counts["VERIFIED"])+"｜历史验证复用(非实时) "+str(query_counts["STALE_VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜补查 "+str(query_counts["supplement_success"])+"/"+str(query_counts["supplement_attempts"])+"｜新增公开证据 "+str(query_counts["supplement_new_anchors"])+"｜未预约")
     return verified,len(targets)
 
 def final_history_check(expected,reader):
