@@ -184,7 +184,7 @@ def targeted(history,catalog,names):
     known=defaultdict(set)
     for e in catalog["venues"]:
         for sh,kyo,slot,raw,area in e["codes"]: known[normalized(raw)].add(slot)
-    priority={normalized(n):i for i,n in enumerate(("天白SC第2競技場","東SC第1競技場","瑞穂アリーナ第1競技場","昭和SC第2競技場","昭和SC第1競技場","天白SC第1競技場","中村SC第1競技場"))}
+    priority={normalized(n):i for i,n in enumerate(("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第2競技場","昭和SC第2競技場","昭和SC第1競技場","天白SC第1競技場","中村SC第1競技場"))}
     targets=sorted(((d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)]),key=lambda x:(priority.get(normalized(x[1]),99),x))
     from mobile_bridge import cached_collect,bridge,selftest as bridge_selftest
     from datetime import datetime
@@ -193,7 +193,7 @@ def targeted(history,catalog,names):
     from datetime import date,timedelta
     today=datetime.now(ZoneInfo("Asia/Tokyo")).date()
     from mobile_bridge import plan_days
-    from verified_history import retain,update,selftest as verified_selftest
+    from verified_history import retain,update,daily_reuse,selftest as verified_selftest
     import copy
     verified_selftest()
     verified_path=Path("public_verified_history.json")
@@ -327,6 +327,13 @@ def targeted(history,catalog,names):
     public_verified=[]
     public_pending=[]
     for index,(day,venue,slot) in enumerate(targets):
+        reused=daily_reuse(verified_records,venue,slot,today.isoformat(),mobile_rows,archive)
+        if reused:
+            query_counts[reused]+=1
+            identity_reports.append(dict(date=day,venue=venue,slot=slot,state=reused,booking_authorized=False))
+            public_pending.append((day,venue,slot,"DAILY_REUSE_NO_LIVE_AVAILABILITY"))
+            print("DAILY IDENTITY REUSE",venue,slot,reused,flush=True)
+            continue
         try:
             key=(day,normalized(venue))
             if key not in calendar_cache:
