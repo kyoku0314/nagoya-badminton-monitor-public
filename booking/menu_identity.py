@@ -205,7 +205,12 @@ def targeted(history,catalog,names):
     mobile_path=Path("public_mobile_evidence.json")
     old_mobile=json.loads(mobile_path.read_text()) if mobile_path.exists() else []
     facility_names=[(sh,raw) for e in catalog["venues"] for sh,kyo,slot,raw,area in e["codes"]]
-    days=plan_days(today.isoformat(),targets,old_mobile,coverage,archive,facility_names)
+    try:
+        monitor_snapshot=json.loads(Path("seen.json").read_text())
+    except (OSError,ValueError):
+        monitor_snapshot={}
+    print("MONITOR SNAPSHOT HINT ONLY",len(monitor_snapshot) if isinstance(monitor_snapshot,dict) else 0,flush=True)
+    days=plan_days(today.isoformat(),targets,old_mobile,coverage,archive,facility_names,monitor_snapshot)
     print("MOBILE ROTATION PLAN",json.dumps(days),flush=True)
     mobile_rows=cached_collect(days,today.isoformat(),coverage)
     coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
@@ -377,7 +382,12 @@ def targeted(history,catalog,names):
                 failed_windows=coverage.setdefault("_desktop_failed_windows",{})
                 recent_failed={d for d,v in failed_windows.get(selected,{}).items() if v==supplement_today}
                 covered=set(coverage.get(selected,[]))|recent_failed
-                for extra_day,probe_slot in supplement_plan(day,supplement_today,slot,anchors,flat,selected,covered):
+                from mobile_bridge import monitor_hints
+                hints=monitor_hints(monitor_snapshot,{(normalized(venue),slot)})
+                plan=supplement_plan(day,supplement_today,slot,anchors,flat,selected,covered)
+                hinted=[d for d in sorted(hints) if d not in covered and d not in {x["date"] for x in flat} and (today+timedelta(days=2)).isoformat()<=d<=(today+timedelta(days=30)).isoformat() and not ("2026-12-29"<=d<="2027-01-03")]
+                if hinted: plan=[(hinted[0],slot)]
+                for extra_day,probe_slot in plan:
                     if pp or conflict or query_counts["supplement_attempts"]>=4 or not desktop_circuit.allow(): break
                     extra_key=(extra_day,normalized(venue))
                     print("SUPPLEMENT PUBLIC CALENDAR",venue,extra_day,"priority",probe_slot,"missing",sorted(t for t,a in anchors.items() if not a),flush=True)
