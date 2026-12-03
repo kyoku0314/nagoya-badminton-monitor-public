@@ -360,7 +360,9 @@ def targeted(history,catalog,names):
                 from identity_reconcile import supplement_plan
                 supplement_seen.add(selected)
                 supplement_today=datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat()
-                covered=set(coverage.get(selected,[]))
+                failed_windows=coverage.setdefault("_desktop_failed_windows",{})
+                recent_failed={d for d,v in failed_windows.get(selected,{}).items() if v==supplement_today}
+                covered=set(coverage.get(selected,[]))|recent_failed
                 for extra_day,probe_slot in supplement_plan(day,supplement_today,slot,anchors,flat,selected,covered):
                     if pp or conflict or query_counts["supplement_attempts"]>=4: break
                     extra_key=(extra_day,normalized(venue))
@@ -378,6 +380,7 @@ def targeted(history,catalog,names):
                         flat,archive=merge_public_anchors([{"date":k[0],"slot":k[1],**v} for k,v in cells.items()],selected,archive)
                         anchors={t:public_pairs(flat,t,selected) for t in sorted({x["slot"] for x in flat})}
                         pp,conflict=structural_candidate(flat,slot,selected,day)
+                        covered=set(coverage.get(selected,[]))
                         covered.update(k[0] for k in extra_cells)
                         coverage[selected]=sorted(d for d in covered if d>=supplement_today)
                         coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
@@ -387,6 +390,8 @@ def targeted(history,catalog,names):
                         print("SUPPLEMENT RESULT",len(extra_cells),"anchors",json.dumps(anchors),flush=True)
                     except Exception as exc:
                         query_counts["supplement_failed"]+=1
+                        failed_windows.setdefault(selected,{})[extra_day]=supplement_today
+                        coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
                         if isinstance(exc,ValueError): pp,conflict=[],True
                         print("SUPPLEMENT FAILED",type(exc).__name__,flush=True)
 
