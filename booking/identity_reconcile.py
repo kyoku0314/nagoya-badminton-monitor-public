@@ -167,12 +167,13 @@ def supplement_plan(day,today,slot,anchors,cells,selected,covered):
     for offset in range(2,31):
         start=now+timedelta(days=offset)
         window={(start+timedelta(days=i)).isoformat() for i in range(14)}
-        fresh=window-blocked
-        if len(fresh)<7: continue
+        if "2026-12-29"<=start.isoformat()<="2027-01-03": continue
+        fresh={d for d in window-blocked if not ("2026-12-29"<=d<="2027-01-03") and d<=(now+timedelta(days=30)).isoformat()}
+        if not fresh: continue
         score=sum(scores[date.fromisoformat(d).weekday()] for d in fresh)
         options.append((score,len(fresh),-offset,start.isoformat()))
     if not options: return []
-    # With no links at all, select the nearest substantially fresh window.
+    # Prefer fresh evidence even when fewer than seven uncovered dates remain.
     return [(max(options)[3],slot if slot in missing else sorted(missing)[0])]
 
 def supplement_selftest():
@@ -185,6 +186,7 @@ def supplement_selftest():
     p=supplement_plan(day,today,slot,{},[],"1001",set())
     assert p==[("2026-12-04",slot)]
     assert supplement_plan(day,today,slot,{s:[1] for s in SLOTS},[],"1001",set())==[]
+    assert all(not ("2026-12-29"<=d<="2027-01-03") for d,s in supplement_plan(day,"2026-12-27",slot,{},[],"1001",set()))
     print("OFFLINE SUPPLEMENT PLAN SAFETY PASSED")
 
 def cache_regression_selftest():
