@@ -110,7 +110,7 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
             blocked[d]="DAILY_COOLDOWN"
         else:
             eligible.append(d)
-    print("MONITOR HINT MATCH",json.dumps({"matched":{d:sorted(p) for d,p in hints.items()},"blocked":{d:blocked.get(d,"OUTSIDE_WINDOW") for d in hints if d not in eligible}},ensure_ascii=False),flush=True)
+    print("MONITOR HINT MATCH",json.dumps({"status":"NO_MATCH" if not hints else "ELIGIBLE" if any(d in eligible for d in hints) else "FILTERED","matched":{d:sorted(p) for d,p in hints.items()},"blocked":{d:blocked.get(d,"OUTSIDE_WINDOW") for d in hints if d not in eligible}},ensure_ascii=False),flush=True)
     candidates=eligible
     print("MOBILE EMPTY COOLDOWN",json.dumps(sorted(d for d in empty if empty[d]==today)),flush=True)
     weekdays=defaultdict(set)
@@ -133,7 +133,8 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
     retry_dates=sorted((d for d in candidates if outcomes.get(d)=="failed" and scores[d]>0),key=lambda d:(-scores[d],attempts.get(d,""),d))[:2]
     # Reserve four slots for evidence-bearing dates, leaving three for exploration.
     valuable=sorted((d for d in candidates if scores[d]>0),key=lambda d:(-scores[d],attempts.get(d,""),outcomes.get(d)=="ok",d))
-    focused=list(dict.fromkeys(valuable+retry_dates))[:4]
+    east_dates=sorted((d for d in candidates if scores[d]>=80),key=lambda d:(-scores[d],attempts.get(d,""),d))
+    focused=list(dict.fromkeys(east_dates+valuable+retry_dates))[:4]
     chosen=list(dict.fromkeys(focused+ranked))[:7]
     print("MOBILE FINAL PRIORITIES",json.dumps([[d,scores[d]] for d in chosen]),flush=True)
     print("MOBILE RETRY PRIORITY",json.dumps(retry_dates),flush=True)
@@ -307,6 +308,8 @@ def selftest():
     assert plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],cov,[],snapshot=snap,now=11800)[0]=="2026-12-25"
     cov["_mobile_hint_consumed"]={"2026-12-25":[n+"|"+r[4]]}
     assert "2026-12-25" not in plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],cov,[],snapshot=snap,now=11800)
+    assert plan_days("2026-12-03",[("2026-12-10","東SC第1競技場","18:00-21:00")],[],{},[("1401","2026-12-20","18:00-21:00","05")],[("1401","東SC第1競技場")],now=11800)[0]=="2026-12-20"
+    print("OFFLINE EAST DIRECT ANCHOR PRIORITY PASSED",flush=True)
     print("OFFLINE NEW HINT COOLDOWN PASSED",flush=True)
     print("OFFLINE MONITOR HINT SAFETY PASSED",flush=True)
     print("OFFLINE MOBILE NETWORK CLASSIFICATION PASSED",flush=True)
