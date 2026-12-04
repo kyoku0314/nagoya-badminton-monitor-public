@@ -317,6 +317,13 @@ def main(*, snapshot_only=False):
         failed_dates = remaining
     if browser_session is not None:
         browser_session.close()
+    if os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES" and verified_dates:
+        try:
+            from public_snapshot import build, PATH
+            # Use scan start as conservative observation time.
+            PATH.write_text(json.dumps(build(found.values(),verified_dates,now),ensure_ascii=False),encoding="utf-8")
+        except Exception as exc:
+            print("Public snapshot export failed",type(exc).__name__,flush=True)
     if os.environ.get("BOOKING_SHARED_TEST") == "YES":
         Path("booking_shared_run.json").write_text(json.dumps({"slots": list(found.values()), "verified_dates": sorted(verified_dates), "failed_dates": failed_dates, "date": now.date().isoformat(), "run_id": os.environ.get("GITHUB_RUN_ID"), "attempt": os.environ.get("GITHUB_RUN_ATTEMPT")}, ensure_ascii=False))
     if snapshot_only:
