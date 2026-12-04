@@ -372,7 +372,7 @@ def targeted(history,catalog,names):
             target_forms=[f for x in target_cells for f in x.get("date_public_forms",[]) if f.get("sisetu")==selected and f.get("syumoku")=="024" and f.get("rimd")==day.replace("-","")]
             pp,conflict=structural_candidate(flat,slot,selected,day)
             # At most one fresh window per facility per run; stop on no new evidence.
-            if not pp and not conflict and normalized(venue) in {normalized(n) for n in ("天白SC第1競技場","昭和SC第1競技場","昭和SC第2競技場")} and selected not in supplement_seen:
+            if not conflict and (not pp or not bridge(mobile_rows,venue,slot,selected,pp)[1]) and normalized(venue) in {normalized(n) for n in ("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第1競技場","昭和SC第1競技場","昭和SC第2競技場")} and selected not in supplement_seen:
                 from datetime import datetime
                 from zoneinfo import ZoneInfo
                 from identity_reconcile import supplement_plan
@@ -390,11 +390,13 @@ def targeted(history,catalog,names):
                 from time import time as epoch
                 plan=[(d,s) for d,s in plan if epoch()-cooldown.get("|".join((selected,d,s)),0)>=1800]
                 for extra_day,probe_slot in plan:
-                    if pp or conflict or query_counts["supplement_attempts"]>=4 or not desktop_circuit.allow(): break
+                    if conflict or (pp and bridge(mobile_rows,venue,slot,selected,pp)[1]) or query_counts["supplement_attempts"]>=5 or not desktop_circuit.allow(): break
                     extra_key=(extra_day,normalized(venue))
                     print("SUPPLEMENT PUBLIC CALENDAR",venue,extra_day,"priority",probe_slot,"missing",sorted(t for t,a in anchors.items() if not a),flush=True)
                     try:
                         query_counts["supplement_attempts"]+=1
+                        cooldown["|".join((selected,extra_day,probe_slot))]=epoch()
+                        coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
                         if extra_key not in calendar_cache: facility_query(extra_day,venue,probe_slot)
                         extra_cells,extra_selected=calendar_cache[extra_key]
                         if extra_selected!=selected: raise ValueError("SUPPLEMENT_FACILITY_CONFLICT")
