@@ -70,7 +70,8 @@ def monitor_hints(snapshot,missing):
         if pair in missing: hints[d].add(pair)
     return hints
 
-def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=None):
+def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=None,now=None):
+    now=time.time() if now is None else now
     start=date.fromisoformat(today)
     wanted={(normalized(n),s) for _,n,s in targets}
     active=merge_cache(old,[],today)
@@ -96,7 +97,21 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
     candidates=[d for d in candidates if not ("2026-12-29"<=d<="2027-01-03")]
     # A successful empty result is not proof of closure; cool it down for one day.
     empty=coverage.get("_mobile_empty",{})
-    candidates=[d for d in candidates if empty.get(d)!=today and not (attempts.get(d)==today and outcomes.get(d)=="ok")]
+    last=coverage.get("_mobile_probe_epoch",{})
+    consumed=coverage.get("_mobile_hint_consumed",{})
+    eligible=[]
+    blocked={}
+    for d in candidates:
+        keys={"|".join(pair) for pair in hints.get(d,set())}
+        new=keys-set(consumed.get(d,[]))
+        if now-last.get(d,0)<1800:
+            blocked[d]="30_MIN_COOLDOWN"
+        elif (empty.get(d)==today or (attempts.get(d)==today and outcomes.get(d)=="ok")) and not new:
+            blocked[d]="DAILY_COOLDOWN"
+        else:
+            eligible.append(d)
+    print("MONITOR HINT MATCH",json.dumps({"matched":{d:sorted(p) for d,p in hints.items()},"blocked":{d:blocked.get(d,"OUTSIDE_WINDOW") for d in hints if d not in eligible}},ensure_ascii=False),flush=True)
+    candidates=eligible
     print("MOBILE EMPTY COOLDOWN",json.dumps(sorted(d for d in empty if empty[d]==today)),flush=True)
     weekdays=defaultdict(set)
     for d,n,s in targets:
@@ -124,7 +139,7 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
     print("MOBILE RETRY PRIORITY",json.dumps(retry_dates),flush=True)
     return chosen
 
-def cached_collect(days,today,coverage=None):
+def cached_collect(days,today,coverage=None,snapshot=None):
     path=Path("public_mobile_evidence.json")
     old=json.loads(path.read_text()) if path.exists() else []
     outcomes={}
@@ -134,6 +149,15 @@ def cached_collect(days,today,coverage=None):
     if coverage is not None:
         attempts=coverage.setdefault('_mobile_attempts',{})
         attempts.update({d:today for d in outcomes})
+        stamps=coverage.setdefault("_mobile_probe_epoch",{})
+        consumed=coverage.setdefault("_mobile_hint_consumed",{})
+        all_pairs={(normalized(row["venue"]),row["time"]) for row in (snapshot or {}).values()}
+        hints=monitor_hints(snapshot,all_pairs)
+        for d in outcomes:
+            stamps[d]=time.time()
+            consumed[d]=sorted(set(consumed.get(d,[]))|{"|".join(pair) for pair in hints.get(d,set())})
+        coverage["_mobile_probe_epoch"]={d:v for d,v in stamps.items() if d>=today}
+        coverage["_mobile_hint_consumed"]={d:v for d,v in consumed.items() if d>=today}
         previous=coverage.setdefault('_mobile_outcomes',{})
         previous.update(outcomes)
         empty=coverage.setdefault("_mobile_empty",{})
@@ -277,6 +301,13 @@ def selftest():
     hinted=plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],{},[],snapshot={"a":{"date":"2026-12-25","venue":"TEST","time":r[4]}})
     assert hinted[0]=="2026-12-25"
     assert not monitor_hints({"a":{"date":"2026-12-25","venue":"OTHER","time":r[4]}},{(n,r[4])})
+    snap={"a":{"date":"2026-12-25","venue":"TEST","time":r[4]}}
+    cov={"_mobile_empty":{"2026-12-25":"2026-12-03"},"_mobile_probe_epoch":{"2026-12-25":10000}}
+    assert "2026-12-25" not in plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],cov,[],snapshot=snap,now=11000)
+    assert plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],cov,[],snapshot=snap,now=11800)[0]=="2026-12-25"
+    cov["_mobile_hint_consumed"]={"2026-12-25":[n+"|"+r[4]]}
+    assert "2026-12-25" not in plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],cov,[],snapshot=snap,now=11800)
+    print("OFFLINE NEW HINT COOLDOWN PASSED",flush=True)
     print("OFFLINE MONITOR HINT SAFETY PASSED",flush=True)
     print("OFFLINE MOBILE NETWORK CLASSIFICATION PASSED",flush=True)
     print("OFFLINE INDEPENDENT EVIDENCE PRIORITY PASSED",flush=True)
