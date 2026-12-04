@@ -205,10 +205,9 @@ def targeted(history,catalog,names):
     mobile_path=Path("public_mobile_evidence.json")
     old_mobile=json.loads(mobile_path.read_text()) if mobile_path.exists() else []
     facility_names=[(sh,raw) for e in catalog["venues"] for sh,kyo,slot,raw,area in e["codes"]]
-    try:
-        monitor_snapshot=json.loads(Path("seen.json").read_text())
-    except (OSError,ValueError):
-        monitor_snapshot={}
+    from public_snapshot import load, selftest as snapshot_selftest
+    snapshot_selftest()
+    monitor_snapshot=load()
     print("MONITOR SNAPSHOT HINT ONLY",len(monitor_snapshot) if isinstance(monitor_snapshot,dict) else 0,flush=True)
     days=plan_days(today.isoformat(),targets,old_mobile,coverage,archive,facility_names,monitor_snapshot)
     print("MOBILE ROTATION PLAN",json.dumps(days),flush=True)
@@ -387,6 +386,9 @@ def targeted(history,catalog,names):
                 plan=supplement_plan(day,supplement_today,slot,anchors,flat,selected,covered)
                 hinted=[d for d in sorted(hints) if d not in covered and d not in {x["date"] for x in flat} and (today+timedelta(days=2)).isoformat()<=d<=(today+timedelta(days=30)).isoformat() and not ("2026-12-29"<=d<="2027-01-03")]
                 if hinted: plan=[(hinted[0],slot)]
+                cooldown=coverage.setdefault("_target_probe_cooldown",{})
+                from time import time as epoch
+                plan=[(d,s) for d,s in plan if epoch()-cooldown.get("|".join((selected,d,s)),0)>=1800]
                 for extra_day,probe_slot in plan:
                     if pp or conflict or query_counts["supplement_attempts"]>=4 or not desktop_circuit.allow(): break
                     extra_key=(extra_day,normalized(venue))
@@ -410,6 +412,8 @@ def targeted(history,catalog,names):
                         coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
                         query_counts["supplement_success"]+=1
                         if len(archive)==old_count:
+                            cooldown["|".join((selected,extra_day,probe_slot))]=epoch()
+                            coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
                             print("SUPPLEMENT STOP NO NEW EVIDENCE",venue,flush=True)
                         print("SUPPLEMENT RESULT",len(extra_cells),"anchors",json.dumps(anchors),flush=True)
                     except Exception as exc:
