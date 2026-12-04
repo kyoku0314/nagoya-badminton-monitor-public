@@ -2,7 +2,7 @@ import json,re,time,http.cookiejar,urllib.request,urllib.error,traceback
 from collections import Counter,defaultdict
 from pathlib import Path
 from public_identity import normalized,fetch,NoRedirect,sync_playwright
-from history import read_history_retry, HistoryReadError
+from history import read_history_retry, HistoryReadError, compare_history, comparison_selftest
 from safety_controller import safety_config
 from remote_guard_test import notify
 
@@ -487,7 +487,7 @@ def targeted(history,catalog,names):
         import os
         def simulated_timeout():
             raise HistoryReadError("SIMULATED_FINAL_HISTORY_TIMEOUT")
-        final_history_check(history,simulated_timeout if os.environ.get("SIMULATE_FINAL_HISTORY_TIMEOUT")=="YES" else read_history_retry)
+        final_history_check(history,simulated_timeout if os.environ.get("SIMULATE_FINAL_HISTORY_TIMEOUT")=="YES" else lambda: read_history_retry(attempts=2,diagnostic=True))
     except (HistoryReadError,RuntimeError) as exc:
         path=Path("public_target_identity.json")
         rows=json.loads(path.read_text())
@@ -514,21 +514,22 @@ def targeted(history,catalog,names):
     return verified,len(targets)
 
 def final_history_check(expected,reader):
-    if expected!=reader(): raise RuntimeError("HISTORY_CHANGED_AFTER_TARGET")
+    if not compare_history(expected,reader()): raise RuntimeError("HISTORY_CHANGED_AFTER_TARGET")
 
 def final_history_selftest():
-    final_history_check({1},lambda:{1})
-    try: final_history_check({1},lambda:{2})
+    final_history_check({1:1},lambda:{1:1})
+    try: final_history_check({1:1},lambda:{2:1})
     except RuntimeError: pass
     else: raise AssertionError("history mismatch accepted")
     def fail(): raise HistoryReadError("test")
-    try: final_history_check({1},fail)
+    try: final_history_check({1:1},fail)
     except HistoryReadError: pass
     else: raise AssertionError("history failure accepted")
     print("OFFLINE FINAL HISTORY SAFETY PASSED",flush=True)
 
 def main():
     if not safety_config(): raise RuntimeError("UNSAFE_CONFIG")
+    comparison_selftest()
     final_history_selftest()
     matrix_selftest()
     from identity_reconcile import selftest
@@ -558,7 +559,7 @@ def main():
     catalog=json.loads(Path(__file__).with_name("venue_catalog.json").read_text())
     history=read_history_retry()
     names,result=classify(menus,catalog,history)
-    if history!=read_history_retry(): raise RuntimeError("HISTORY_CHANGED")
+    if not compare_history(history,read_history_retry()): raise RuntimeError("HISTORY_CHANGED")
     # Inspect actual form wiring before enabling a facility-specific query.
     with sync_playwright() as p:
         browser=p.chromium.launch()
