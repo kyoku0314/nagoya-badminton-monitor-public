@@ -1,0 +1,57 @@
+"""Public availability hints only; never booking identity or account data."""
+import json
+import re
+from datetime import datetime, timezone, date
+from pathlib import Path
+
+PATH = Path("public_vacancy_snapshot.json")
+KEYS = {"date", "venue", "time"}
+SLOTS = {"09:00-12:00","12:00-15:00","15:00-18:00","18:00-21:00"}
+
+def build(rows, verified_dates, observed):
+    slots = []
+    for row in rows:
+        if row.get("date") not in verified_dates: continue
+        if not all(isinstance(row.get(k), str) for k in KEYS): continue
+        if row["time"] not in SLOTS: continue
+        slots.append({k:row[k] for k in sorted(KEYS)})
+    return {"schema":1,"observed":observed.isoformat(),"slots":slots}
+
+def validate(data, now):
+    if not isinstance(data,dict) or set(data)!={"schema","observed","slots"} or data["schema"]!=1: raise ValueError("schema")
+    observed=datetime.fromisoformat(data["observed"])
+    age=(now-observed).total_seconds()
+    if not 0<=age<=1800: raise ValueError("stale_or_future")
+    if not isinstance(data["slots"],list) or len(data["slots"])>10000: raise ValueError("slots")
+    result={}
+    for row in data["slots"]:
+        if not isinstance(row,dict) or set(row)!=KEYS or not all(isinstance(v,str) for v in row.values()): raise ValueError("row")
+        date.fromisoformat(row["date"])
+        if row["time"] not in SLOTS or not 0<len(row["venue"])<=120 or any(ord(c)<32 for c in row["venue"]): raise ValueError("value")
+        result["|".join(row[k] for k in sorted(KEYS))]=row
+    return result
+
+def load():
+    try:
+        if PATH.stat().st_size>2000000: raise ValueError("size")
+        rows=validate(json.loads(PATH.read_text()),datetime.now(timezone.utc))
+        print("PUBLIC SNAPSHOT ACCEPTED",len(rows),flush=True)
+        return rows
+    except (OSError,ValueError,TypeError,KeyError,OverflowError) as exc:
+        print("PUBLIC SNAPSHOT IGNORED",type(exc).__name__,flush=True)
+        return {}
+
+def selftest():
+    from datetime import timedelta
+    now=datetime.now(timezone.utc)
+    row={"date":"2026-12-10","venue":"東SC第1競技場","time":"18:00-21:00","account":"never export"}
+    data=build([row],{row["date"]},now)
+    assert len(validate(data,now))==1 and "account" not in data["slots"][0]
+    assert not build([row],set(),now)["slots"]
+    for bad in (dict(data,observed=(now-timedelta(minutes=31)).isoformat()),dict(data,observed=(now+timedelta(seconds=1)).isoformat()),dict(data,slots=[row]),dict(data,slots=[None])):
+        try: validate(bad,now)
+        except (ValueError,TypeError): pass
+        else: raise AssertionError("invalid snapshot accepted")
+    print("OFFLINE PUBLIC SNAPSHOT SAFETY PASSED",flush=True)
+
+if __name__=="__main__": selftest()
