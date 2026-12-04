@@ -79,15 +79,18 @@ jobs:
         continue-on-error: true
         run: |
           rm -f public_vacancy_snapshot.json
-          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/monitor.yml/runs?status=success&branch=main&per_page=10" --jq '.workflow_runs[].id' | while read -r id; do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '.artifacts[] | select(.name=="public-vacancy-snapshot" and .expired==false) | .id' | grep -q .; then echo "$id"; break; fi
-          done)
-          if test -n "$run_id"; then
-            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name public-vacancy-snapshot --dir "$RUNNER_TEMP/public-vacancy"
-            cp "$RUNNER_TEMP/public-vacancy/public_vacancy_snapshot.json" .
-          else
-            echo "No public vacancy artifact available"
-          fi
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/monitor.yml/runs?status=success&branch=main&per_page=10" --jq '.workflow_runs[].id')
+          for id in $ids; do
+            if ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '.artifacts[] | select(.name=="public-vacancy-snapshot" and .expired==false) | .id' | grep -q .; then continue; fi
+            dir="$RUNNER_TEMP/public-vacancy-$id"
+            if ! gh run download "$id" --repo "$GITHUB_REPOSITORY" --name public-vacancy-snapshot --dir "$dir"; then continue; fi
+            echo "Checking public snapshot run $id"
+            if python -c 'import sys; from pathlib import Path; from datetime import datetime,timezone; from public_snapshot import select_candidate; sys.exit(0 if select_candidate([Path(sys.argv[1])],datetime.now(timezone.utc))[0] else 1)' "$dir/public_vacancy_snapshot.json"; then
+              cp "$dir/public_vacancy_snapshot.json" .
+              break
+            fi
+          done
+          if ! test -f public_vacancy_snapshot.json; then echo "No valid public vacancy artifact available"; fi
       - id: diagnostic
         run: python booking/menu_identity.py
       - name: Check public-only checkpoint
