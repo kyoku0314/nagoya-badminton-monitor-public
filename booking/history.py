@@ -41,6 +41,22 @@ def read_history_retry(*, include_eligibility=False, attempts=3, diagnostic=Fals
             time.sleep(2 if diagnostic else 10)
 
 
+def compare_history(expected, actual):
+    # Counter equality is independent of pagination and row order.
+    a,b=Counter(expected),Counter(actual)
+    added=set(b)-set(a)
+    removed=set(a)-set(b)
+    changed={k for k in a.keys() & b.keys() if a[k]!=b[k]}
+    print("HISTORY DIFF", "added",len(added),"removed",len(removed),"quantity_changed",len(changed),flush=True)
+    return not (added or removed or changed)
+
+def comparison_selftest():
+    a={("synthetic",1):2,("synthetic",2):1}
+    assert compare_history(a,dict(reversed(list(a.items()))))
+    assert not compare_history(a,{("synthetic",1):1})
+    assert not compare_history(a,{**a,("synthetic",3):1})
+    print("OFFLINE HISTORY DIFFERENCE SAFETY PASSED",flush=True)
+
 def norm(s):
     return unicodedata.normalize("NFKC", s).replace("−", "-").strip()
 
@@ -104,12 +120,14 @@ def read_history(*, include_eligibility=False, playwright=None, identity_rows=No
             found = 0
             for raw in rows:
                 cells = [norm(c) for c in raw]
+                if cells and cells[0].isdigit() and len(cells)!=11:
+                    raise HistoryReadError("PAGINATION_MALFORMED_ROW")
                 if len(cells) != 11 or not cells[0].isdigit():
                     continue
                 found += 1
                 number = int(cells[0])
                 if number in seen or number != len(seen)+1:
-                    raise ValueError("History pagination inconsistent")
+                    raise HistoryReadError("PAGINATION_SEQUENCE_INCOMPLETE")
                 seen.add(number)
                 if cells[2] != "バドミントン":
                     continue
@@ -124,9 +142,10 @@ def read_history(*, include_eligibility=False, playwright=None, identity_rows=No
                 if "取消" not in cells[9]:
                     blocked.add(key)
             if not found:
-                raise ValueError("No verified reservation rows")
+                raise HistoryReadError("PAGINATION_EMPTY_OR_UNRECOGNIZED")
             next_page = page.locator('input[name="afimage"][type="image"]')
             if next_page.count() == 0:
+                print("HISTORY PAGINATION COMPLETE",page_index+1,"rows",len(seen),flush=True)
                 return (counts, blocked) if include_eligibility else counts
             if next_page.count() != 1:
                 raise ValueError("Ambiguous pagination")
