@@ -177,7 +177,7 @@ def matrix_selftest():
             print("OFFLINE MATRIX FIXTURE PASSED",flush=True)
         finally: browser.close()
 
-def targeted(history,catalog,names):
+def targeted(history,catalog,names,menu_facilities=()):
     from public_identity import extract,query
     from monitor import BASE
     from urllib.parse import urlsplit,unquote_to_bytes
@@ -204,7 +204,15 @@ def targeted(history,catalog,names):
     archive=json.loads(archive_path.read_text()) if archive_path.exists() else []
     mobile_path=Path("public_mobile_evidence.json")
     old_mobile=json.loads(mobile_path.read_text()) if mobile_path.exists() else []
+    # Planning only: include labels from the current public menu, not just the
+    # already-verified catalog. Observed selections below came from run 47447433461.
+    # They cannot promote an identity; conflicts remain excluded by the planner.
     facility_names=[(sh,raw) for e in catalog["venues"] for sh,kyo,slot,raw,area in e["codes"]]
+    facility_names.extend((o["value"],o["label"]) for o in menu_facilities
+                          if re.fullmatch(r"[0-9]{4}",o["value"]) and o["value"]!="0000")
+    facility_names.extend([("1401","東SC第1競技場"),("0261","瑞穂アリーナ第1競技場"),
+                           ("1501","昭和SC第1競技場"),("1502","昭和SC第2競技場"),
+                           ("0701","天白SC第1競技場")])
     from public_snapshot import load, selftest as snapshot_selftest
     snapshot_selftest()
     monitor_snapshot=load()
@@ -596,7 +604,7 @@ def main():
         finally: browser.close()
     print("Corroborated public facility names:",len(names),flush=True)
     print("History identity diagnostic:",dict(result),flush=True)
-    verified,total=targeted(history,catalog,names)
+    verified,total=targeted(history,catalog,names,menus["sisetu"])
 
     if verified!=total: print("INCOMPLETE_BOOKING_IDENTITIES: advisory only; real booking remains disabled",flush=True)
 if __name__=="__main__": main()

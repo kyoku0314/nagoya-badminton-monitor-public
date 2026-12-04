@@ -86,11 +86,17 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
         names[facility].add(normalized(name))
     for x in active:
         names[x["row"][2]].add(x["row"][1])
+    east=(normalized("東SC第1競技場"),"18:00-21:00")
+    direct_east=set()
+    east_weekdays=set()
     for d,n,s in targets:
         if (normalized(n),s) in missing: scores[d]+=4
     for facility,d,s,code in anchors:
         if len(names[facility])==1 and (next(iter(names[facility])),s) in missing:
             scores[d]+=80 if facility=="1401" and s=="18:00-21:00" and code=="05" else 12
+            if facility=="1401" and code=="05" and (next(iter(names[facility])),s)==east:
+                direct_east.add(d)
+                east_weekdays.add(date.fromisoformat(d).weekday())
     # City FAQ 724: standard sports-center year-end closure Dec 29-Jan 3.
     # Diagnostic scheduling only; never modify the general availability monitor.
     candidates=[(start+timedelta(days=i)).isoformat() for i in range(2,31)]
@@ -125,17 +131,26 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
         scores[d]+=sum(100 if n==normalized("東SC第1競技場") else 70 if n==normalized("瑞穂アリーナ第1競技場") else 40 for n,s in pairs)
     print("MONITOR HINTS",json.dumps({d:sorted(p) for d,p in hints.items() if d in candidates},ensure_ascii=False),flush=True)
     for d in candidates:
-        scores[d]+=len(weekdays[date.fromisoformat(d).weekday()])
+        weekday=date.fromisoformat(d).weekday()
+        scores[d]+=len(weekdays[weekday])
+        # Past explicit East evening links guide exploration by weekday only.
+        if east in missing and weekday in east_weekdays: scores[d]+=16
     # Prefer untried dates; failed dates remain eligible after rotation.
     ranked=sorted(candidates,key=lambda d:(attempts.get(d,""),-scores[d],outcomes.get(d)=="ok",d))
     print("MOBILE EVIDENCE PRIORITIES",json.dumps({"missing":sorted(missing),"selected":[[d,scores[d]] for d in ranked[:7]]},ensure_ascii=False),flush=True)
     # Reserve at most two slots for previously failed, high-value dates.
     retry_dates=sorted((d for d in candidates if outcomes.get(d)=="failed" and scores[d]>0),key=lambda d:(-scores[d],attempts.get(d,""),d))[:2]
-    # Reserve four slots for evidence-bearing dates, leaving three for exploration.
+    # Reserve up to five slots for evidence-bearing dates; retain exploration capacity.
     valuable=sorted((d for d in candidates if scores[d]>0),key=lambda d:(-scores[d],attempts.get(d,""),outcomes.get(d)=="ok",d))
-    east_dates=sorted((d for d in candidates if scores[d]>=80),key=lambda d:(-scores[d],attempts.get(d,""),d))
-    focused=list(dict.fromkeys(east_dates+valuable+retry_dates))[:4]
+    # Reserve first request for explicit East evidence, then use positive
+    # public vacancy hints before lower-quality weekday guesses. No cooldown bypass.
+    east_dates=sorted((d for d in candidates if east in hints.get(d,set()) or d in direct_east),
+                      key=lambda d:(east not in hints.get(d,set()),-scores[d],attempts.get(d,""),d))
+    hinted_dates=sorted((d for d in candidates if hints.get(d)),key=lambda d:(-scores[d],attempts.get(d,""),d))
+    focused=list(dict.fromkeys(east_dates[:1]+hinted_dates+east_dates[1:]+valuable+retry_dates))[:5]
     chosen=list(dict.fromkeys(focused+ranked))[:7]
+    print("MOBILE TARGET PLAN",json.dumps({"east_direct":sorted(direct_east),"east_eligible":east_dates,
+          "snapshot_eligible":hinted_dates,"focused":focused},ensure_ascii=False),flush=True)
     print("MOBILE FINAL PRIORITIES",json.dumps([[d,scores[d]] for d in chosen]),flush=True)
     print("MOBILE RETRY PRIORITY",json.dumps(retry_dates),flush=True)
     return chosen
@@ -158,7 +173,9 @@ def cached_collect(days,today,coverage=None,snapshot=None):
         hints=monitor_hints(snapshot,all_pairs)
         for d in outcomes:
             stamps[d]=time.time()
-            consumed[d]=sorted(set(consumed.get(d,[]))|{"|".join(pair) for pair in hints.get(d,set())})
+            # Failed requests must not exhaust a valid vacancy hint; the 30-minute cooldown still applies.
+            if outcomes[d]=="ok":
+                consumed[d]=sorted(set(consumed.get(d,[]))|{"|".join(pair) for pair in hints.get(d,set())})
         coverage["_mobile_probe_epoch"]={d:v for d,v in stamps.items() if d>=today}
         coverage["_mobile_hint_consumed"]={d:v for d,v in consumed.items() if d>=today}
         previous=coverage.setdefault('_mobile_outcomes',{})
@@ -178,6 +195,11 @@ def cached_collect(days,today,coverage=None,snapshot=None):
 
 def budget_allows(elapsed,reused):
     return elapsed+(30 if reused else 55)<=150
+
+def reuse_after_failure(code):
+    # Transient network failures invalidate the opener, not all future sessions.
+    # Invalid results and nonretryable HTTP failures disable reuse for this run.
+    return retryable(code)
 
 def collect(days,today,outcomes=None,circuit=None):
     rows=set()
@@ -244,8 +266,8 @@ def collect(days,today,outcomes=None,circuit=None):
                 print("MOBILE BRIDGE FAILED",day,phase,code,"attempt",attempt+1,"seconds",round(time.monotonic()-tick,2),flush=True)
                 opener=None
                 if reused:
-                    reuse_enabled=False
-                    print("MOBILE SESSION REUSE DISABLED",code,flush=True)
+                    reuse_enabled=reuse_after_failure(code)
+                    print("MOBILE SESSION REUSE RESET" if reuse_enabled else "MOBILE SESSION REUSE DISABLED",code,flush=True)
                 if attempt or not retries_left or not (retryable(code) or (reused and code=="RuntimeError")) or not budget_allows(time.monotonic()-started+2,False): break
                 retries_left-=1
                 print("MOBILE SESSION REBUILD",day,"remaining",retries_left,flush=True)
@@ -311,6 +333,22 @@ def selftest():
     cov["_mobile_hint_consumed"]={"2026-12-25":[n+"|"+r[4]]}
     assert "2026-12-25" not in plan_days("2026-12-03",[("2026-12-06","TEST",r[4])],[],cov,[],snapshot=snap,now=11800)
     assert plan_days("2026-12-03",[("2026-12-10","東SC第1競技場","18:00-21:00")],[],{},[("1401","2026-12-20","18:00-21:00","05")],[("1401","東SC第1競技場")],now=11800)[0]=="2026-12-20"
+    # Regression: unresolved facilities may be absent from the verified catalog.
+    night="18:00-21:00"
+    east="東SC第1競技場"
+    showa="昭和SC第2競技場"
+    ts=[("2026-12-16",showa,night),("2026-12-10",east,night)]
+    names=[("1401",east),("1502",showa)]
+    linked=[("1401","2026-12-20",night,"05")]
+    snap={"a":{"date":"2026-12-22","venue":showa,"time":night},
+          "b":{"date":"2026-12-23","venue":east,"time":night}}
+    planned=plan_days("2026-12-05",ts,[],{},linked,names,snap,now=20000)
+    assert planned[:2]==["2026-12-23","2026-12-22"]
+    blocked={"_mobile_probe_epoch":{"2026-12-23":19000}}
+    planned=plan_days("2026-12-05",ts,[],blocked,linked,names,snap,now=20000)
+    assert planned[:2]==["2026-12-20","2026-12-22"] and "2026-12-23" not in planned
+    assert reuse_after_failure("READ_TIMEOUT") and not reuse_after_failure("HTTP_403") and not reuse_after_failure("RuntimeError")
+    print("OFFLINE SNAPSHOT TARGET AND SESSION RESET REGRESSION PASSED",flush=True)
     print("OFFLINE EAST DIRECT ANCHOR PRIORITY PASSED",flush=True)
     print("OFFLINE NEW HINT COOLDOWN PASSED",flush=True)
     print("OFFLINE MONITOR HINT SAFETY PASSED",flush=True)
