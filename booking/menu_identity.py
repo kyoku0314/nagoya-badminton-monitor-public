@@ -384,11 +384,15 @@ def targeted(history,catalog,names):
                 from mobile_bridge import monitor_hints
                 hints=monitor_hints(monitor_snapshot,{(normalized(venue),slot)})
                 plan=supplement_plan(day,supplement_today,slot,anchors,flat,selected,covered)
-                hinted=[d for d in sorted(hints) if d not in covered and d not in {x["date"] for x in flat} and (today+timedelta(days=2)).isoformat()<=d<=(today+timedelta(days=30)).isoformat() and not ("2026-12-29"<=d<="2027-01-03")]
-                if hinted: plan=[(hinted[0],slot)]
                 cooldown=coverage.setdefault("_target_probe_cooldown",{})
                 from time import time as epoch
-                plan=[(d,s) for d,s in plan if epoch()-cooldown.get("|".join((selected,d,s)),0)>=1800]
+                consumed=coverage.setdefault("_desktop_hint_consumed",{})
+                hinted=[d for d in sorted(hints) if (today+timedelta(days=2)).isoformat()<=d<=(today+timedelta(days=30)).isoformat() and not ("2026-12-29"<=d<="2027-01-03")]
+                def probe_key(d,s): return "|".join((selected,d,s))
+                eligible=[d for d in hinted if probe_key(d,slot) not in consumed and epoch()-cooldown.get(probe_key(d,slot),0)>=1800 and (d,normalized(venue)) not in calendar_cache]
+                print("DESKTOP HINT MATCH",venue,json.dumps({"matched":hinted,"eligible":eligible,"status":"NO_MATCH" if not hints else "ELIGIBLE" if eligible else "FILTERED"}),flush=True)
+                if eligible: plan=[(eligible[0],slot)]
+                plan=[(d,s) for d,s in plan if epoch()-cooldown.get(probe_key(d,s),0)>=1800]
                 for extra_day,probe_slot in plan:
                     if conflict or (pp and bridge(mobile_rows,venue,slot,selected,pp)[1]) or query_counts["supplement_attempts"]>=5 or not desktop_circuit.allow(): break
                     extra_key=(extra_day,normalized(venue))
@@ -396,6 +400,7 @@ def targeted(history,catalog,names):
                     try:
                         query_counts["supplement_attempts"]+=1
                         cooldown["|".join((selected,extra_day,probe_slot))]=epoch()
+                        if extra_day in eligible and probe_slot==slot: consumed[probe_key(extra_day,probe_slot)]=supplement_today
                         coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
                         if extra_key not in calendar_cache: facility_query(extra_day,venue,probe_slot)
                         extra_cells,extra_selected=calendar_cache[extra_key]
