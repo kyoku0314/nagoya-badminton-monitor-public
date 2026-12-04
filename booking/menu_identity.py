@@ -211,7 +211,7 @@ def targeted(history,catalog,names):
     print("MONITOR SNAPSHOT HINT ONLY",len(monitor_snapshot) if isinstance(monitor_snapshot,dict) else 0,flush=True)
     days=plan_days(today.isoformat(),targets,old_mobile,coverage,archive,facility_names,monitor_snapshot)
     print("MOBILE ROTATION PLAN",json.dumps(days),flush=True)
-    mobile_rows=cached_collect(days,today.isoformat(),coverage)
+    mobile_rows=cached_collect(days,today.isoformat(),coverage,monitor_snapshot)
     coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
     print("MOBILE BRIDGE TOTAL",len(mobile_rows),flush=True)
     # Simulate a timeout using a copy of the actual restored record, never a live submission.
