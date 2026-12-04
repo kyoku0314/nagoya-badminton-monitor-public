@@ -24,7 +24,9 @@ def validate(data, now):
     observed=datetime.fromisoformat(data["observed"])
     if observed.utcoffset() is None or now.utcoffset() is None: raise ValueError("timezone")
     age=(now-observed).total_seconds()
-    if not 0<=age<=1800: raise ValueError("stale_or_future")
+    print("PUBLIC SNAPSHOT AGE", observed.isoformat(), "seconds", round(age,1), "limit", 1800, flush=True)
+    if age<0: raise ValueError("future")
+    if age>1800: raise ValueError("stale")
     if not isinstance(data["slots"],list) or len(data["slots"])>10000: raise ValueError("slots")
     result={}
     for row in data["slots"]:
@@ -34,15 +36,24 @@ def validate(data, now):
         result["|".join(row[k] for k in sorted(KEYS))]=row
     return result
 
+def read_candidate(path, now):
+    if path.stat().st_size>2000000: raise ValueError("size")
+    return validate(json.loads(path.read_text()),now)
+
+def select_candidate(paths,now):
+    for path in paths:
+        try:
+            rows=read_candidate(path,now)
+            print("PUBLIC SNAPSHOT ACCEPTED",len(rows),flush=True)
+            return path,rows
+        except (OSError,ValueError,TypeError,KeyError,OverflowError) as exc:
+            # Never print untrusted field values or raw JSON.
+            reason=str(exc) if type(exc) is ValueError and str(exc) in {"schema","timezone","future","stale","slots","row","value","size"} else type(exc).__name__
+            print("PUBLIC SNAPSHOT IGNORED",reason,flush=True)
+    return None,{}
+
 def load():
-    try:
-        if PATH.stat().st_size>2000000: raise ValueError("size")
-        rows=validate(json.loads(PATH.read_text()),datetime.now(timezone.utc))
-        print("PUBLIC SNAPSHOT ACCEPTED",len(rows),flush=True)
-        return rows
-    except (OSError,ValueError,TypeError,KeyError,OverflowError) as exc:
-        print("PUBLIC SNAPSHOT IGNORED",type(exc).__name__,flush=True)
-        return {}
+    return select_candidate([PATH],datetime.now(timezone.utc))[1]
 
 def selftest():
     from datetime import timedelta
@@ -57,6 +68,14 @@ def selftest():
         else: raise AssertionError("invalid snapshot accepted")
     assert validate(data,now+timedelta(minutes=30))
     assert len(validate(dict(data,slots=data["slots"]*2),now))==1
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as tmp:
+        a,b=Path(tmp)/"a.json",Path(tmp)/"b.json"
+        a.write_text(json.dumps(dict(data,observed=(now-timedelta(minutes=31)).isoformat())))
+        b.write_text(json.dumps(data))
+        assert select_candidate([a,b],now)[0]==b
+        assert select_candidate([a],now)==(None,{})
+    print("OFFLINE SNAPSHOT FALLBACK PASSED",flush=True)
     print("OFFLINE PUBLIC SNAPSHOT SAFETY PASSED",flush=True)
 
 if __name__=="__main__": selftest()
