@@ -15,11 +15,14 @@ def build(rows, verified_dates, observed):
         if not all(isinstance(row.get(k), str) for k in KEYS): continue
         if row["time"] not in SLOTS: continue
         slots.append({k:row[k] for k in sorted(KEYS)})
-    return {"schema":1,"observed":observed.isoformat(),"slots":slots}
+    data={"schema":1,"observed":observed.isoformat(),"slots":slots}
+    validate(data,observed)
+    return data
 
 def validate(data, now):
     if not isinstance(data,dict) or set(data)!={"schema","observed","slots"} or data["schema"]!=1: raise ValueError("schema")
     observed=datetime.fromisoformat(data["observed"])
+    if observed.utcoffset() is None or now.utcoffset() is None: raise ValueError("timezone")
     age=(now-observed).total_seconds()
     if not 0<=age<=1800: raise ValueError("stale_or_future")
     if not isinstance(data["slots"],list) or len(data["slots"])>10000: raise ValueError("slots")
@@ -48,10 +51,12 @@ def selftest():
     data=build([row],{row["date"]},now)
     assert len(validate(data,now))==1 and "account" not in data["slots"][0]
     assert not build([row],set(),now)["slots"]
-    for bad in (dict(data,observed=(now-timedelta(minutes=31)).isoformat()),dict(data,observed=(now+timedelta(seconds=1)).isoformat()),dict(data,slots=[row]),dict(data,slots=[None])):
+    for bad in (dict(data,observed=(now-timedelta(minutes=31)).isoformat()),dict(data,observed=(now+timedelta(seconds=1)).isoformat()),dict(data,slots=[row]),dict(data,slots=[None]),dict(data,observed=now.replace(tzinfo=None).isoformat()),dict(data,slots=[dict(data["slots"][0],time="invalid")])):
         try: validate(bad,now)
         except (ValueError,TypeError): pass
         else: raise AssertionError("invalid snapshot accepted")
+    assert validate(data,now+timedelta(minutes=30))
+    assert len(validate(dict(data,slots=data["slots"]*2),now))==1
     print("OFFLINE PUBLIC SNAPSHOT SAFETY PASSED",flush=True)
 
 if __name__=="__main__": selftest()
