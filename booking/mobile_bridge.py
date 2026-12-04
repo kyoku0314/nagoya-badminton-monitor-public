@@ -146,6 +146,8 @@ def cached_collect(days,today,coverage=None,snapshot=None):
     outcomes={}
     from connection_circuit import Circuit
     circuit=Circuit(coverage if coverage is not None else {},"mobile",lambda: Path("public_probe_coverage.json").write_text(json.dumps(coverage,ensure_ascii=False,indent=2)) if coverage is not None else None)
+    if circuit.state.get("until") and circuit.allow():
+        print("MOBILE RECOVERY PROBE",days[0] if days else "NO_ELIGIBLE_DATE",flush=True)
     fresh=collect(days,today,outcomes,circuit)
     if coverage is not None:
         attempts=coverage.setdefault('_mobile_attempts',{})
@@ -205,10 +207,10 @@ def collect(days,today,outcomes=None,circuit=None):
                     stage=time.monotonic()
                     form.feed(fetch_public(opener,"sps04001"))
                     print("MOBILE TIMING",day,"entry",round(time.monotonic()-stage,2),flush=True)
-                    if circuit: circuit.success()
                 else:
                     print("MOBILE SESSION REUSE TRIAL",day,flush=True)
                 if "syumoku" not in form.fields: raise RuntimeError("NO_FORM")
+                if circuit and not reused: circuit.success()
                 fields=dict(syumoku="024",joken="1",kyoyo1="07",kyoyo2="00",chiiki="20",button="照会",syumokunm="バドミントン",chiikinm="全地域",kyoyo1nm="全供用",kyoyo2nm="−−",month=d.strftime("%m"),day=d.strftime("%d"))
                 phase="result"
                 stage=time.monotonic()
