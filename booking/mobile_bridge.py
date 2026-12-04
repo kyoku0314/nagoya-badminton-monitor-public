@@ -149,29 +149,40 @@ def cached_collect(days,today,coverage=None):
     print("MOBILE CACHE",json.dumps({"before":len(old),"fresh":len(fresh),"active":len(merged),"expired":sum((date.fromisoformat(today)-date.fromisoformat(x["observed"])).days>=TTL for x in old)}),flush=True)
     return [tuple(x["row"]) for x in merged]
 
+def budget_allows(elapsed,reused):
+    return elapsed+(30 if reused else 55)<=150
+
 def collect(days,today,outcomes=None,circuit=None):
     rows=set()
     retries_left=2
     started=time.monotonic()
+    opener=None
+    form=None
+    reuse_enabled=True
     for day in list(dict.fromkeys(days))[:7]:
         d=date.fromisoformat(day)
         if d<date.fromisoformat(today)+timedelta(days=2): continue
-        if time.monotonic()-started>=150:
+        if not budget_allows(time.monotonic()-started, opener is not None and reuse_enabled):
             print("MOBILE BUDGET STOP",flush=True)
             break
         if circuit and not circuit.allow(): break
         for attempt in range(2):
             if circuit and not circuit.allow(): break
+            if not budget_allows(time.monotonic()-started, opener is not None and reuse_enabled): return sorted(rows)
+            reused=opener is not None and reuse_enabled
             phase="entry"
             tick=time.monotonic()
             try:
                 phase="entry"
-                opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-                form=Parser()
-                stage=time.monotonic()
-                form.feed(fetch_public(opener,"sps04001"))
-                print("MOBILE TIMING",day,"entry",round(time.monotonic()-stage,2),flush=True)
-                if circuit: circuit.success()
+                if not reused:
+                    opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+                    form=Parser()
+                    stage=time.monotonic()
+                    form.feed(fetch_public(opener,"sps04001"))
+                    print("MOBILE TIMING",day,"entry",round(time.monotonic()-stage,2),flush=True)
+                    if circuit: circuit.success()
+                else:
+                    print("MOBILE SESSION REUSE TRIAL",day,flush=True)
                 if "syumoku" not in form.fields: raise RuntimeError("NO_FORM")
                 fields=dict(syumoku="024",joken="1",kyoyo1="07",kyoyo2="00",chiiki="20",button="照会",syumokunm="バドミントン",chiikinm="全地域",kyoyo1nm="全供用",kyoyo2nm="−−",month=d.strftime("%m"),day=d.strftime("%d"))
                 phase="result"
@@ -193,6 +204,8 @@ def collect(days,today,outcomes=None,circuit=None):
                         rows.update(found)
                         print("MOBILE TIMING",day,"parse",round(time.monotonic()-stage,2),flush=True)
                     finally: browser.close()
+                if reused: print("MOBILE SESSION REUSE PARSED",day,flush=True)
+                if not reuse_enabled: opener=None
                 if outcomes is not None: outcomes[day]="ok"
                 print("MOBILE BRIDGE QUERY",day,len(found),"seconds",round(time.monotonic()-tick,2),flush=True)
                 break
@@ -202,7 +215,11 @@ def collect(days,today,outcomes=None,circuit=None):
                 if outcomes is not None: outcomes[day]="failed"
                 if circuit and not circuit.allow(): return sorted(rows)
                 print("MOBILE BRIDGE FAILED",day,phase,code,"attempt",attempt+1,"seconds",round(time.monotonic()-tick,2),flush=True)
-                if attempt or not retries_left or not retryable(code) or time.monotonic()-started>=100: break
+                opener=None
+                if reused:
+                    reuse_enabled=False
+                    print("MOBILE SESSION REUSE DISABLED",code,flush=True)
+                if attempt or not retries_left or not (retryable(code) or (reused and code=="RuntimeError")) or not budget_allows(time.monotonic()-started+2,False): break
                 retries_left-=1
                 print("MOBILE SESSION REBUILD",day,"remaining",retries_left,flush=True)
                 time.sleep(2)
@@ -226,6 +243,9 @@ def bridge(rows,venue,slot,selected,public_pairs):
     return sorted(pairs),[],False
 
 def selftest():
+    assert budget_allows(95,False) and not budget_allows(96,False)
+    assert budget_allows(120,True) and not budget_allows(121,True)
+    print("OFFLINE MOBILE BUDGET SAFETY PASSED",flush=True)
     n=normalized("TEST")
     r=("2026-12-06",n,"0702","11","15:00-18:00","TEST","AREA")
     assert bridge([r],"TEST",r[4],"0702",[("0702","11")])==([("0702","11")],[(("0702","11"),("0702","11"))],False)
