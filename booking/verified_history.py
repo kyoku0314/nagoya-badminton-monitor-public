@@ -22,8 +22,6 @@ def retain(records,venue,slot,today,mobile_rows,archive):
     return "STALE_VERIFIED" if independent else "EXPIRED_VERIFIED"
 
 def daily_reuse(records,venue,slot,today,mobile_rows,archive):
-    if normalized(venue) not in {normalized("中村SC第1競技場"),normalized("天白SC第2競技場")}:
-        return None
     item=records.get(key(venue,slot))
     if not item or item.get("verified_on")!=today: return None
     state=retain(records,venue,slot,today,mobile_rows,archive)
@@ -59,5 +57,10 @@ def selftest():
     assert daily_reuse(records,v,s,d,[row],[])=="STALE_VERIFIED"
     assert daily_reuse(records,v,s,"2026-12-04",[row],[]) is None
     assert daily_reuse(records,v,s,d,[row],[("1001",d,s,"11")])=="CONFLICT"
+    v="TEST"; records={}
+    row=(d,normalized(v),"1001","05",s,v,"AREA")
+    update(records,v,s,"VERIFIED",[("1001","05")],d)
+    assert daily_reuse(records,v,s,d,[row],[])=="STALE_VERIFIED"
+    assert daily_reuse(records,v,s,d,[],[]) is None
     print("OFFLINE DAILY REUSE SAFETY PASSED",flush=True)
     print("OFFLINE VERIFIED TIMEOUT SAFETY PASSED",flush=True)
