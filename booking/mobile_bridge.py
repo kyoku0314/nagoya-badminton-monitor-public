@@ -89,7 +89,7 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
         if (normalized(n),s) in missing: scores[d]+=4
     for facility,d,s,code in anchors:
         if len(names[facility])==1 and (next(iter(names[facility])),s) in missing:
-            scores[d]+=12
+            scores[d]+=80 if facility=="1401" and s=="18:00-21:00" and code=="05" else 12
     # City FAQ 724: standard sports-center year-end closure Dec 29-Jan 3.
     # Diagnostic scheduling only; never modify the general availability monitor.
     candidates=[(start+timedelta(days=i)).isoformat() for i in range(2,31)]
@@ -107,7 +107,7 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
             weekdays[date.fromisoformat(d).weekday()].add((next(iter(names[facility])),s))
     # Public monitor hints are scheduling only, never identity evidence.
     for d,pairs in hints.items():
-        scores[d]+=sum(40 if n in {normalized("東SC第1競技場"),normalized("瑞穂アリーナ第1競技場")} else 24 for n,s in pairs)
+        scores[d]+=sum(100 if n==normalized("東SC第1競技場") else 70 if n==normalized("瑞穂アリーナ第1競技場") else 40 for n,s in pairs)
     print("MONITOR HINTS",json.dumps({d:sorted(p) for d,p in hints.items() if d in candidates},ensure_ascii=False),flush=True)
     for d in candidates:
         scores[d]+=len(weekdays[date.fromisoformat(d).weekday()])
@@ -118,7 +118,7 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
     retry_dates=sorted((d for d in candidates if outcomes.get(d)=="failed" and scores[d]>0),key=lambda d:(-scores[d],attempts.get(d,""),d))[:2]
     # Reserve four slots for evidence-bearing dates, leaving three for exploration.
     valuable=sorted((d for d in candidates if scores[d]>0),key=lambda d:(-scores[d],attempts.get(d,""),outcomes.get(d)=="ok",d))
-    focused=list(dict.fromkeys(retry_dates+valuable))[:4]
+    focused=list(dict.fromkeys(valuable+retry_dates))[:4]
     chosen=list(dict.fromkeys(focused+ranked))[:7]
     print("MOBILE FINAL PRIORITIES",json.dumps([[d,scores[d]] for d in chosen]),flush=True)
     print("MOBILE RETRY PRIORITY",json.dumps(retry_dates),flush=True)
@@ -156,7 +156,7 @@ def collect(days,today,outcomes=None,circuit=None):
     for day in list(dict.fromkeys(days))[:7]:
         d=date.fromisoformat(day)
         if d<date.fromisoformat(today)+timedelta(days=2): continue
-        if time.monotonic()-started>=300:
+        if time.monotonic()-started>=150:
             print("MOBILE BUDGET STOP",flush=True)
             break
         if circuit and not circuit.allow(): break
@@ -202,7 +202,7 @@ def collect(days,today,outcomes=None,circuit=None):
                 if outcomes is not None: outcomes[day]="failed"
                 if circuit and not circuit.allow(): return sorted(rows)
                 print("MOBILE BRIDGE FAILED",day,phase,code,"attempt",attempt+1,"seconds",round(time.monotonic()-tick,2),flush=True)
-                if attempt or not retries_left or not retryable(code) or time.monotonic()-started>=250: break
+                if attempt or not retries_left or not retryable(code) or time.monotonic()-started>=100: break
                 retries_left-=1
                 print("MOBILE SESSION REBUILD",day,"remaining",retries_left,flush=True)
                 time.sleep(2)
