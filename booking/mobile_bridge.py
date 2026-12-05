@@ -97,10 +97,8 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
             if facility=="1401" and code=="05" and (next(iter(names[facility])),s)==east:
                 direct_east.add(d)
                 east_weekdays.add(date.fromisoformat(d).weekday())
-    # City FAQ 724: standard sports-center year-end closure Dec 29-Jan 3.
-    # Diagnostic scheduling only; never modify the general availability monitor.
-    candidates=[(start+timedelta(days=i)).isoformat() for i in range(2,31)]
-    candidates=[d for d in candidates if not ("2026-12-29"<=d<="2027-01-03")]
+    from site_calendar import query_days
+    candidates=[d.isoformat() for d in query_days(start, lead=2)]
     # A successful empty result is not proof of closure; cool it down for one day.
     empty=coverage.get("_mobile_empty",{})
     last=coverage.get("_mobile_probe_epoch",{})
@@ -232,6 +230,9 @@ def collect(days,today,outcomes=None,circuit=None):
                 else:
                     print("MOBILE SESSION REUSE TRIAL",day,flush=True)
                 if "syumoku" not in form.fields: raise RuntimeError("NO_FORM")
+                if d.month not in form.months:
+                    print("MOBILE MONTH NOT OFFERED", day, flush=True)
+                    break
                 if circuit and not reused: circuit.success()
                 fields=dict(syumoku="024",joken="1",kyoyo1="07",kyoyo2="00",chiiki="20",button="照会",syumokunm="バドミントン",chiikinm="全地域",kyoyo1nm="全供用",kyoyo2nm="−−",month=d.strftime("%m"),day=d.strftime("%d"))
                 phase="result"

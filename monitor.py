@@ -3,6 +3,7 @@ import datetime as dt
 import http.client
 import http.cookiejar
 import json
+from booking.site_calendar import monitor_plan, year_end_closed
 from browser_fallback import BrowserSession
 import urllib.error
 import os
@@ -29,6 +30,7 @@ class Parser(HTMLParser):
     def __init__(self):
         super().__init__()
         self.inside = False
+        self.months = set()
         self.select = None
         self.fields = {}
         self.text = []
@@ -40,8 +42,12 @@ class Parser(HTMLParser):
         if self.inside and tag == "input" and a.get("name"):
             if a.get("type") not in ("radio", "checkbox") or "checked" in a:
                 self.fields[a["name"]] = a.get("value", "")
-        if self.inside and tag == "select":
+        if tag == "select":
             self.select = a.get("name")
+        if tag == "option" and self.select == "month" and "disabled" not in a:
+            value = a.get("value", "")
+            if value.isdigit() and 1 <= int(value) <= 12:
+                self.months.add(int(value))
         if self.inside and tag == "option" and self.select and self.select not in self.fields:
             self.fields[self.select] = a.get("value", "")
         if tag in ("script", "style"):
@@ -118,9 +124,39 @@ def log_unverified(page, day, source):
     excerpt = " ".join(page.text)[:350]
     print(f"Unverified {source} response for {day}", flush=True)
 
+def send_discord(message, label):
+    webhook = os.environ.get("DISCORD_WEBHOOK_URL", "")
+    if not webhook:
+        print(f"Discord webhook missing; {label} not sent", flush=True)
+        return False
+    payload_data = message if isinstance(message, dict) else {"content": message}
+    payload = json.dumps(payload_data, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(webhook.strip(), data=payload, headers={
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "application/json",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=20) as response:
+            print(f"Discord {label} status: {response.status}", flush=True)
+            return 200 <= response.status < 300
+    except urllib.error.HTTPError as exc:
+        detail = exc.read(250).decode("utf-8", errors="replace")
+        print(f"Discord {label} rejected: HTTP {exc.code}; response: {detail}", flush=True)
+    except NETWORK_ERRORS as exc:
+        print(f"Discord {label} network error: {type(exc).__name__}", flush=True)
+    return False
+
+
 def main(*, snapshot_only=False):
     started = time.monotonic()
     now = dt.datetime.now(JST)
+    if year_end_closed(now.date()):
+        print("Scheduled year-end closure (JST); skipping official site.")
+        if not snapshot_only and 8 <= now.hour < 24 and os.environ.get("DISCORD_WEBHOOK_URL"):
+            if not send_discord("🏸 官网年末年初休止（12/29–1/3），本轮跳过查询。", "scheduled closure"):
+                raise RuntimeError("Discord closure report delivery failed")
+        return
     if not (8 <= now.hour < 24):
         print("Outside monitoring hours (JST).")
         return
@@ -134,8 +170,6 @@ def main(*, snapshot_only=False):
     http_cooldown = 0
     invalid_result_dates = []
     verified_dates = set()
-    # Check today and the next 29 days (30 dates total).
-    horizon = 30
     checked = 0
     failed = 0
     # Keep one browser-like session and one form state for the entire scan.
@@ -145,13 +179,18 @@ def main(*, snapshot_only=False):
                   chiiki="20", button="照会", syumokunm="バドミントン",
                   chiikinm="全地域", kyoyo1nm="全供用", kyoyo2nm="−−")
     current_month = None
-    window = [now.date() + dt.timedelta(days=delta) for delta in range(horizon)]
     try:
         old_failed = json.loads(FAILED_STATE.read_text()) if FAILED_STATE.exists() else []
     except (ValueError, OSError):
         old_failed = []
     priority = set(old_failed) if isinstance(old_failed, list) else set()
-    dates = sorted(window, key=lambda d: (d != now.date(), (d - now.date()).days >= 7, d.isoformat() not in priority, d))
+    progress = Path("monitor_date_progress.json")
+    attempts = json.loads(progress.read_text()) if progress.exists() else {}
+    dates = monitor_plan(now.date(), first.months, attempts, priority)
+    horizon = len(dates)
+    if not dates:
+        raise RuntimeError("No supported dates in official month selector")
+
     failed_dates = []
     for day in dates:
         if current_month != (day.year, day.month):
@@ -328,6 +367,7 @@ def main(*, snapshot_only=False):
         Path("booking_shared_run.json").write_text(json.dumps({"slots": list(found.values()), "verified_dates": sorted(verified_dates), "failed_dates": failed_dates, "date": now.date().isoformat(), "run_id": os.environ.get("GITHUB_RUN_ID"), "attempt": os.environ.get("GITHUB_RUN_ATTEMPT")}, ensure_ascii=False))
     if snapshot_only:
         return {"slots": list(found.values()), "verified_dates": sorted(verified_dates), "failed_dates": failed_dates, "date": now.date().isoformat()}
+    Path("monitor_attempts_run.json").write_text(json.dumps({d.isoformat(): int(now.timestamp()) for d in dates}))
     FAILED_STATE.write_text(json.dumps(failed_dates, ensure_ascii=False, indent=2) + "\n")
     CHECKED_STATE.write_text(json.dumps(sorted(verified_dates), ensure_ascii=False, indent=2) + "\n")
     print(f"Priority backlog for next run: {len(failed_dates)} dates", flush=True)
@@ -336,27 +376,6 @@ def main(*, snapshot_only=False):
     webhook = os.environ.get("DISCORD_WEBHOOK_URL", "")
     discord_user_id = os.environ.get("DISCORD_USER_ID", "").strip()
     mention = f"<@{discord_user_id}>" if discord_user_id.isdigit() else ""
-    def send_discord(message, label):
-        if not webhook:
-            print(f"Discord webhook missing; {label} not sent", flush=True)
-            return False
-        payload_data = message if isinstance(message, dict) else {"content": message}
-        payload = json.dumps(payload_data, ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(webhook.strip(), data=payload, headers={
-            "Content-Type": "application/json",
-            "User-Agent": "Mozilla/5.0",
-            "Accept": "application/json",
-        })
-        try:
-            with urllib.request.urlopen(req, timeout=20) as response:
-                print(f"Discord {label} status: {response.status}", flush=True)
-                return 200 <= response.status < 300
-        except urllib.error.HTTPError as exc:
-            detail = exc.read(250).decode("utf-8", errors="replace")
-            print(f"Discord {label} rejected: HTTP {exc.code}; response: {detail}", flush=True)
-        except NETWORK_ERRORS as exc:
-            print(f"Discord {label} network error: {type(exc).__name__}", flush=True)
-        return False
 
     booking_url = "https://www.net.city.nagoya.jp/cgi-bin/sp/sps04001"
     priority_areas = {'昭和区', '東区', '中区', '千種区', '熱田区'}
@@ -409,7 +428,7 @@ def main(*, snapshot_only=False):
                 "description": (summary if index == 0 else "") + details,
                 "color": color,
                 "url": booking_url,
-                "footer": {"text": f"更新：{format_date(dt.datetime.now(JST).date())} {dt.datetime.now(JST):%H:%M} JST · ⭐️ 重点区域 · 全区域 · 未来30天 · 仅监控"}
+                "footer": {"text": f"更新：{format_date(dt.datetime.now(JST).date())} {dt.datetime.now(JST):%H:%M} JST · ⭐️ 重点区域 · 全区域 · 滚动查询至次月底 · 仅监控"}
             }],
             "allowed_mentions": {"users": [discord_user_id]} if index == 0 and discord_user_id.isdigit() else {"parse": []}
         }
@@ -421,7 +440,7 @@ def main(*, snapshot_only=False):
     # Only mark notified slots as seen; retain history for 65 days.
     if webhook and report_sent:
         previous = {k:v for k,v in previous.items() if v.get("date") not in verified_dates}
-        previous.update(found)
+        previous.update({k: {**v, "observed_at": now.isoformat()} for k, v in found.items()})
         cutoff = (now.date() - dt.timedelta(days=1)).isoformat()
         previous = {k:v for k,v in previous.items() if v.get("date", "") >= cutoff}
         STATE.write_text(json.dumps(previous, ensure_ascii=False, indent=2) + "\n")

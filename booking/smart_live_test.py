@@ -23,6 +23,10 @@ def main():
     if "--cloud-readonly" in sys.argv and dt.datetime.now(JST).hour < 8:
         raise HistoryReadError("SKIPPED_CLOSED: official history not verified")
     today=dt.datetime.now(JST).date()
+    from booking.site_calendar import year_end_closed
+    if year_end_closed(today):
+        print("Scheduled year-end closure (JST); skipping official site.")
+        return
     min_days=cfg["min_days_ahead"]
     if type(min_days) is not int or not 3 <= min_days < cfg["days_ahead"]:
         raise ValueError("Invalid booking lead time")

@@ -2,6 +2,7 @@ import json,re,time,http.cookiejar,urllib.request,urllib.error,traceback
 from collections import Counter,defaultdict
 from pathlib import Path
 from public_identity import normalized,fetch,NoRedirect,sync_playwright
+from site_calendar import query_days, year_end_closed
 from history import read_history_retry, HistoryReadError, compare_history, comparison_selftest
 from safety_controller import safety_config
 from remote_guard_test import notify
@@ -192,6 +193,8 @@ def targeted(history,catalog,names,menu_facilities=()):
     bridge_selftest()
     from datetime import date,timedelta
     today=datetime.now(ZoneInfo("Asia/Tokyo")).date()
+    targets=[target for target in targets if not year_end_closed(date.fromisoformat(target[0]))]
+    allowed_days={d.isoformat() for d in query_days(today, lead=2)}
     from mobile_bridge import plan_days
     from verified_history import retain,update,daily_reuse,selftest as verified_selftest
     import copy
@@ -300,6 +303,8 @@ def targeted(history,catalog,names,menu_facilities=()):
                 print("FACILITY OPTIONS",len(opts),"MATCHES",len(matches),flush=True)
                 if len(matches)!=1: raise RuntimeError("FACILITY_NOT_UNIQUE")
                 selected=matches[0]["value"]
+                months=user.locator("select[name=month] option:enabled").evaluate_all("xs=>xs.map(o=>o.value)")
+                if d.strftime("%m") not in months: raise RuntimeError("MONTH_NOT_OFFERED")
                 for name,value in (("sisetu",selected),("month",d.strftime("%m")),("day",d.strftime("%d")),("time","1")):
                     user.locator("select[name="+name+"]").select_option(value)
                 phase="result"
@@ -395,7 +400,7 @@ def targeted(history,catalog,names,menu_facilities=()):
                 cooldown=coverage.setdefault("_target_probe_cooldown",{})
                 from time import time as epoch
                 consumed=coverage.setdefault("_desktop_hint_consumed",{})
-                hinted=[d for d in sorted(hints) if (today+timedelta(days=2)).isoformat()<=d<=(today+timedelta(days=30)).isoformat() and not ("2026-12-29"<=d<="2027-01-03")]
+                hinted=[d for d in sorted(hints) if d in allowed_days]
                 def probe_key(d,s): return "|".join((selected,d,s))
                 eligible=[d for d in hinted if probe_key(d,slot) not in consumed and epoch()-cooldown.get(probe_key(d,slot),0)>=1800 and (d,normalized(venue)) not in calendar_cache]
                 print("DESKTOP HINT MATCH",venue,json.dumps({"matched":hinted,"eligible":eligible,"status":"NO_MATCH" if not hints else "ELIGIBLE" if eligible else "FILTERED"}),flush=True)
@@ -440,6 +445,9 @@ def targeted(history,catalog,names,menu_facilities=()):
 
             reason=("CONFLICT" if conflict else ("MATCHED" if anchors.get(slot) else "STRUCTURAL_CANDIDATE") if pp else "TARGET_CELL_MISSING" if not target_cells else "NO_LINK_ANCHOR" if not anchors.get(slot) else "TARGET_FORM_MISMATCH")
             evidence_stats={"venue":venue,"date":day,"slot":slot,"selected":selected,"cells":len(flat),"linked_cells":sum(bool(x.get("public_identities")) for x in flat),"anchors":anchors,"target_form_count":len(target_forms),"target_codes":sorted({f.get("kyocd","") for f in target_forms}),"reason":reason}
+            evidence_stats["linked_dates_for_target_slot"] = sorted({
+                c["date"] for c in flat if c["slot"] == slot and public_pairs([c], slot, selected)
+            })
             print("VENUE EVIDENCE",json.dumps(evidence_stats,ensure_ascii=False),flush=True)
             diagnostics.append({"venue_evidence":evidence_stats})
             query_counts["evidence_"+reason]+=1
@@ -470,6 +478,9 @@ def targeted(history,catalog,names,menu_facilities=()):
                 if historical!="TIMEOUT": query_counts[historical]+=1
                 print("HISTORICAL IDENTITY",json.dumps({"venue":venue,"slot":slot,"state":historical,"booking_authorized":False},ensure_ascii=False),flush=True)
                 diagnostics.append({"historical_identity":{"venue":venue,"slot":slot,"state":historical,"booking_authorized":False}})
+            evidence_stats["linked_dates_for_target_slot"] = sorted({
+                c["date"] for c in flat if c["slot"] == slot and public_pairs([c], slot, selected)
+            })
             print("VENUE EVIDENCE",json.dumps({"venue":venue,"date":day,"slot":slot,"reason":failure},ensure_ascii=False),flush=True)
             public_pending.append((day,venue,slot,failure))
             continue
@@ -544,6 +555,11 @@ def final_history_selftest():
 
 def main():
     if not safety_config(): raise RuntimeError("UNSAFE_CONFIG")
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    if year_end_closed(datetime.now(ZoneInfo("Asia/Tokyo")).date()):
+        print("Scheduled year-end closure (JST); skipping official site.")
+        return
     comparison_selftest()
     final_history_selftest()
     matrix_selftest()

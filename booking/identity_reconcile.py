@@ -164,11 +164,13 @@ def supplement_plan(day,today,slot,anchors,cells,selected,covered):
     scores=Counter(date.fromisoformat(d).weekday() for d,s in observed)
     blocked=set(covered)|{c["date"] for c in cells}
     options=[]
-    for offset in range(2,31):
-        start=now+timedelta(days=offset)
+    from site_calendar import query_days
+    available=query_days(now, lead=2)
+    allowed={d.isoformat() for d in available}
+    for start in available:
+        offset=(start-now).days
         window={(start+timedelta(days=i)).isoformat() for i in range(14)}
-        if "2026-12-29"<=start.isoformat()<="2027-01-03": continue
-        fresh={d for d in window-blocked if not ("2026-12-29"<=d<="2027-01-03") and d<=(now+timedelta(days=30)).isoformat()}
+        fresh=(window & allowed)-blocked
         if not fresh: continue
         score=sum(scores[date.fromisoformat(d).weekday()] for d in fresh)
         options.append((score,len(fresh),-offset,start.isoformat()))
@@ -181,7 +183,7 @@ def supplement_selftest():
     today="2026-12-02"
     slot="18:00-21:00"
     from datetime import date,timedelta
-    covered={(date.fromisoformat(today)+timedelta(days=i)).isoformat() for i in range(45)}
+    covered={(date.fromisoformat(today)+timedelta(days=i)).isoformat() for i in range(62)}
     assert supplement_plan(day,today,slot,{},[],"1001",covered)==[]
     p=supplement_plan(day,today,slot,{},[],"1001",set())
     assert p==[("2026-12-04",slot)]

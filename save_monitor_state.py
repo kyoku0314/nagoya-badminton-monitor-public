@@ -5,7 +5,7 @@ import subprocess
 import time
 from pathlib import Path
 
-FILES = ("seen.json", "failed_dates.json")
+FILES = ("seen.json", "failed_dates.json", "monitor_date_progress.json")
 
 def git(*args, check=True):
     return subprocess.run(["git", *args], check=check, text=True, capture_output=True)
@@ -13,10 +13,19 @@ def git(*args, check=True):
 def read_remote(name):
     result = git("show", f"origin/main:{name}", check=False)
     if result.returncode:
-        return {} if name == "seen.json" else []
+        return [] if name == "failed_dates.json" else {}
     return json.loads(result.stdout)
 
 def main():
+    attempt_file = Path("monitor_attempts_run.json")
+    if not attempt_file.exists():
+        print("No completed scan to persist")
+        return
+    attempted = json.loads(attempt_file.read_text())
+    from datetime import datetime, timedelta, timezone
+    from booking.site_calendar import query_days
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    allowed = {day.isoformat() for day in query_days(today)}
     local_seen = json.loads(Path("seen.json").read_text(encoding="utf-8"))
     local_failed = json.loads(Path("failed_dates.json").read_text(encoding="utf-8"))
     checked_path = Path("checked_dates_run.json")
@@ -31,23 +40,24 @@ def main():
         remote_failed = read_remote("failed_dates.json")
         if not isinstance(remote_seen, dict) or not isinstance(remote_failed, list):
             raise ValueError("Unexpected remote monitor state format")
-        # Retain notifications from both runs; never discard existing records.
-        merged_seen = {**remote_seen, **local_seen}
+        progress = read_remote("monitor_date_progress.json")
+        current = {day for day, stamp in attempted.items() if day in allowed
+                   and stamp >= progress.get(day, 0)}
+        verified = local_checked & current
+        merged_seen = dict(remote_seen)
         if Path("snapshot_ready_run.json").exists():
-            merged_seen = {k:v for k,v in remote_seen.items() if v.get("date") not in local_checked}
-            merged_seen.update(local_seen)
-            from datetime import datetime, timezone, timedelta
-            today = datetime.now(timezone(timedelta(hours=9))).date().isoformat()
-            merged_seen = {k:v for k,v in merged_seen.items() if v.get("date", "") >= today}
-        # Keep failures from concurrent runs, but clear dates verified by this run.
-        # An unverified date is never removed from the retry queue.
-        merged_failed = sorted((set(remote_failed) | set(local_failed)) - local_checked)
-        # Rebase only the two generated state files onto the newest remote commit.
+            merged_seen = {k:v for k,v in remote_seen.items() if v.get("date") not in verified}
+            merged_seen.update({k:v for k,v in local_seen.items() if v.get("date") in verified})
+            merged_seen = {k:v for k,v in merged_seen.items() if v.get("date") in allowed}
+        merged_failed = sorted(((set(remote_failed) | (set(local_failed) & current)) - verified) & allowed)
+        progress.update({day: attempted[day] for day in current})
+        progress = {day: stamp for day, stamp in progress.items() if day in allowed}
         git("reset", "--hard", "origin/main")
         Path("seen.json").write_text(json.dumps(merged_seen, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         Path("failed_dates.json").write_text(json.dumps(merged_failed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        Path("monitor_date_progress.json").write_text(json.dumps(progress, sort_keys=True, indent=2) + "\n")
         git("add", *FILES)
-        if not git("diff", "--cached", "--quiet", check=False).returncode:
+        if git("diff", "--cached", "--quiet", check=False).returncode:
             committed = git("commit", "-m", "Update monitor state [skip ci]", check=False)
             if committed.returncode:
                 # A concurrent index update or an empty commit must not be
