@@ -70,6 +70,11 @@ def monitor_hints(snapshot,missing):
         if pair in missing: hints[d].add(pair)
     return hints
 
+def diagnostic_days(today):
+    from site_calendar import query_days
+    start=date.fromisoformat(today)
+    return {d.isoformat() for d in query_days(start,lead=2) if 2<=(d-start).days<=30}
+
 def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=None,now=None):
     now=time.time() if now is None else now
     start=date.fromisoformat(today)
@@ -97,8 +102,7 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
             if facility=="1401" and code=="05" and (next(iter(names[facility])),s)==east:
                 direct_east.add(d)
                 east_weekdays.add(date.fromisoformat(d).weekday())
-    from site_calendar import query_days
-    candidates=[d.isoformat() for d in query_days(start, lead=2)]
+    candidates=sorted(diagnostic_days(today))
     # A successful empty result is not proof of closure; cool it down for one day.
     empty=coverage.get("_mobile_empty",{})
     last=coverage.get("_mobile_probe_epoch",{})
@@ -161,7 +165,8 @@ def cached_collect(days,today,coverage=None,snapshot=None):
     circuit=Circuit(coverage if coverage is not None else {},"mobile",lambda: Path("public_probe_coverage.json").write_text(json.dumps(coverage,ensure_ascii=False,indent=2)) if coverage is not None else None)
     if circuit.state.get("until") and circuit.allow():
         print("MOBILE RECOVERY PROBE",days[0] if days else "NO_ELIGIBLE_DATE",flush=True)
-    fresh=collect(days,today,outcomes,circuit)
+    result_circuit=Circuit(coverage if coverage is not None else {},"mobile_result",circuit.save)
+    fresh=collect(days,today,outcomes,circuit,result_circuit)
     if coverage is not None:
         attempts=coverage.setdefault('_mobile_attempts',{})
         attempts.update({d:today for d in outcomes})
@@ -199,20 +204,22 @@ def reuse_after_failure(code):
     # Invalid results and nonretryable HTTP failures disable reuse for this run.
     return retryable(code)
 
-def collect(days,today,outcomes=None,circuit=None):
+def collect(days,today,outcomes=None,circuit=None,result_circuit=None):
     rows=set()
     retries_left=2
     started=time.monotonic()
     opener=None
     form=None
     reuse_enabled=True
-    for day in list(dict.fromkeys(days))[:7]:
+    allowed=diagnostic_days(today)
+    for day in [d for d in dict.fromkeys(days) if d in allowed][:7]:
         d=date.fromisoformat(day)
         if d<date.fromisoformat(today)+timedelta(days=2): continue
         if not budget_allows(time.monotonic()-started, opener is not None and reuse_enabled):
             print("MOBILE BUDGET STOP",flush=True)
             break
         if circuit and not circuit.allow(): break
+        if result_circuit and not result_circuit.allow(): break
         for attempt in range(2):
             if circuit and not circuit.allow(): break
             if not budget_allows(time.monotonic()-started, opener is not None and reuse_enabled): return sorted(rows)
@@ -254,6 +261,7 @@ def collect(days,today,outcomes=None,circuit=None):
                         rows.update(found)
                         print("MOBILE TIMING",day,"parse",round(time.monotonic()-stage,2),flush=True)
                     finally: browser.close()
+                if result_circuit: result_circuit.success()
                 if reused: print("MOBILE SESSION REUSE PARSED",day,flush=True)
                 if not reuse_enabled: opener=None
                 if outcomes is not None: outcomes[day]="ok"
@@ -262,8 +270,12 @@ def collect(days,today,outcomes=None,circuit=None):
             except Exception as exc:
                 code=str(exc) if isinstance(exc,PublicNetworkError) else type(exc).__name__
                 if circuit and phase=="entry": circuit.failure(code in ("OPEN_TIMEOUT","READ_TIMEOUT"))
+                if result_circuit and phase=="result": result_circuit.failure(code in ("OPEN_TIMEOUT","READ_TIMEOUT"))
                 if outcomes is not None: outcomes[day]="failed"
                 if circuit and not circuit.allow(): return sorted(rows)
+                if result_circuit and not result_circuit.allow():
+                    print("MOBILE RESULT CIRCUIT STOP",day,code,flush=True)
+                    return sorted(rows)
                 print("MOBILE BRIDGE FAILED",day,phase,code,"attempt",attempt+1,"seconds",round(time.monotonic()-tick,2),flush=True)
                 opener=None
                 if reused:
@@ -293,6 +305,26 @@ def bridge(rows,venue,slot,selected,public_pairs):
     return sorted(pairs),[],False
 
 def selftest():
+    assert "2027-01-04" in diagnostic_days("2026-12-05")
+    assert "2027-01-05" not in diagnostic_days("2026-12-05")
+    assert "2027-01-30" not in diagnostic_days("2026-12-05")
+    assert "2026-12-06" not in diagnostic_days("2026-12-05")
+    assert "2026-12-29" not in diagnostic_days("2026-12-05")
+    assert collect(["2027-01-30"],"2026-12-05")==[]
+    from connection_circuit import Circuit
+    clock=[1000]; state={}
+    entry=Circuit(state,"mobile",clock=lambda:clock[0],simulated=True)
+    result=Circuit(state,"mobile_result",clock=lambda:clock[0],simulated=True)
+    result.failure(True); entry.success(); result.failure(True)
+    assert entry.allow() and not result.allow()
+    clock[0]+=300
+    assert result.allow()
+    result.failure(True)
+    assert not result.allow()
+    clock[0]+=300
+    result.success()
+    assert result.allow() and result.state["streak"]==0
+    print("OFFLINE MOBILE DATE WINDOW AND RESULT CIRCUIT PASSED",flush=True)
     assert budget_allows(95,False) and not budget_allows(96,False)
     assert budget_allows(120,True) and not budget_allows(121,True)
     print("OFFLINE MOBILE BUDGET SAFETY PASSED",flush=True)
