@@ -3,7 +3,7 @@ import datetime as dt
 import http.client
 import http.cookiejar
 import json
-from booking.site_calendar import monitor_plan, year_end_closed
+from site_calendar import monitor_plan, year_end_closed
 from browser_fallback import BrowserSession
 import urllib.error
 import os

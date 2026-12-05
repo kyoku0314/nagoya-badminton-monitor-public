@@ -1,9 +1,25 @@
+import subprocess
+import sys
 import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 from datetime import date, timedelta
 from site_calendar import monitor_plan, query_days, year_end_closed
 
 
 class CalendarTests(unittest.TestCase):
+    def test_booking_script_imports(self):
+        # Match Python's script startup: booking/ is first, and booking.py is
+        # a module, so importing booking.site_calendar fails in this layout.
+        subprocess.run(
+            [sys.executable, "-c",
+             "import sys; sys.path.insert(0, 'booking'); import booking; "
+             "import menu_identity; import smart_live_test"],
+            cwd=ROOT, check=True,
+        )
+
     def test_next_month_end(self):
         for start, end in [(date(2026, 12, 1), date(2027, 1, 31)),
                            (date(2028, 1, 4), date(2028, 2, 29)),

@@ -23,7 +23,7 @@ def main():
         return
     attempted = json.loads(attempt_file.read_text())
     from datetime import datetime, timedelta, timezone
-    from booking.site_calendar import query_days
+    from site_calendar import query_days
     today = datetime.now(timezone(timedelta(hours=9))).date()
     allowed = {day.isoformat() for day in query_days(today)}
     local_seen = json.loads(Path("seen.json").read_text(encoding="utf-8"))
