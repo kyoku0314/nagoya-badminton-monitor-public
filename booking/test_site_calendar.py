@@ -24,12 +24,35 @@ class CalendarTests(unittest.TestCase):
         today = date(2026, 12, 5)
         self.assertTrue(all(d.month == 12 for d in monitor_plan(today, {12}, {}, set())))
         progress = {}
-        for stamp in range(1, 4):
+        batches = []
+        for stamp in (1, 2):
             batch = monitor_plan(today, {12, 1}, progress, set())
-            self.assertEqual(len(batch), 30)
-            self.assertEqual(batch[:7], query_days(today)[:7])
+            self.assertEqual(len(batch), 38)
+            self.assertEqual(len(set(batch)), len(batch))
+            self.assertEqual(batch[:24], query_days(today)[:24])
+            batches.append(set(batch))
             progress.update({d.isoformat(): stamp for d in batch})
-        self.assertEqual(set(progress), {d.isoformat() for d in query_days(today)})
+        self.assertEqual(batches[0] | batches[1], set(query_days(today)))
+        self.assertEqual(batches[0] & batches[1], set(query_days(today)[:24]))
+
+    def test_missed_scan_resumes_oldest_half(self):
+        today = date(2027, 3, 1)
+        available = query_days(today)
+        near, far = available[:30], available[30:]
+        first = monitor_plan(today, {3, 4}, {}, {far[-1].isoformat()})
+        self.assertIn(far[-1], first)
+        progress = {d.isoformat(): 100 for d in first}
+        second = monitor_plan(today, {3, 4}, progress, set())
+        self.assertEqual(first[:30], near)
+        self.assertEqual(second[:30], near)
+        self.assertEqual(len(second[30:]), (len(far) + 1) // 2)
+        self.assertEqual(set(first + second), set(available))
+
+    def test_end_of_month_window_shrinks(self):
+        today = date(2027, 1, 31)
+        batch = monitor_plan(today, {1, 2}, {}, set())
+        self.assertEqual(batch, query_days(today))
+        self.assertEqual(len(batch), 29)
 
 
 if __name__ == "__main__":

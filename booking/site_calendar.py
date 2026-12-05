@@ -18,7 +18,9 @@ def query_days(today, lead=0):
 
 def monitor_plan(today, months, attempts, failed):
     days = [day for day in query_days(today) if day.month in months]
-    near = [day for day in days if (day - today).days < 7]
+    near = [day for day in days if (day - today).days < 30]
     later = sorted(days[len(near):], key=lambda day: (
         attempts.get(day.isoformat(), 0), day.isoformat() not in failed, day))
-    return (near + later)[:30]
+    # The oldest half goes first, even if a scheduled run was missed.
+    # Round up so an odd-sized tail is covered within two completed scans.
+    return near + later[:(len(later) + 1) // 2]
