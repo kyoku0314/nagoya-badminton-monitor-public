@@ -75,6 +75,26 @@ def diagnostic_days(today):
     start=date.fromisoformat(today)
     return {d.isoformat() for d in query_days(start,lead=2) if 2<=(d-start).days<=30}
 
+def import_shared(old,today,path=None,now=None):
+    """Merge only fresh anonymous evidence, retaining its original JST observation day."""
+    from monitor_identity_export import PATH, validate
+    from datetime import datetime, timezone, timedelta
+    path=PATH if path is None else path
+    now=datetime.now(timezone.utc) if now is None else now
+    active=merge_cache(old,[],today)
+    try:
+        if path.stat().st_size>2000000: raise ValueError("size")
+        data=json.loads(path.read_text())
+        rows=validate(data,now)
+        observed=datetime.fromisoformat(data["observed"]).astimezone(timezone(timedelta(hours=9))).date().isoformat()
+        records=[{"source":SOURCE,"observed":observed,"row":list(r)} for r in rows]
+        active=merge_cache(active+records,[],today)
+        print("PUBLIC MONITOR IDENTITY IMPORTED",len(rows),"net",len(active)-len(merge_cache(old,[],today)),flush=True)
+        return active
+    except (OSError,ValueError,TypeError,KeyError,OverflowError) as exc:
+        print("PUBLIC MONITOR IDENTITY IGNORED",type(exc).__name__,flush=True)
+        return active
+
 def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=None,now=None):
     now=time.time() if now is None else now
     start=date.fromisoformat(today)
@@ -82,6 +102,9 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
     active=merge_cache(old,[],today)
     covered_pairs={(x["row"][1],x["row"][4]) for x in active}
     missing=wanted-covered_pairs
+    if not missing:
+        print('MOBILE QUERY SKIPPED: all target pairs have cached evidence',flush=True)
+        return []
     hints=monitor_hints(snapshot,missing)
     attempts=coverage.get("_mobile_attempts",{})
     outcomes=coverage.get("_mobile_outcomes",{})
@@ -150,7 +173,9 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
                       key=lambda d:(east not in hints.get(d,set()),-scores[d],attempts.get(d,""),d))
     hinted_dates=sorted((d for d in candidates if hints.get(d)),key=lambda d:(-scores[d],attempts.get(d,""),d))
     focused=list(dict.fromkeys(east_dates[:1]+hinted_dates+east_dates[1:]+valuable+retry_dates))[:5]
-    chosen=list(dict.fromkeys(focused+ranked))[:7]
+    # Reduce exploration budget when some target pairs already have evidence.
+    budget=min(7,max(2,len(missing)+1))
+    chosen=list(dict.fromkeys(focused+ranked))[:budget]
     print("MOBILE TARGET PLAN",json.dumps({"east_direct":sorted(direct_east),"east_eligible":east_dates,
           "snapshot_eligible":hinted_dates,"focused":focused},ensure_ascii=False),flush=True)
     print("MOBILE FINAL PRIORITIES",json.dumps([[d,scores[d]] for d in chosen]),flush=True)
@@ -166,7 +191,7 @@ def cached_collect(days,today,coverage=None,snapshot=None):
     if circuit.state.get("until") and circuit.allow():
         print("MOBILE RECOVERY PROBE",days[0] if days else "NO_ELIGIBLE_DATE",flush=True)
     result_circuit=Circuit(coverage if coverage is not None else {},"mobile_result",circuit.save)
-    fresh=collect(days,today,outcomes,circuit,result_circuit)
+    fresh=collect(days,today,outcomes,circuit,result_circuit) if days else []
     if coverage is not None:
         attempts=coverage.setdefault('_mobile_attempts',{})
         attempts.update({d:today for d in outcomes})
@@ -191,15 +216,6 @@ def cached_collect(days,today,coverage=None,snapshot=None):
         coverage["_mobile_empty"]={d:v for d,v in empty.items() if d>=today}
         coverage['_mobile_outcomes']={d:v for d,v in previous.items() if d>=today}
         coverage['_mobile_attempts']={d:v for d,v in attempts.items() if d>=today}
-    try:
-        from monitor_identity_export import PATH as shared_path, validate
-        from datetime import datetime, timezone
-        if shared_path.stat().st_size>2000000: raise ValueError("size")
-        shared=validate(json.loads(shared_path.read_text()),datetime.now(timezone.utc))
-        fresh=list(fresh)+shared
-        print("PUBLIC MONITOR IDENTITY IMPORTED",len(shared),flush=True)
-    except (OSError,ValueError,TypeError,KeyError,OverflowError) as exc:
-        print("PUBLIC MONITOR IDENTITY IGNORED",type(exc).__name__,flush=True)
     merged=merge_cache(old,fresh,today)
     path.write_text(json.dumps(merged,ensure_ascii=False,indent=2))
     print("MOBILE CACHE",json.dumps({"before":len(old),"fresh":len(fresh),"active":len(merged),"expired":sum((date.fromisoformat(today)-date.fromisoformat(x["observed"])).days>=TTL for x in old)}),flush=True)
