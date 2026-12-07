@@ -134,7 +134,7 @@ def exact_auto_snapshot(snapshot,raw):
     if not isinstance(keys,list) or not all(isinstance(k,str) for k in keys): raise ValueError("invalid auto targets")
     return {k:r for k,r in (snapshot or {}).items() if "|".join((r["date"],normalized(r["venue"]),r["time"])) in keys}
 
-def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=None,now=None):
+def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=None,now=None,auto_targets=None):
     now=time.time() if now is None else now
     start=date.fromisoformat(today)
     wanted={(normalized(n),s) for _,n,s in targets}
@@ -148,8 +148,7 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
         pairs[(x['row'][1],x['row'][4])].add(tuple(x['row'][2:4]))
     current={p for p in current if len(pairs[p])==1}
     missing=wanted-current
-    import os
-    raw=os.environ.get("NIGHT_AUTO_TARGETS","")
+    raw=auto_targets
     if raw:
         snapshot=exact_auto_snapshot(snapshot,raw)
         exact={(normalized(r["venue"]),r["time"]) for r in snapshot.values()}
