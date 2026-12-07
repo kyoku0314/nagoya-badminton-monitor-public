@@ -195,7 +195,8 @@ def targeted(history,catalog,names,menu_facilities=()):
     today=datetime.now(ZoneInfo("Asia/Tokyo")).date()
     targets=[target for target in targets if not year_end_closed(date.fromisoformat(target[0]))]
     allowed_days={d.isoformat() for d in query_days(today, lead=2)}
-    from mobile_bridge import plan_days
+    from mobile_bridge import plan_days, import_shared, shared_selftest
+    shared_selftest()
     from verified_history import retain,update,daily_reuse,selftest as verified_selftest
     import copy
     verified_selftest()
@@ -207,6 +208,8 @@ def targeted(history,catalog,names,menu_facilities=()):
     archive=json.loads(archive_path.read_text()) if archive_path.exists() else []
     mobile_path=Path("public_mobile_evidence.json")
     old_mobile=json.loads(mobile_path.read_text()) if mobile_path.exists() else []
+    old_mobile=import_shared(old_mobile,today.isoformat())
+    mobile_path.write_text(json.dumps(old_mobile,ensure_ascii=False,indent=2))
     # Planning only: include labels from the current public menu, not just the
     # already-verified catalog. Observed selections below came from run 47447433461.
     # They cannot promote an identity; conflicts remain excluded by the planner.
