@@ -8,7 +8,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from night_trigger import eligible, selftest, recheck, validate_state
 from public_snapshot import build, read_candidate
-from mobile_bridge import plan_days, exact_auto_snapshot, finish_night_tasks
+from mobile_bridge import plan_days, exact_auto_snapshot, finish_night_tasks, shared_selftest, venue_priority
 
 def main():
     assert os.environ.get("BOOKING_MODE")=="OFF"
@@ -23,6 +23,7 @@ def main():
         p.write_text(json.dumps(build([row,other,row],{row["date"],other["date"]},now)))
         rows=read_candidate(p,now)
         selftest()
+        shared_selftest()
         verified={"昭和SC第1競技場|18:00-21:00":{"verified_on":today,"revoked":False}}
         keys,reason=eligible(rows,{},now,verified)
         assert keys==[key] and reason=="TARGET"
@@ -32,6 +33,11 @@ def main():
         assert len(cov["_night_tasks"])==1
         finish_night_tasks(cov,{row["date"]:"failed"},[],now.timestamp())
         assert not plan_days(today,[],[],cov,[],snapshot=rows,now=now.timestamp()+1,auto_targets=json.dumps(keys))
+        evidence={"source":"sps04002","observed":today,"row":[row["date"],row["venue"],"1401","05",row["time"],row["venue"],"東区"]}
+        confirmed={row["venue"]+"|"+row["time"]:{"verified_on":today,"revoked":False,"pair":["1401","05"]}}
+        assert not plan_days(today,[],[evidence],{},[],snapshot=rows,now=now.timestamp(),auto_targets=json.dumps([key]),verified=confirmed)
+        assert venue_priority(row["venue"],{},today)>venue_priority(other["venue"],{},today)
+        print("PASS verified evidence exclusion and venue priority")
         print("PASS exact target transfer and failed-task cooldown")
         state={"last":now.timestamp(),"targets":{key:now.timestamp()}}
         statefile=Path(tmp)/"state.json"
