@@ -415,3 +415,24 @@ def selftest():
     print("OFFLINE MOBILE ROTATION PASSED",flush=True)
     print("OFFLINE MOBILE CACHE SAFETY PASSED",flush=True)
     print("OFFLINE MOBILE BRIDGE SAFETY PASSED",flush=True)
+
+
+def shared_selftest():
+    from tempfile import TemporaryDirectory
+    from datetime import datetime, timezone, timedelta
+    from monitor_identity_export import build
+    now=datetime(2026,12,7,10,tzinfo=timezone.utc)
+    today="2026-12-07"
+    row=("2026-12-10",normalized("東SC第1競技場"),"1401","05","18:00-21:00","東SC第1競技場","東区")
+    with TemporaryDirectory() as tmp:
+        path=Path(tmp)/"shared.json"
+        path.write_text(json.dumps(build([row,row],{row[0]},now)))
+        old=[{"source":SOURCE,"observed":"2026-11-29","row":list(row)}]
+        active=import_shared(old,today,path,now)
+        assert len(active)==1 and active[0]["observed"]==today
+        assert import_shared(active,today,path,now)==active
+        assert import_shared([],today,path,now+timedelta(minutes=31))==[]
+        assert plan_days(today,[(row[0],row[5],row[4])],active,{},[])==[]
+        path.write_text("{}")
+        assert import_shared(active,today,path,now)==active
+    print("OFFLINE SHARED EARLY IMPORT PASSED",flush=True)
