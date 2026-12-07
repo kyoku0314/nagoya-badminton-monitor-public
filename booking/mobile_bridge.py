@@ -128,6 +128,12 @@ def finish_night_tasks(coverage,outcomes,fresh,now):
         elif d in outcomes:
             task["retry_after"]=now+1800
 
+def exact_auto_snapshot(snapshot,raw):
+    if not raw: return snapshot
+    keys=json.loads(raw)
+    if not isinstance(keys,list) or not all(isinstance(k,str) for k in keys): raise ValueError("invalid auto targets")
+    return {k:r for k,r in (snapshot or {}).items() if "|".join((r["date"],normalized(r["venue"]),r["time"])) in keys}
+
 def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=None,now=None):
     now=time.time() if now is None else now
     start=date.fromisoformat(today)
@@ -142,6 +148,17 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
         pairs[(x['row'][1],x['row'][4])].add(tuple(x['row'][2:4]))
     current={p for p in current if len(pairs[p])==1}
     missing=wanted-current
+    import os
+    raw=os.environ.get("NIGHT_AUTO_TARGETS","")
+    if raw:
+        snapshot=exact_auto_snapshot(snapshot,raw)
+        exact={(normalized(r["venue"]),r["time"]) for r in snapshot.values()}
+        missing=(missing|exact)&exact
+        special=night_tasks(today,missing,coverage,snapshot,now)
+        last=coverage.get("_mobile_probe_epoch",{})
+        chosen=sorted(d for d in special if d in diagnostic_days(today) and now-last.get(d,0)>=1800)[:7]
+        print("NIGHT AUTO EXACT PLAN",json.dumps(chosen),flush=True)
+        return chosen
     if not missing:
         print('MOBILE QUERY SKIPPED: all target pairs have current evidence',flush=True)
         return []
@@ -508,5 +525,7 @@ def shared_selftest():
     assert night_tasks(today,wanted,cov,snap,12000)
     finish_night_tasks(cov,{row[0]:"ok"},[row],12001)
     assert not cov["_night_tasks"]
+    assert exact_auto_snapshot(snap,json.dumps(["|".join((row[0],row[1],row[4]))]))==snap
+    assert exact_auto_snapshot(snap,"[]")=={}
     print("OFFLINE NIGHT TASK QUEUE PASSED",flush=True)
     print("OFFLINE SHARED EARLY IMPORT PASSED",flush=True)
