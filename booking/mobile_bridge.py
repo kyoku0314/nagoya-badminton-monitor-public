@@ -95,6 +95,39 @@ def import_shared(old,today,path=None,now=None):
         print("PUBLIC MONITOR IDENTITY IGNORED",type(exc).__name__,flush=True)
         return active
 
+NIGHT_TARGETS={normalized(n) for n in ("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第2競技場","昭和SC第1競技場","昭和SC第2競技場","天白SC第1競技場")}
+
+def night_tasks(today,missing,coverage,snapshot,now):
+    # Snapshot loader already enforces 30-minute source freshness.
+    # Do not extend the lifetime of a task when reading the same snapshot again.
+    queue=coverage.setdefault("_night_tasks",{})
+    allowed=diagnostic_days(today)
+    wanted={p for p in missing if p[0] in NIGHT_TARGETS and p[1]=="18:00-21:00"}
+    for key,task in list(queue.items()):
+        if task["date"] not in allowed or (task["venue"],task["slot"]) not in wanted or now>=task["expires"]:
+            del queue[key]
+    for d,pairs in monitor_hints(snapshot,wanted).items():
+        if d not in allowed: continue
+        for n,slot in pairs:
+            key="|".join((d,n,slot))
+            queue.setdefault(key,{"date":d,"venue":n,"slot":slot,"expires":now+1800,"retry_after":0})
+    ready=defaultdict(set)
+    for task in queue.values():
+        if now>=task["retry_after"]:
+            ready[task["date"]].add((task["venue"],task["slot"]))
+    print("NIGHT TASK QUEUE",json.dumps({"pending":len(queue),"ready":sorted(ready)},ensure_ascii=False),flush=True)
+    return ready
+
+def finish_night_tasks(coverage,outcomes,fresh,now):
+    queue=coverage.get("_night_tasks",{})
+    observed={(r[0],r[1],r[4]) for r in fresh}
+    for key,task in list(queue.items()):
+        d=task["date"]
+        if (d,task["venue"],task["slot"]) in observed or now>=task["expires"]:
+            del queue[key]
+        elif d in outcomes:
+            task["retry_after"]=now+1800
+
 def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=None,now=None):
     now=time.time() if now is None else now
     start=date.fromisoformat(today)
@@ -113,6 +146,8 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
         print('MOBILE QUERY SKIPPED: all target pairs have current evidence',flush=True)
         return []
     hints=monitor_hints(snapshot,missing)
+    special=night_tasks(today,missing,coverage,snapshot,now)
+    for d,pairs in special.items(): hints[d].update(pairs)
     # Existing observations of other slots identify promising dates, not target codes.
     nearby=defaultdict(set)
     for item in active:
@@ -189,7 +224,8 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
     east_dates=sorted((d for d in candidates if east in hints.get(d,set()) or d in direct_east),
                       key=lambda d:(east not in hints.get(d,set()),-scores[d],attempts.get(d,""),d))
     hinted_dates=sorted((d for d in candidates if hints.get(d)),key=lambda d:(-scores[d],attempts.get(d,""),d))
-    focused=list(dict.fromkeys(east_dates[:1]+hinted_dates+east_dates[1:]+valuable+retry_dates))[:5]
+    special_dates=sorted((d for d in candidates if d in special),key=lambda d:(-scores[d],d))
+    focused=list(dict.fromkeys(special_dates+east_dates[:1]+hinted_dates+east_dates[1:]+valuable+retry_dates))[:5]
     # Reduce exploration budget when some target pairs already have evidence.
     budget=7 if not (wanted & current) else min(7,max(2,len(missing)+1))
     chosen=list(dict.fromkeys(focused+ranked))[:budget]
@@ -210,6 +246,7 @@ def cached_collect(days,today,coverage=None,snapshot=None):
     result_circuit=Circuit(coverage if coverage is not None else {},"mobile_result",circuit.save)
     fresh=collect(days,today,outcomes,circuit,result_circuit) if days else []
     if coverage is not None:
+        finish_night_tasks(coverage,outcomes,fresh,time.time())
         attempts=coverage.setdefault('_mobile_attempts',{})
         attempts.update({d:today for d in outcomes})
         stamps=coverage.setdefault("_mobile_probe_epoch",{})
@@ -456,4 +493,18 @@ def shared_selftest():
     other=(*row[:3],"02","09:00-12:00",*row[5:])
     cache=merge_cache([], [other], today)
     assert plan_days(today,[(row[0],row[5],row[4])],cache,{},[])[0]==row[0]
+    cov={}
+    snap={"a":{"date":row[0],"venue":row[5],"time":row[4]}}
+    wanted={(row[1],row[4])}
+    assert night_tasks(today,wanted,cov,snap,10000)
+    assert night_tasks(today,wanted,cov,snap,10001)
+    assert len(cov["_night_tasks"])==1
+    assert next(iter(cov["_night_tasks"].values()))["expires"]==11800
+    finish_night_tasks(cov,{row[0]:"failed"},[],10002)
+    assert not night_tasks(today,wanted,cov,snap,10003)
+    assert not night_tasks(today,wanted,cov,{},11800)
+    assert night_tasks(today,wanted,cov,snap,12000)
+    finish_night_tasks(cov,{row[0]:"ok"},[row],12001)
+    assert not cov["_night_tasks"]
+    print("OFFLINE NIGHT TASK QUEUE PASSED",flush=True)
     print("OFFLINE SHARED EARLY IMPORT PASSED",flush=True)
