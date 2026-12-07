@@ -147,7 +147,9 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
         return []
     hints=monitor_hints(snapshot,missing)
     special=night_tasks(today,missing,coverage,snapshot,now)
-    for d,pairs in special.items(): hints[d].update(pairs)
+    # Only current snapshot hints may override a previous successful date probe.
+    for d,pairs in special.items():
+        if coverage.get('_mobile_outcomes',{}).get(d)!='ok': hints[d].update(pairs)
     # Existing observations of other slots identify promising dates, not target codes.
     nearby=defaultdict(set)
     for item in active:
@@ -225,7 +227,7 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
                       key=lambda d:(east not in hints.get(d,set()),-scores[d],attempts.get(d,""),d))
     hinted_dates=sorted((d for d in candidates if hints.get(d)),key=lambda d:(-scores[d],attempts.get(d,""),d))
     special_dates=sorted((d for d in candidates if d in special),key=lambda d:(-scores[d],d))
-    focused=list(dict.fromkeys(special_dates+east_dates[:1]+hinted_dates+east_dates[1:]+valuable+retry_dates))[:5]
+    focused=list(dict.fromkeys(east_dates[:1]+special_dates+hinted_dates+east_dates[1:]+valuable+retry_dates))[:5]
     # Reduce exploration budget when some target pairs already have evidence.
     budget=7 if not (wanted & current) else min(7,max(2,len(missing)+1))
     chosen=list(dict.fromkeys(focused+ranked))[:budget]
