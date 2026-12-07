@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from night_trigger import eligible, selftest
+from night_trigger import eligible, selftest, recheck, validate_state
 from public_snapshot import build, read_candidate
 from mobile_bridge import plan_days, exact_auto_snapshot, finish_night_tasks
 
@@ -59,6 +59,17 @@ def main():
             except ValueError: pass
             else: raise AssertionError("invalid target accepted")
         assert not plan_days(today,[],[],{},[],snapshot={},now=now.timestamp(),auto_targets=json.dumps([key]))
+        assert recheck(p,json.dumps([key]),now)==[key]
+        for raw,when in ((json.dumps([key]),now+timedelta(minutes=31)),("[]",now),(json.dumps(["wrong"]),now)):
+            try: recheck(p,raw,when)
+            except ValueError: pass
+            else: raise AssertionError("recheck accepted invalid target")
+        assert eligible(rows,{"sources":{"123":now.timestamp()}},now+timedelta(hours=1),source="123")==([],"SOURCE_REPLAY")
+        for bad in ({"last":float("nan")},{"last":now.timestamp()+1},{"last":-1}):
+            try: validate_state(bad,now)
+            except ValueError: pass
+            else: raise AssertionError("bad cooldown accepted")
+        print("PASS source replay, cooldown validation and second snapshot check")
         print("PASS stale/future snapshot and malformed target fail closed")
     print("OFFLINE NIGHT END TO END PASSED")
 
