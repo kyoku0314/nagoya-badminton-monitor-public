@@ -191,6 +191,15 @@ def cached_collect(days,today,coverage=None,snapshot=None):
         coverage["_mobile_empty"]={d:v for d,v in empty.items() if d>=today}
         coverage['_mobile_outcomes']={d:v for d,v in previous.items() if d>=today}
         coverage['_mobile_attempts']={d:v for d,v in attempts.items() if d>=today}
+    try:
+        from monitor_identity_export import PATH as shared_path, validate
+        from datetime import datetime, timezone
+        if shared_path.stat().st_size>2000000: raise ValueError("size")
+        shared=validate(json.loads(shared_path.read_text()),datetime.now(timezone.utc))
+        fresh=list(fresh)+shared
+        print("PUBLIC MONITOR IDENTITY IMPORTED",len(shared),flush=True)
+    except (OSError,ValueError,TypeError,KeyError,OverflowError) as exc:
+        print("PUBLIC MONITOR IDENTITY IGNORED",type(exc).__name__,flush=True)
     merged=merge_cache(old,fresh,today)
     path.write_text(json.dumps(merged,ensure_ascii=False,indent=2))
     print("MOBILE CACHE",json.dumps({"before":len(old),"fresh":len(fresh),"active":len(merged),"expired":sum((date.fromisoformat(today)-date.fromisoformat(x["observed"])).days>=TTL for x in old)}),flush=True)
