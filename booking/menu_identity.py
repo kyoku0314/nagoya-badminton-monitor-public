@@ -223,7 +223,7 @@ def targeted(history,catalog,names,menu_facilities=()):
     snapshot_selftest()
     monitor_snapshot=load()
     print("MONITOR SNAPSHOT HINT ONLY",len(monitor_snapshot) if isinstance(monitor_snapshot,dict) else 0,flush=True)
-    days=plan_days(today.isoformat(),targets,old_mobile,coverage,archive,facility_names,monitor_snapshot)
+    days=plan_days(today.isoformat(),targets,old_mobile,coverage,archive,facility_names,monitor_snapshot,auto_targets=os.environ.get('NIGHT_AUTO_TARGETS'))
     print("MOBILE ROTATION PLAN",json.dumps(days),flush=True)
     mobile_rows=cached_collect(days,today.isoformat(),coverage,monitor_snapshot)
     coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
