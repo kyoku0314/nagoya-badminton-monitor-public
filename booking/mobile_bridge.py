@@ -134,7 +134,13 @@ def exact_auto_snapshot(snapshot,raw):
     if not isinstance(keys,list) or not all(isinstance(k,str) for k in keys): raise ValueError("invalid auto targets")
     return {k:r for k,r in (snapshot or {}).items() if "|".join((r["date"],normalized(r["venue"]),r["time"])) in keys}
 
-def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=None,now=None,auto_targets=None):
+def venue_priority(name,coverage,today):
+    base={"東SC第1競技場":100,"瑞穂アリーナ第1競技場":75,"天白SC第2競技場":65,"昭和SC第1競技場":50,"昭和SC第2競技場":50,"天白SC第1競技場":45,"中村SC第1競技場":20}.get(name,30)
+    last=coverage.get("_venue_last_probe",{}).get(name)
+    age=min(14,max(0,(date.fromisoformat(today)-date.fromisoformat(last)).days)) if last else 14
+    return base+age*3
+
+def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=None,now=None,auto_targets=None,verified=None):
     now=time.time() if now is None else now
     start=date.fromisoformat(today)
     wanted={(normalized(n),s) for _,n,s in targets}
@@ -147,15 +153,18 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
     for x in active:
         pairs[(x['row'][1],x['row'][4])].add(tuple(x['row'][2:4]))
     current={p for p in current if len(pairs[p])==1}
+    verified=verified or {}
+    confirmed={p for p in current if verified.get("|".join(p),{}).get("verified_on")==today and verified.get("|".join(p),{}).get("revoked") is False and tuple(verified["|".join(p)].get("pair",[])) in pairs[p]}
     missing=wanted-current
     raw=auto_targets
     if raw:
         snapshot=exact_auto_snapshot(snapshot,raw)
         exact={(normalized(r["venue"]),r["time"]) for r in snapshot.values()}
-        missing=(missing|exact)&exact
+        missing=exact-confirmed
         special=night_tasks(today,missing,coverage,snapshot,now)
         last=coverage.get("_mobile_probe_epoch",{})
-        chosen=sorted(d for d in special if d in diagnostic_days(today) and now-last.get(d,0)>=1800)[:7]
+        exact_dates={r["date"] for r in snapshot.values() if (normalized(r["venue"]),r["time"]) in missing}
+        chosen=sorted((d for d in special if d in exact_dates and d in diagnostic_days(today) and now-last.get(d,0)>=1800),key=lambda d:(-max(venue_priority(n,coverage,today) for n,s in special[d]),d))[:7]
         print("NIGHT AUTO EXACT PLAN",json.dumps(chosen),flush=True)
         return chosen
     if not missing:
@@ -223,7 +232,7 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
             weekdays[date.fromisoformat(d).weekday()].add((next(iter(names[facility])),s))
     # Public monitor hints are scheduling only, never identity evidence.
     for d,pairs in hints.items():
-        scores[d]+=sum(100 if n==normalized("東SC第1競技場") else 70 if n==normalized("瑞穂アリーナ第1競技場") else 40 for n,s in pairs)
+        scores[d]+=sum(venue_priority(n,coverage,today) for n,s in pairs)
     print("MONITOR HINTS",json.dumps({d:sorted(p) for d,p in hints.items() if d in candidates},ensure_ascii=False),flush=True)
     for d in candidates:
         weekday=date.fromisoformat(d).weekday()
@@ -526,5 +535,9 @@ def shared_selftest():
     assert not cov["_night_tasks"]
     assert exact_auto_snapshot(snap,json.dumps(["|".join((row[0],row[1],row[4]))]))==snap
     assert exact_auto_snapshot(snap,"[]")=={}
+    assert venue_priority("東SC第1競技場",{},today)>venue_priority("瑞穂アリーナ第1競技場",{},today)
+    assert venue_priority("天白SC第2競技場",{},today)>venue_priority("天白SC第2競技場",{"_venue_last_probe":{"天白SC第2競技場":today}},today)
+    assert plan_days(today,[],[],{},[],snapshot=snap,now=12000,auto_targets=json.dumps(["2026-12-29|東SC第1競技場|18:00-21:00"]))==[]
+    print("OFFLINE VENUE PRIORITY PASSED",flush=True)
     print("OFFLINE NIGHT TASK QUEUE PASSED",flush=True)
     print("OFFLINE SHARED EARLY IMPORT PASSED",flush=True)
