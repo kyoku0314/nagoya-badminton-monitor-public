@@ -223,6 +223,9 @@ def targeted(history,catalog,names,menu_facilities=()):
     snapshot_selftest()
     monitor_snapshot=load()
     print("MONITOR SNAPSHOT HINT ONLY",len(monitor_snapshot) if isinstance(monitor_snapshot,dict) else 0,flush=True)
+    from mobile_bridge import venue_priority
+    focus_names=("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第2競技場","昭和SC第1競技場","昭和SC第2競技場","天白SC第1競技場","中村SC第1競技場")
+    print("VENUE PRIORITY RESTORED",json.dumps({"scores":sorted([(n,venue_priority(n,coverage,today.isoformat())) for n in focus_names],key=lambda x:-x[1]),"last_probe":coverage.get("_venue_last_probe",{}),"mobile":len(old_mobile),"anchors":len(archive),"verified":len(verified_records)},ensure_ascii=False),flush=True)
     days=plan_days(today.isoformat(),targets,old_mobile,coverage,archive,facility_names,monitor_snapshot,auto_targets=os.environ.get('NIGHT_AUTO_TARGETS'),verified=verified_records)
     print("MOBILE ROTATION PLAN",json.dumps(days),flush=True)
     mobile_rows=cached_collect(days,today.isoformat(),coverage,monitor_snapshot)
@@ -543,7 +546,7 @@ def targeted(history,catalog,names,menu_facilities=()):
     for name in ("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第2競技場","昭和SC第1競技場","昭和SC第2競技場","天白SC第1競技場","中村SC第1競技場"):
         reports=[r for r in identity_reports if normalized(r["venue"])==name and r["slot"]=="18:00-21:00"]
         states=sorted({r["state"] for r in reports})
-        venue_progress.append(name+"｜"+("/".join(states) if states else "本轮未复核"))
+        venue_progress.append(name+"｜"+("/".join(states) if states else "本轮未复核")+"｜评分 "+str(venue_priority(name,coverage,today.isoformat()))+"｜最近手机证据 "+coverage.get("_venue_last_probe",{}).get(name,"无"))
     notify("📋 夜间场馆身份进度｜未预约\n"+"\n".join(venue_progress))
     auto_keys=json.loads(os.environ.get("NIGHT_AUTO_TARGETS") or "[]")
     if auto_keys:
