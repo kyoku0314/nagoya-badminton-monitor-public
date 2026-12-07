@@ -1,11 +1,16 @@
 name: Booking Menu Identity Diagnostic
 on:
+  workflow_run:
+    workflows: ['Nagoya Badminton Monitor']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       simulate_final_history_timeout:
         description: 'Force final read-only history timeout (expected failed run)'
         type: boolean
         default: false
+cache-mode: write
 permissions:
   contents: read
   actions: read
@@ -13,7 +18,40 @@ concurrency:
   group: booking-public-anchor-diagnostic
   cancel-in-progress: false
 jobs:
+  gate:
+    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: night_auto_state.json
+          key: night-auto-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            night-auto-v1-
+      - name: Fetch triggering public snapshot only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          rm -f public_vacancy_snapshot.json
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name public-vacancy-snapshot --dir "$RUNNER_TEMP/night-source" && cp "$RUNNER_TEMP/night-source/public_vacancy_snapshot.json" . || true
+      - id: gate
+        run: python night_trigger.py
+      - uses: actions/cache/save@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          path: night_auto_state.json
+          key: night-auto-v1-${{ github.run_id }}-${{ github.run_attempt }}
   readonly:
+    needs: gate
+    if: ${{ always() && !cancelled() && (github.event_name == 'workflow_dispatch' || needs.gate.outputs.ready == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
