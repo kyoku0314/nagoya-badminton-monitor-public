@@ -113,6 +113,14 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
         print('MOBILE QUERY SKIPPED: all target pairs have current evidence',flush=True)
         return []
     hints=monitor_hints(snapshot,missing)
+    # Existing observations of other slots identify promising dates, not target codes.
+    nearby=defaultdict(set)
+    for item in active:
+        d,n,_,_,slot,_,_=item["row"]
+        for pair in missing:
+            if pair[0]==n and pair[1]!=slot:
+                nearby[d].add(pair)
+
     attempts=coverage.get("_mobile_attempts",{})
     outcomes=coverage.get("_mobile_outcomes",{})
     scores=defaultdict(int)
@@ -150,6 +158,8 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
             eligible.append(d)
     print("MONITOR HINT MATCH",json.dumps({"status":"NO_MATCH" if not hints else "ELIGIBLE" if any(d in eligible for d in hints) else "FILTERED","matched":{d:sorted(p) for d,p in hints.items()},"blocked":{d:blocked.get(d,"OUTSIDE_WINDOW") for d in hints if d not in eligible}},ensure_ascii=False),flush=True)
     candidates=eligible
+    for d in candidates:
+        scores[d]+=sum(18 if n==east[0] else 8 for n,slot in nearby.get(d,set()))
     print("MOBILE EMPTY COOLDOWN",json.dumps(sorted(d for d in empty if empty[d]==today)),flush=True)
     weekdays=defaultdict(set)
     for d,n,s in targets:
@@ -442,4 +452,8 @@ def shared_selftest():
         assert plan_days(today,[(row[0],row[5],row[4])],active,{},[])==[]
         path.write_text("{}")
         assert import_shared(active,today,path,now)==active
+    # Other-slot evidence may guide a query but cannot satisfy a night target.
+    other=(*row[:3],"02","09:00-12:00",*row[5:])
+    cache=merge_cache([], [other], today)
+    assert plan_days(today,[(row[0],row[5],row[4])],cache,{},[])[0]==row[0]
     print("OFFLINE SHARED EARLY IMPORT PASSED",flush=True)
