@@ -262,6 +262,13 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
     print("MOBILE RETRY PRIORITY",json.dumps(retry_dates),flush=True)
     return chosen
 
+def record_venue_probes(coverage,today,fresh,outcomes):
+    stamps=coverage.setdefault("_venue_last_probe",{})
+    for row in fresh:
+        if outcomes.get(row[0])=="ok":
+            stamps[row[1]]=max(today,stamps.get(row[1],""))
+    return stamps
+
 def cached_collect(days,today,coverage=None,snapshot=None):
     path=Path("public_mobile_evidence.json")
     old=json.loads(path.read_text()) if path.exists() else []
@@ -273,6 +280,7 @@ def cached_collect(days,today,coverage=None,snapshot=None):
     result_circuit=Circuit(coverage if coverage is not None else {},"mobile_result",circuit.save)
     fresh=collect(days,today,outcomes,circuit,result_circuit) if days else []
     if coverage is not None:
+        record_venue_probes(coverage,today,fresh,outcomes)
         finish_night_tasks(coverage,outcomes,fresh,time.time())
         attempts=coverage.setdefault('_mobile_attempts',{})
         attempts.update({d:today for d in outcomes})
