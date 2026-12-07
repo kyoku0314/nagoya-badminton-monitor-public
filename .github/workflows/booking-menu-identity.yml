@@ -49,12 +49,29 @@ jobs:
           restore-keys: |
             public-verified-v1-
       - id: gate
+        env:
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
         run: python night_trigger.py
       - uses: actions/cache/save@v4
         if: steps.gate.outputs.ready == 'true'
         with:
           path: night_auto_state.json
           key: night-auto-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Confirm cooldown cache persisted
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_KEY: night-auto-v1-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          for attempt in 1 2 3; do
+            if gh api --method GET "repos/$GITHUB_REPOSITORY/actions/caches" -f key="$CACHE_KEY" -f ref=refs/heads/main --jq '.actions_caches[].key' | grep -Fx "$CACHE_KEY"; then
+              echo "NIGHT COOLDOWN CACHE CONFIRMED"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "NIGHT COOLDOWN CACHE UNCONFIRMED"
+          exit 1
   readonly:
     needs: gate
     if: ${{ always() && !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.gate.result == 'success' && needs.gate.outputs.ready == 'true')) }}
@@ -152,6 +169,10 @@ jobs:
               break
             fi
           done
+      - name: Revalidate exact automatic targets before diagnostic
+        if: github.event_name == 'workflow_run'
+        run: |
+          python -c 'import os; from pathlib import Path; from datetime import datetime,timezone; from night_trigger import recheck; print("NIGHT AUTO RECHECK PASSED",recheck(Path("public_vacancy_snapshot.json"),os.environ["NIGHT_AUTO_TARGETS"],datetime.now(timezone.utc)))'
       - id: diagnostic
         run: python booking/menu_identity.py
       - name: Check public-only checkpoint
