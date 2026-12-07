@@ -173,6 +173,7 @@ def main(*, snapshot_only=False):
     refresh_errors = 0
     invalid_result_dates = []
     verified_dates = set()
+    identity_html = {}
     checked = 0
     failed = 0
     # Keep one browser-like session and one form state for the entire scan.
@@ -208,7 +209,8 @@ def main(*, snapshot_only=False):
                 break
             try:
                 candidate = Parser()
-                candidate.feed(fetch(opener, "sps04002", fields))
+                html = fetch(opener, "sps04002", fields)
+                candidate.feed(html)
                 if "サービス時間外エラー画面" in candidate.text or "spsConnectionErr.html" in candidate.text:
                     raise RuntimeError("Site service error")
                 if not valid_results(candidate):
@@ -300,6 +302,7 @@ def main(*, snapshot_only=False):
             found[key] = row
         checked += 1
         verified_dates.add(day.isoformat())
+        if os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES": identity_html[day.isoformat()] = html
         print(day, "matching slots:", len(rows), flush=True)
         time.sleep(0.2)
     # Give dates that failed during the main scan one final attempt after all dates.
@@ -332,7 +335,8 @@ def main(*, snapshot_only=False):
                     kyoyo2nm="−−", month=day.strftime("%m"), day=day.strftime("%d")
                 )
                 candidate = Parser()
-                candidate.feed(fetch(opener, "sps04002", retry_fields))
+                html = fetch(opener, "sps04002", retry_fields)
+                candidate.feed(html)
                 if not valid_results(candidate):
                     log_unverified(candidate, day, "final HTTP")
                     raise RuntimeError("Unverified results page on final retry")
@@ -344,7 +348,8 @@ def main(*, snapshot_only=False):
                     candidate = Parser()
                     if browser_session is None:
                         browser_session = BrowserSession()
-                    candidate.feed(browser_session.query(day, retry_fields))
+                    html = browser_session.query(day, retry_fields)
+                    candidate.feed(html)
                     if not valid_results(candidate):
                         log_unverified(candidate, day, "final browser")
                         raise RuntimeError("Unverified browser results on final retry")
@@ -363,11 +368,33 @@ def main(*, snapshot_only=False):
                 found["|".join(row.values())] = row
             checked += 1
             verified_dates.add(day.isoformat())
+            if os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES": identity_html[day.isoformat()] = html
             failed -= 1
             print(f"Final retry {day} matching slots: {len(rows)}", flush=True)
         failed_dates = remaining
     if browser_session is not None:
         browser_session.close()
+    if identity_html:
+        try:
+            import sys
+            sys.path.insert(0, str(Path(__file__).resolve().parent / "booking"))
+            from public_identity import extract, sync_playwright
+            from monitor_identity_export import build as build_identity, PATH as identity_path
+            rows = []
+            with sync_playwright() as p:
+                browser = p.chromium.launch()
+                try:
+                    context = browser.new_context(java_script_enabled=False)
+                    context.route("**/*", lambda route: route.abort())
+                    page = context.new_page()
+                    for day, html in identity_html.items():
+                        rows.extend(extract(page, html, day))
+                finally:
+                    browser.close()
+            identity_path.write_text(json.dumps(build_identity(rows, verified_dates, now), ensure_ascii=False), encoding="utf-8")
+            print("PUBLIC MONITOR IDENTITY EXPORTED", len(rows), flush=True)
+        except Exception as exc:
+            print("PUBLIC MONITOR IDENTITY EXPORT FAILED", type(exc).__name__, flush=True)
     if os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES" and verified_dates:
         try:
             from public_snapshot import build, PATH
