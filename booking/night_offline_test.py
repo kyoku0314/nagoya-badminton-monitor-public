@@ -1,0 +1,65 @@
+"""Offline integration of production gate, snapshot and mobile planner."""
+import json, os, sys, tempfile, threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from night_trigger import eligible, selftest
+from public_snapshot import build, read_candidate
+from mobile_bridge import plan_days, exact_auto_snapshot, finish_night_tasks
+
+def main():
+    assert os.environ.get("BOOKING_MODE")=="OFF"
+    assert os.environ.get("BOOKING_SUBMIT")=="NO"
+    now=datetime(2026,12,8,1,tzinfo=timezone.utc)
+    today="2026-12-08"
+    row={"date":"2026-12-12","venue":"東SC第1競技場","time":"18:00-21:00"}
+    other=dict(row,date="2026-12-13",venue="昭和SC第1競技場")
+    key="2026-12-12|東SC第1競技場|18:00-21:00"
+    with tempfile.TemporaryDirectory() as tmp, patch("socket.socket",side_effect=AssertionError("network prohibited")):
+        p=Path(tmp)/"snapshot.json"
+        p.write_text(json.dumps(build([row,other,row],{row["date"],other["date"]},now)))
+        rows=read_candidate(p,now)
+        selftest()
+        verified={"昭和SC第1競技場|18:00-21:00":{"verified_on":today,"revoked":False}}
+        keys,reason=eligible(rows,{},now,verified)
+        assert keys==[key] and reason=="TARGET"
+        cov={}
+        assert plan_days(today,[],[],cov,[],snapshot=rows,now=now.timestamp(),auto_targets=json.dumps(keys))==[row["date"]]
+        assert len(exact_auto_snapshot(rows,json.dumps(keys)))==1
+        assert len(cov["_night_tasks"])==1
+        finish_night_tasks(cov,{row["date"]:"failed"},[],now.timestamp())
+        assert not plan_days(today,[],[],cov,[],snapshot=rows,now=now.timestamp()+1,auto_targets=json.dumps(keys))
+        print("PASS exact target transfer and failed-task cooldown")
+        state={"last":now.timestamp(),"targets":{key:now.timestamp()}}
+        statefile=Path(tmp)/"state.json"
+        statefile.write_text(json.dumps(state))
+        assert not eligible(rows,json.loads(statefile.read_text()),now+timedelta(minutes=29),verified)[0]
+        assert not eligible(rows,{"targets":state["targets"]},now+timedelta(minutes=29),verified)[0]
+        assert eligible(rows,state,now+timedelta(minutes=30),verified)[0]==[key]
+        print("PASS persisted cooldown and per-target dedup")
+        lock=threading.Lock()
+        statefile.write_text("{}")
+        def attempt(_):
+            with lock:
+                keys,_=eligible(rows,json.loads(statefile.read_text()),now,verified)
+                if keys: statefile.write_text(json.dumps({"last":now.timestamp(),"targets":{k:now.timestamp() for k in keys}}))
+                return bool(keys)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            assert sum(pool.map(attempt,range(8)))==1
+        print("PASS simulated serialized concurrent gate (8 contenders)")
+        for when in (now+timedelta(minutes=31),now-timedelta(seconds=1)):
+            try: read_candidate(p,when)
+            except ValueError: pass
+            else: raise AssertionError("invalid snapshot accepted")
+        for raw in ("{}", "not-json"):
+            try: exact_auto_snapshot(rows,raw)
+            except ValueError: pass
+            else: raise AssertionError("invalid target accepted")
+        assert not plan_days(today,[],[],{},[],snapshot={},now=now.timestamp(),auto_targets=json.dumps([key]))
+        print("PASS stale/future snapshot and malformed target fail closed")
+    print("OFFLINE NIGHT END TO END PASSED")
+
+if __name__=="__main__": main()
