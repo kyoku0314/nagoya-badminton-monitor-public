@@ -48,7 +48,9 @@ jobs:
           PUBLIC_VACANCY_EXPORT: 'YES'
           BOOKING_SHARED_TEST: ${{ (inputs.smart_shared_test == true || github.event_name == 'push') && 'YES' || 'NO' }}
         run: |
-          rm -f booking_shared_run.json public_vacancy_snapshot.json
+          rm -f booking_shared_run.json public_vacancy_snapshot.json public_monitor_identity.json
+          python3 monitor_identity_export.py
+          python3 site_calendar.py
           python3 monitor.py
       - name: Publish public vacancy hints
         if: success()
@@ -57,6 +59,15 @@ jobs:
         with:
           name: public-vacancy-snapshot
           path: public_vacancy_snapshot.json
+          if-no-files-found: ignore
+          retention-days: 1
+      - name: Publish anonymous public identity evidence
+        if: success()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-monitor-identity
+          path: public_monitor_identity.json
           if-no-files-found: ignore
           retention-days: 1
       - name: Shared smart planning (no reservations)
