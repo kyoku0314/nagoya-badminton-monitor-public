@@ -10,7 +10,6 @@ on:
         description: 'Force final read-only history timeout (expected failed run)'
         type: boolean
         default: false
-cache-mode: write
 permissions:
   contents: read
   actions: read
@@ -24,6 +23,7 @@ jobs:
     timeout-minutes: 3
     outputs:
       ready: ${{ steps.gate.outputs.ready }}
+      targets: ${{ steps.gate.outputs.targets }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,6 +42,12 @@ jobs:
         run: |
           rm -f public_vacancy_snapshot.json
           gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name public-vacancy-snapshot --dir "$RUNNER_TEMP/night-source" && cp "$RUNNER_TEMP/night-source/public_vacancy_snapshot.json" . || true
+      - uses: actions/cache/restore@v4
+        with:
+          path: public_verified_history.json
+          key: public-verified-gate-${{ github.run_id }}
+          restore-keys: |
+            public-verified-v1-
       - id: gate
         run: python night_trigger.py
       - uses: actions/cache/save@v4
@@ -51,10 +57,11 @@ jobs:
           key: night-auto-v1-${{ github.run_id }}-${{ github.run_attempt }}
   readonly:
     needs: gate
-    if: ${{ always() && !cancelled() && (github.event_name == 'workflow_dispatch' || needs.gate.outputs.ready == 'true') }}
+    if: ${{ always() && !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.gate.result == 'success' && needs.gate.outputs.ready == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
+      NIGHT_AUTO_TARGETS: ${{ needs.gate.outputs.targets }}
       BOOKING_MODE: "OFF"
       BOOKING_SUBMIT: "NO"
       SIMULATE_FINAL_HISTORY_TIMEOUT: ${{ inputs.simulate_final_history_timeout && 'YES' || 'NO' }}
@@ -118,6 +125,7 @@ jobs:
         run: |
           rm -f public_vacancy_snapshot.json
           ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/monitor.yml/runs?status=success&branch=main&per_page=10" --jq '.workflow_runs[].id')
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then ids="${{ github.event.workflow_run.id }}"; fi
           for id in $ids; do
             if ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '.artifacts[] | select(.name=="public-vacancy-snapshot" and .expired==false) | .id' | grep -q .; then continue; fi
             dir="$RUNNER_TEMP/public-vacancy-$id"
