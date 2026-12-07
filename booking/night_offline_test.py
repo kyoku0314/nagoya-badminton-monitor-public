@@ -8,7 +8,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from night_trigger import eligible, selftest, recheck, validate_state
 from public_snapshot import build, read_candidate
-from mobile_bridge import plan_days, exact_auto_snapshot, finish_night_tasks, shared_selftest, venue_priority
+from mobile_bridge import plan_days, exact_auto_snapshot, finish_night_tasks, shared_selftest, venue_priority, record_venue_probes
 
 def main():
     assert os.environ.get("BOOKING_MODE")=="OFF"
@@ -37,6 +37,14 @@ def main():
         confirmed={row["venue"]+"|"+row["time"]:{"verified_on":today,"revoked":False,"pair":["1401","05"]}}
         assert not plan_days(today,[],[evidence],{},[],snapshot=rows,now=now.timestamp(),auto_targets=json.dumps([key]),verified=confirmed)
         assert venue_priority(row["venue"],{},today)>venue_priority(other["venue"],{},today)
+        cov2={}
+        record_venue_probes(cov2,today,[evidence["row"]],{row["date"]:"failed"})
+        assert not cov2["_venue_last_probe"]
+        record_venue_probes(cov2,today,[evidence["row"]],{row["date"]:"ok"})
+        restored=json.loads(json.dumps(cov2))
+        assert restored["_venue_last_probe"][row["venue"]]==today
+        assert venue_priority(row["venue"],restored,today)<venue_priority(row["venue"],{},today)
+        print("PASS venue observation persistence across restored state")
         print("PASS verified evidence exclusion and venue priority")
         print("PASS exact target transfer and failed-task cooldown")
         state={"last":now.timestamp(),"targets":{key:now.timestamp()}}
