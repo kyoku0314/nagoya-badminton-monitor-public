@@ -168,6 +168,9 @@ def main(*, snapshot_only=False):
     browser_session = None
     consecutive_http_failures = 0
     http_cooldown = 0
+    http_errors = 0
+    browser_recovered = 0
+    refresh_errors = 0
     invalid_result_dates = []
     verified_dates = set()
     checked = 0
@@ -217,6 +220,7 @@ def main(*, snapshot_only=False):
                 break
             except (*NETWORK_ERRORS, RuntimeError) as exc:
                 print(f"HTTP query attempt {attempt + 1}/2 failed for {day}: {type(exc).__name__}", flush=True)
+                http_errors += 1
                 consecutive_http_failures += 1
                 if consecutive_http_failures >= 3:
                     http_cooldown = 3
@@ -238,6 +242,8 @@ def main(*, snapshot_only=False):
                                       kyoyo1nm="夜間" if day.weekday() < 5 else "全供用",
                                       kyoyo2nm="−−")
                     except Exception as refresh_error:
+                        refresh_errors += 1
+                        http_cooldown = max(http_cooldown, 3)
                         print(f"HTTP session refresh failed: {type(refresh_error).__name__}", flush=True)
         if page is None:
             print(f"Starting browser recovery for {day}", flush=True)
@@ -251,12 +257,18 @@ def main(*, snapshot_only=False):
                     log_unverified(candidate, day, "browser")
                     raise RuntimeError("Browser returned unverified results")
                 page = candidate
+                browser_recovered += 1
                 print(f"Browser recovered query for {day}", flush=True)
                 # Browser session is separate from urllib session. Restart the
                 # HTTP form session before querying subsequent dates.
                 jar.clear()
-                refreshed = fetch_initial_form(opener, jar)
-                if "syumoku" in refreshed.fields:
+                try:
+                    refreshed = fetch_initial_form(opener, jar, attempts=1) if not http_cooldown else None
+                except (*NETWORK_ERRORS, RuntimeError):
+                    refresh_errors += 1
+                    http_cooldown = max(http_cooldown, 3)
+                    refreshed = None
+                if refreshed is not None and "syumoku" in refreshed.fields:
                     fields = dict(refreshed.fields)
                     fields.update(syumoku="024", joken="1", kyoyo1="07",
                                   kyoyo2="00", chiiki="20", button="照会",
@@ -410,6 +422,7 @@ def main(*, snapshot_only=False):
     summary += f"\n🏸 空场 **{len(found)}** ｜🆕 新增 **{len(new)}** ｜消失 **{len(removed)}**"
     elapsed = int(time.monotonic() - started)
     summary += f"\n⏱️ 查询耗时：**{elapsed // 60}分{elapsed % 60:02d}秒**"
+    summary += f"\n📡 HTTP异常：{http_errors} ｜浏览器恢复：{browser_recovered} ｜会话刷新异常：{refresh_errors}"
     summary += f"\n🔄 补查成功：**{retry_total - len(failed_dates)}/{retry_total}**" if retry_total else "\n🔄 无需补查"
     if removed:
         gone = sorted(removed.values(), key=lambda v: (v["date"], v["time"], v["venue"]))
