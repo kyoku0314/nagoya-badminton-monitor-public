@@ -539,6 +539,14 @@ def targeted(history,catalog,names,menu_facilities=()):
     print("IDENTITY COVERAGE",json.dumps({"fresh":verified,"historical_advisory":query_counts["STALE_VERIFIED"],"total_targets":len(targets),"booking_authorized":False}),flush=True)
     Path("public_evidence_checkpoint.ok").write_text("public-only")
     print("CONNECTION CIRCUITS",json.dumps(coverage.get("_connection_circuits",{})),flush=True)
+    auto_keys=json.loads(os.environ.get("NIGHT_AUTO_TARGETS") or "[]")
+    if auto_keys:
+        summary=[]
+        for key in auto_keys:
+            day,venue,slot=key.split("|")
+            states=[r["state"] for r in identity_reports if normalized(r["venue"])==venue and r["slot"]==slot]
+            summary.append(day+" "+venue+" "+slot+"｜身份结果 "+("/".join(sorted(set(states))) or "未复核")+"｜手机版日期 "+("已计划" if day in days else "未计划"))
+        notify("🔎 自动专项补证｜未预约\n"+"\n".join(summary)[:1500]+"\n本轮正式验证 "+str(query_counts["VERIFIED"])+"/"+str(len(targets)))
     notify("🧪 只读身份诊断｜成功查询目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜本轮验证 "+str(query_counts["VERIFIED"])+"｜历史验证复用(非实时) "+str(query_counts["STALE_VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜补查 "+str(query_counts["supplement_success"])+"/"+str(query_counts["supplement_attempts"])+"｜新增公开证据 "+str(query_counts["supplement_new_anchors"])+"｜熔断延后 "+str(query_counts["DEFERRED_CIRCUIT"])+"｜连接状态 "+json.dumps(coverage.get("_connection_circuits",{}))+"｜未预约")
     return verified,len(targets)
 
