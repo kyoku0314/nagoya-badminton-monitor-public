@@ -102,8 +102,15 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
     active=merge_cache(old,[],today)
     covered_pairs={(x["row"][1],x["row"][4]) for x in active}
     missing=wanted-covered_pairs
+    # Only today's unambiguous observations suppress independent refreshes.
+    current={(x['row'][1],x['row'][4]) for x in active if x['observed']==today}
+    pairs=defaultdict(set)
+    for x in active:
+        pairs[(x['row'][1],x['row'][4])].add(tuple(x['row'][2:4]))
+    current={p for p in current if len(pairs[p])==1}
+    missing=wanted-current
     if not missing:
-        print('MOBILE QUERY SKIPPED: all target pairs have cached evidence',flush=True)
+        print('MOBILE QUERY SKIPPED: all target pairs have current evidence',flush=True)
         return []
     hints=monitor_hints(snapshot,missing)
     attempts=coverage.get("_mobile_attempts",{})
@@ -174,7 +181,7 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
     hinted_dates=sorted((d for d in candidates if hints.get(d)),key=lambda d:(-scores[d],attempts.get(d,""),d))
     focused=list(dict.fromkeys(east_dates[:1]+hinted_dates+east_dates[1:]+valuable+retry_dates))[:5]
     # Reduce exploration budget when some target pairs already have evidence.
-    budget=min(7,max(2,len(missing)+1))
+    budget=7 if not (wanted & current) else min(7,max(2,len(missing)+1))
     chosen=list(dict.fromkeys(focused+ranked))[:budget]
     print("MOBILE TARGET PLAN",json.dumps({"east_direct":sorted(direct_east),"east_eligible":east_dates,
           "snapshot_eligible":hinted_dates,"focused":focused},ensure_ascii=False),flush=True)
