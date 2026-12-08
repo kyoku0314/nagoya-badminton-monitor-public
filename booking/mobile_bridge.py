@@ -134,10 +134,39 @@ def exact_auto_snapshot(snapshot,raw):
     if not isinstance(keys,list) or not all(isinstance(k,str) for k in keys): raise ValueError("invalid auto targets")
     return {k:r for k,r in (snapshot or {}).items() if "|".join((r["date"],normalized(r["venue"]),r["time"])) in keys}
 
+def evidence_gaps(today,old,anchors,verified,facility_names):
+    names=defaultdict(set)
+    for facility,name in facility_names:
+        names[facility].add(normalized(name))
+    mobile=defaultdict(set)
+    desktop=defaultdict(set)
+    for item in merge_cache(old,[],today):
+        _,name,facility,code,slot,_,_=item["row"]
+        mobile[(name,slot)].add((facility,code))
+        names[facility].add(name)
+    for facility,day,slot,code in anchors:
+        if len(names[facility])==1:
+            desktop[(next(iter(names[facility])),slot)].add((facility,code))
+    result={}
+    for name in ("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第2競技場","昭和SC第1競技場","昭和SC第2競技場","天白SC第1競技場","中村SC第1競技場"):
+        p=(name,"18:00-21:00")
+        m,d=mobile[p],desktop[p]
+        record=verified.get("|".join(p),{})
+        valid=record.get("revoked") is False and tuple(record.get("pair",[])) in m and m==d and len(m)==1
+        try:
+            valid=valid and 0<=(date.fromisoformat(today)-date.fromisoformat(record["verified_on"])).days<7
+        except (KeyError,ValueError,TypeError):
+            valid=False
+        result[name]={"mobile":len(m),"desktop":len(d),"historical":bool(valid),"conflict":len(m)>1 or len(d)>1 or bool(m and d and m!=d)}
+    return result
+
 def venue_priority(name,coverage,today):
     base={"東SC第1競技場":100,"瑞穂アリーナ第1競技場":75,"天白SC第2競技場":65,"昭和SC第1競技場":50,"昭和SC第2競技場":50,"天白SC第1競技場":45,"中村SC第1競技場":20}.get(name,30)
     last=coverage.get("_venue_last_probe",{}).get(name)
     age=min(14,max(0,(date.fromisoformat(today)-date.fromisoformat(last)).days)) if last else 14
+    gap=coverage.get('_venue_evidence_gaps',{}).get(name,{})
+    if gap.get('historical'): return 5+age
+    if gap and name.startswith(('瑞穂','天白','昭和')): base+=80
     return base+age*3
 
 def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=None,now=None,auto_targets=None,verified=None):
@@ -154,6 +183,7 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
         pairs[(x['row'][1],x['row'][4])].add(tuple(x['row'][2:4]))
     current={p for p in current if len(pairs[p])==1}
     verified=verified or {}
+    coverage['_venue_evidence_gaps']=evidence_gaps(today,old,anchors,verified,facility_names or [])
     confirmed={p for p in current if verified.get("|".join(p),{}).get("verified_on")==today and verified.get("|".join(p),{}).get("revoked") is False and tuple(verified["|".join(p)].get("pair",[])) in pairs[p]}
     missing=wanted-current
     raw=auto_targets
