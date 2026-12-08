@@ -179,6 +179,7 @@ def matrix_selftest():
         finally: browser.close()
 
 def targeted(history,catalog,names,menu_facilities=()):
+    import os
     from public_identity import extract,query
     from monitor import BASE
     from urllib.parse import urlsplit,unquote_to_bytes
@@ -516,7 +517,7 @@ def targeted(history,catalog,names,menu_facilities=()):
     if lost: raise RuntimeError("PUBLIC_ANCHOR_LOSS")
     print("IDENTITY SUMMARY",dict(query_counts),flush=True)
     try:
-        import os
+
         def simulated_timeout():
             raise HistoryReadError("SIMULATED_FINAL_HISTORY_TIMEOUT")
         final_history_check(history,simulated_timeout if os.environ.get("SIMULATE_FINAL_HISTORY_TIMEOUT")=="YES" else lambda: read_history_retry(attempts=2,diagnostic=True))
