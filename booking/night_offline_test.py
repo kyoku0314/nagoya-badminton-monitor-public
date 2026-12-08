@@ -8,7 +8,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from night_trigger import eligible, selftest, recheck, validate_state
 from public_snapshot import build, read_candidate
-from mobile_bridge import plan_days, exact_auto_snapshot, finish_night_tasks, shared_selftest, venue_priority, record_venue_probes
+from mobile_bridge import plan_days, exact_auto_snapshot, finish_night_tasks, shared_selftest, venue_priority, record_venue_probes, evidence_gaps
 
 def main():
     assert os.environ.get("BOOKING_MODE")=="OFF"
@@ -37,6 +37,15 @@ def main():
         confirmed={row["venue"]+"|"+row["time"]:{"verified_on":today,"revoked":False,"pair":["1401","05"]}}
         assert not plan_days(today,[],[evidence],{},[],snapshot=rows,now=now.timestamp(),auto_targets=json.dumps([key]),verified=confirmed)
         assert venue_priority(row["venue"],{},today)>venue_priority(other["venue"],{},today)
+        anchors=[("1401",row["date"],row["time"],"05")]
+        gaps=evidence_gaps(today,[evidence],anchors,confirmed,[("1401",row["venue"])])
+        assert gaps[row["venue"]]["historical"]
+        assert gaps[other["venue"]]["mobile"]==0
+        restored_gaps=json.loads(json.dumps({"_venue_evidence_gaps":gaps}))
+        assert venue_priority(other["venue"],restored_gaps,today)>venue_priority(row["venue"],restored_gaps,today)
+        conflict=evidence_gaps(today,[evidence],anchors+[("1401",row["date"],row["time"],"11")],confirmed,[("1401",row["venue"])])
+        assert conflict[row["venue"]]["conflict"] and not conflict[row["venue"]]["historical"]
+        print("PASS evidence gap priority and conflict exclusion")
         cov2={}
         record_venue_probes(cov2,today,[evidence["row"]],{row["date"]:"failed"})
         assert not cov2["_venue_last_probe"]
