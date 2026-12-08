@@ -543,12 +543,18 @@ def targeted(history,catalog,names,menu_facilities=()):
     print("IDENTITY COVERAGE",json.dumps({"fresh":verified,"historical_advisory":query_counts["STALE_VERIFIED"],"total_targets":len(targets),"booking_authorized":False}),flush=True)
     Path("public_evidence_checkpoint.ok").write_text("public-only")
     print("CONNECTION CIRCUITS",json.dumps(coverage.get("_connection_circuits",{})),flush=True)
+    from mobile_bridge import evidence_gaps
+    gaps=evidence_gaps(today.isoformat(),json.loads(mobile_path.read_text()),archive,verified_records,facility_names)
+    coverage["_venue_evidence_gaps"]=gaps
+    coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
+    totals={"historical":sum(g["historical"] for g in gaps.values()),"mobile_missing":sum(g["mobile"]==0 for g in gaps.values()),"desktop_missing":sum(g["desktop"]==0 for g in gaps.values()),"conflict":sum(g["conflict"] for g in gaps.values())}
+    print("VENUE GAP SUMMARY",json.dumps({"totals":totals,"venues":gaps,"last_probe":coverage.get("_venue_last_probe",{})},ensure_ascii=False),flush=True)
     venue_progress=[]
     for name in ("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第2競技場","昭和SC第1競技場","昭和SC第2競技場","天白SC第1競技場","中村SC第1競技場"):
         reports=[r for r in identity_reports if normalized(r["venue"])==name and r["slot"]=="18:00-21:00"]
         states=sorted({r["state"] for r in reports})
-        venue_progress.append(name+"｜"+("/".join(states) if states else "本轮未复核")+"｜评分 "+str(venue_priority(name,coverage,today.isoformat()))+"｜最近手机证据 "+coverage.get("_venue_last_probe",{}).get(name,"无"))
-    notify("📋 夜间场馆身份进度｜未预约\n"+"\n".join(venue_progress))
+        venue_progress.append(name+"｜"+("/".join(states) if states else "本轮未复核")+"｜累计 "+("有效历史" if gaps[name]["historical"] else "待补证")+"｜手机/电脑 "+str(gaps[name]["mobile"])+"/"+str(gaps[name]["desktop"])+"｜评分 "+str(venue_priority(name,coverage,today.isoformat()))+"｜最近手机证据 "+coverage.get("_venue_last_probe",{}).get(name,"无"))
+    notify("📋 夜间场馆身份进度｜未预约\n累计双端一致历史 "+str(totals["historical"])+"/7｜手机缺证 "+str(totals["mobile_missing"])+"｜电脑缺证 "+str(totals["desktop_missing"])+"｜冲突 "+str(totals["conflict"])+"\n"+"\n".join(venue_progress))
     auto_keys=json.loads(os.environ.get("NIGHT_AUTO_TARGETS") or "[]")
     if auto_keys:
         summary=[]
