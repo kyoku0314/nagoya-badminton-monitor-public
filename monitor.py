@@ -3,7 +3,7 @@ import datetime as dt
 import http.client
 import http.cookiejar
 import json
-from site_calendar import monitor_plan, year_end_closed
+from site_calendar import monitor_plan, query_days, query_end, year_end_closed
 from browser_fallback import BrowserSession
 import urllib.error
 import os
@@ -190,10 +190,12 @@ def main(*, snapshot_only=False):
     priority = set(old_failed) if isinstance(old_failed, list) else set()
     progress = Path("monitor_date_progress.json")
     attempts = json.loads(progress.read_text()) if progress.exists() else {}
-    dates = monitor_plan(now.date(), first.months, attempts, priority)
+    dates = monitor_plan(now, first.months, attempts, priority)
     horizon = len(dates)
     if not dates:
         raise RuntimeError("No supported dates in official month selector")
+    available_end = max(d for d in query_days(now) if d.month in first.months)
+    print(f"Monthly release policy end: {query_end(now)}; official months: {sorted(first.months)}; queryable through: {available_end}", flush=True)
 
     failed_dates = []
     for day in dates:
@@ -468,7 +470,7 @@ def main(*, snapshot_only=False):
                 "description": (summary if index == 0 else "") + details,
                 "color": color,
                 "url": booking_url,
-                "footer": {"text": f"更新：{format_date(dt.datetime.now(JST).date())} {dt.datetime.now(JST):%H:%M} JST · ⭐️ 重点区域 · 全区域 · 滚动查询至次月底 · 仅监控"}
+                "footer": {"text": f"更新：{format_date(dt.datetime.now(JST).date())} {dt.datetime.now(JST):%H:%M} JST · ⭐️ 重点区域 · 全区域 · 官网可查至 {available_end:%Y/%m/%d} · 远期轮询 · 仅监控"}
             }],
             "allowed_mentions": {"users": [discord_user_id]} if index == 0 and discord_user_id.isdigit() else {"parse": []}
         }

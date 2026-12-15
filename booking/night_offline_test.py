@@ -1,5 +1,5 @@
 """Offline integration of production gate, snapshot and mobile planner."""
-import json, os, sys, tempfile, threading
+import json, os, sys, tempfile, threading, subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -13,6 +13,8 @@ from mobile_bridge import plan_days, exact_auto_snapshot, finish_night_tasks, sh
 def main():
     assert os.environ.get("BOOKING_MODE")=="OFF"
     assert os.environ.get("BOOKING_SUBMIT")=="NO"
+    # Run the date-release regression in the existing offline CI entrypoint.
+    subprocess.run([sys.executable, str(Path(__file__).with_name("test_site_calendar.py"))], check=True)
     now=datetime(2026,12,8,1,tzinfo=timezone.utc)
     today="2026-12-08"
     row={"date":"2026-12-12","venue":"東SC第1競技場","time":"18:00-21:00"}

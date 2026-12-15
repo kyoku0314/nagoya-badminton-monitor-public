@@ -193,9 +193,10 @@ def targeted(history,catalog,names,menu_facilities=()):
     from zoneinfo import ZoneInfo
     bridge_selftest()
     from datetime import date,timedelta
-    today=datetime.now(ZoneInfo("Asia/Tokyo")).date()
+    now=datetime.now(ZoneInfo("Asia/Tokyo"))
+    today=now.date()
     targets=[target for target in targets if not year_end_closed(date.fromisoformat(target[0]))]
-    allowed_days={d.isoformat() for d in query_days(today, lead=2)}
+    allowed_days={d.isoformat() for d in query_days(now, lead=2)}
     from mobile_bridge import plan_days, import_shared, shared_selftest
     shared_selftest()
     from verified_history import retain,update,daily_reuse,selftest as verified_selftest

@@ -24,8 +24,8 @@ def main():
     attempted = json.loads(attempt_file.read_text())
     from datetime import datetime, timedelta, timezone
     from site_calendar import query_days
-    today = datetime.now(timezone(timedelta(hours=9))).date()
-    allowed = {day.isoformat() for day in query_days(today)}
+    now = datetime.now(timezone(timedelta(hours=9)))
+    allowed = {day.isoformat() for day in query_days(now)}
     local_seen = json.loads(Path("seen.json").read_text(encoding="utf-8"))
     local_failed = json.loads(Path("failed_dates.json").read_text(encoding="utf-8"))
     checked_path = Path("checked_dates_run.json")

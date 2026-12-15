@@ -26,7 +26,7 @@ def eligible(rows,state,now,verified=None,source=None):
     validate_state(state,now)
     if source and source in state.get("sources",{}): return [],"SOURCE_REPLAY"
     today=now.astimezone(timezone(timedelta(hours=9))).date()
-    allowed={d.isoformat() for d in query_days(today,lead=2) if (d-today).days<=30}
+    allowed={d.isoformat() for d in query_days(now,lead=2) if (d-today).days<=30}
     keys=sorted({r["date"]+"|"+norm(r["venue"])+"|"+r["time"] for r in rows.values() if r["date"] in allowed and norm(r["venue"]) in TARGETS and r["time"]=="18:00-21:00"})
     verified=verified or {}
     keys=[k for k in keys if not (verified.get(k.split("|",1)[1],{}).get("verified_on")==today.isoformat() and verified.get(k.split("|",1)[1],{}).get("revoked") is False)]
