@@ -6,7 +6,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from datetime import date, datetime, timedelta, timezone
-from site_calendar import JST, monitor_plan, query_days, query_end, year_end_closed
+from site_calendar import (JST, monitor_plan, query_days, query_end, year_end_closed,
+                           coverage_plan, coverage_stats, release_stamp)
 
 
 class CalendarTests(unittest.TestCase):
@@ -62,6 +63,75 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual({d for d in first + second if d.month == 2},
                          {date(2027, 2, day) for day in range(1, 29)})
         self.assertFalse(any(year_end_closed(d) for d in first + second))
+
+    def test_release_priority_resume_and_rotation(self):
+        now = datetime(2026, 12, 16, 8, 0, tzinfo=JST)
+        stamp = int(now.timestamp())
+        months = {12, 1, 2}
+        first = coverage_plan(now, months, {}, {}, set())
+        feb = [date(2027, 2, i) for i in range(1, 29)]
+        self.assertEqual(first[:28], feb)
+        self.assertNotIn(feb[0], coverage_plan(now, {12, 1}, {}, {}, set()))
+        attempted = {d.isoformat(): stamp for d in first[:10]}
+        successes = {d.isoformat(): stamp for d in first[:9]}
+        next_run = now + timedelta(minutes=15)
+        second = coverage_plan(next_run, months, attempted, successes, {feb[9].isoformat()})
+        self.assertEqual(second[:18], feb[10:])
+        self.assertIn(feb[9], second)
+        self.assertEqual(coverage_stats(next_run, months, successes)["new"], (9, 28))
+        self.assertFalse(coverage_stats(now, {12, 1}, {})["offered"])
+        self.assertEqual(release_stamp(datetime(2027, 1, 1, 8, tzinfo=JST)), stamp)
+        complete = {d.isoformat(): stamp for d in query_days(now)}
+        normal1 = coverage_plan(next_run, months, complete, complete, set())
+        updated = dict(complete, **{d.isoformat(): stamp+900 for d in normal1})
+        normal2 = coverage_plan(now+timedelta(minutes=30), months, updated, updated, set())
+        self.assertEqual(set(normal1+normal2), set(query_days(now)))
+
+    def test_success_persistence_and_ambiguous_result(self):
+        from save_monitor_state import merge_successes
+        from monitor import Parser, monitor_result_status
+        def status(message):
+            page = Parser()
+            page.feed("<p>空き検索結果</p><p>"+message+"</p>")
+            return monitor_result_status(page)
+        self.assertEqual(status("空き施設がないか、空き照会可能期間外です"), "ambiguous")
+        self.assertEqual(status("該当する施設はありません"), "confirmed")
+        self.assertEqual(status("異常"), "invalid")
+        self.assertEqual(merge_successes({"a": 100, "old": 1},
+                                        {"a": 90, "b": 120, "c": 130},
+                                        {"a", "b"}, {"a", "b", "c"}),
+                         {"a": 100, "b": 120})
+
+    def test_budget_defers_unattempted_and_retains_ambiguous(self):
+        import json, os, tempfile
+        from unittest.mock import patch
+        import monitor
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 16, 8, tzinfo=JST).astimezone(tz)
+        t = int(datetime(2026, 12, 16, 8, tzinfo=JST).timestamp())
+        calls = []
+        def fake_fetch(opener, path, fields=None):
+            if path == "sps04001":
+                return '<form name="user"><input name="syumoku" value="024"></form><select name="month"><option value="12">12</option><option value="01">1</option><option value="02">2</option></select>'
+            calls.append((fields["month"], fields["day"]))
+            return "<p>空き検索結果</p><p>" + ("該当する施設はありません" if len(calls)==1 else "空き施設がないか、空き照会可能期間外です") + "</p>"
+        original = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                os.chdir(tmp)
+                old = {"old": {"date":"2027-02-02","area":"東区","venue":"東SC","time":"18:00-21:00"}}
+                Path("seen.json").write_text(json.dumps(old))
+                with patch("socket.socket", side_effect=AssertionError("network prohibited")), patch.object(monitor,"BrowserSession",side_effect=AssertionError("browser prohibited")), patch.object(monitor.dt, "datetime", Clock), patch.object(monitor.time,"time", return_value=t), patch.object(monitor.time,"monotonic",side_effect=lambda: 601 if len(calls)>=2 else 0), patch.object(monitor.time,"sleep"), patch.object(monitor,"fetch",side_effect=fake_fetch), patch.object(monitor,"send_discord",return_value=True), patch.dict(os.environ,{"DISCORD_WEBHOOK_URL":"test","PUBLIC_VACANCY_EXPORT":"NO","BOOKING_SHARED_TEST":"NO"}):
+                    monitor.main()
+                self.assertEqual(calls,[("02","01"),("02","02")])
+                self.assertEqual(set(json.loads(Path("monitor_attempts_run.json").read_text())),{"2027-02-01","2027-02-02"})
+                self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),["2027-02-01"])
+                self.assertEqual(json.loads(Path("failed_dates.json").read_text()),["2027-02-02"])
+                self.assertEqual(json.loads(Path("seen.json").read_text()),old)
+            finally:
+                os.chdir(original)
 
     def test_annual_shutdown(self):
         for year in (2026, 2027, 2028):

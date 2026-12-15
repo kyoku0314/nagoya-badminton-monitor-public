@@ -51,6 +51,65 @@ def monitor_plan(now, months, attempts, failed):
     return sorted(selected, key=lambda day: (day.isoformat() not in failed, (day-today).days >= 30, day))
 
 
+def release_dates(now):
+    """Latest policy-opened month's full date set (including year rollover)."""
+    end = query_end(now)
+    return [d for d in query_days(now) if (d.year, d.month) == (end.year, end.month)]
+
+
+def release_stamp(now):
+    moment = jst_moment(now)
+    start = moment.replace(day=RELEASE_DAY, hour=8, minute=0, second=0, microsecond=0)
+    if moment < start:
+        start = (start.replace(day=1) - timedelta(days=1)).replace(day=RELEASE_DAY)
+    return int(start.timestamp())
+
+
+def coverage_plan(now, months, attempts, successes, failed):
+    """Reserve normal near/far coverage; first pass of a newly opened month goes first.
+    Already attempted gaps rotate with the oldest far dates to avoid starvation.
+    """
+    today = jst_moment(now).date()
+    days = [d for d in query_days(now) if d.month in months]
+    newest = set(release_dates(now)) & set(days)
+    opened = release_stamp(now)
+    pending = {d for d in newest if successes.get(d.isoformat(), 0) < opened}
+    first_pass = {d for d in pending if attempts.get(d.isoformat(), 0) < opened}
+    near = {d for d in days if (d-today).days < 30}
+    def age(d):
+        k = d.isoformat()
+        return (attempts.get(k, 0), k not in failed, successes.get(k, 0), d)
+    later = sorted(set(days)-near, key=age)
+    selected = near | set(later[:(len(later)+1)//2]) | first_pass
+    # A small extra retry allowance for unfinished release dates, without
+    # displacing the normal rotation or immediately repeating ambiguous pages.
+    retry_cutoff = jst_moment(now).timestamp() - 900
+    release_retries = sorted((d for d in pending-selected
+                              if attempts.get(d.isoformat(), 0) <= retry_cutoff), key=age)
+    selected.update(release_retries[:4])
+    return sorted(selected, key=lambda d: (
+        0 if d in first_pass else 1 if d in near else 2 if d in pending else 3,
+        age(d)))
+
+
+def coverage_stats(now, months, successes):
+    today = jst_moment(now).date()
+    stamp = jst_moment(now).timestamp()
+    days = [d for d in query_days(now) if d.month in months]
+    near = [d for d in days if (d-today).days < 30]
+    far = [d for d in days if (d-today).days >= 30]
+    newest = release_dates(now)
+    def fresh(ds, seconds):
+        return sum(0 <= stamp-successes.get(d.isoformat(), 0) <= seconds for d in ds)
+    return {
+        "near": (fresh(near, 900), len(near)),
+        "far": (fresh(far, 1800), len(far)),
+        "new": (sum(release_stamp(now) <= successes.get(d.isoformat(), 0) <= stamp
+                    for d in newest), len(newest)),
+        "offered": bool(newest and newest[0].month in months),
+    }
+
+
 def selftest():
     today = date(2026, 12, 7)
     failed = {"2026-12-14", "2027-01-20"}

@@ -5,7 +5,7 @@ import subprocess
 import time
 from pathlib import Path
 
-FILES = ("seen.json", "failed_dates.json", "monitor_date_progress.json")
+FILES = ("seen.json", "failed_dates.json", "monitor_date_progress.json", "monitor_date_success.json")
 
 def git(*args, check=True):
     return subprocess.run(["git", *args], check=check, text=True, capture_output=True)
@@ -15,6 +15,14 @@ def read_remote(name):
     if result.returncode:
         return [] if name == "failed_dates.json" else {}
     return json.loads(result.stdout)
+
+def merge_successes(previous, attempted, checked, allowed):
+    """Only confirmed results advance success time; old runs cannot regress it."""
+    merged = {d: stamp for d, stamp in previous.items() if d in allowed}
+    for d in set(checked) & set(attempted) & allowed:
+        merged[d] = max(merged.get(d, 0), attempted[d])
+    return merged
+
 
 def main():
     attempt_file = Path("monitor_attempts_run.json")
@@ -44,6 +52,7 @@ def main():
         current = {day for day, stamp in attempted.items() if day in allowed
                    and stamp >= progress.get(day, 0)}
         verified = local_checked & current
+        successes = merge_successes(read_remote("monitor_date_success.json"), attempted, local_checked, allowed)
         merged_seen = dict(remote_seen)
         if Path("snapshot_ready_run.json").exists():
             merged_seen = {k:v for k,v in remote_seen.items() if v.get("date") not in verified}
@@ -56,6 +65,7 @@ def main():
         Path("seen.json").write_text(json.dumps(merged_seen, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         Path("failed_dates.json").write_text(json.dumps(merged_failed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         Path("monitor_date_progress.json").write_text(json.dumps(progress, sort_keys=True, indent=2) + "\n")
+        Path("monitor_date_success.json").write_text(json.dumps(successes, sort_keys=True, indent=2) + "\n")
         git("add", *FILES)
         if git("diff", "--cached", "--quiet", check=False).returncode:
             committed = git("commit", "-m", "Update monitor state [skip ci]", check=False)

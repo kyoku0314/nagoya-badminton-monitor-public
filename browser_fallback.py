@@ -1,5 +1,6 @@
 """Fallback query using a real Chromium browser, without logging in or booking."""
 from playwright.sync_api import sync_playwright
+import time
 
 HOME = "https://www.net.city.nagoya.jp/sporec/index.html"
 SEARCH = "https://www.net.city.nagoya.jp/cgi-bin/sp/sps04001"
@@ -15,32 +16,41 @@ class BrowserSession:
         self.browser.close()
         self.playwright.stop()
 
-    def query(self, day, fields):
+    def query(self, day, fields, deadline=None):
+        def limit(milliseconds):
+            if deadline is None:
+                return milliseconds
+            remaining = int((deadline - time.monotonic()) * 1000)
+            if remaining <= 0:
+                raise TimeoutError("Monitor scan budget reached")
+            return min(milliseconds, remaining)
+        limit(1000)
         page = self.context.new_page()
         try:
-            page.set_default_timeout(20000)
-            page.goto(HOME, wait_until="domcontentloaded", timeout=40000)
+            page.set_default_timeout(limit(20000))
+            page.goto(HOME, wait_until="domcontentloaded", timeout=limit(40000))
             # Prefer the actual menu button visible on the homepage.
             link = page.get_by_role("link", name="利用日ごとの検索・予約")
             if not link.count():
                 link = page.locator('a:has(img[alt*="利用日ごと"]), a[href*="sps04001"]')
             if link.count():
-                link.first.click(timeout=15000)
+                link.first.click(timeout=limit(15000))
             else:
                 print("Homepage button not found; opening known search URL", flush=True)
-                page.goto(SEARCH, wait_until="domcontentloaded", timeout=40000)
-            page.locator('form[name="user"]').wait_for(state="attached", timeout=20000)
+                page.goto(SEARCH, wait_until="domcontentloaded", timeout=limit(40000))
+            page.locator('form[name="user"]').wait_for(state="attached", timeout=limit(20000))
             # The site's markup contains multiple forms; the visible date
             # selects are not necessarily descendants of form[name="user"].
             # Resolve visible controls globally rather than by form ancestry.
             for name in ("syumoku", "month", "day", "joken", "kyoyo1", "kyoyo2", "chiiki"):
+                page.set_default_timeout(limit(20000))
                 value = fields.get(name)
                 if value is None:
                     continue
                 candidates = page.locator(f'select[name="{name}"], input[name="{name}"]')
                 visible = candidates.filter(visible=True)
                 if name != "kyoyo2":
-                    visible.first.wait_for(state="visible", timeout=15000)
+                    visible.first.wait_for(state="visible", timeout=limit(15000))
                 if not visible.count():
                     if name == "kyoyo2":
                         continue
@@ -49,14 +59,15 @@ class BrowserSession:
                 tag = element.evaluate("(el) => el.tagName.toLowerCase()")
                 kind = element.get_attribute("type")
                 if tag == "select":
-                    element.select_option(value=str(value), timeout=5000)
+                    element.select_option(value=str(value), timeout=limit(5000))
                 elif kind in ("radio", "checkbox"):
                     option = page.locator(f'input[name="{name}"][value="{value}"]').filter(visible=True)
                     if not option.count():
                         raise RuntimeError(f"Option missing: {name}={value}")
-                    option.first.check(timeout=5000)
+                    option.first.check(timeout=limit(5000))
                 else:
-                    element.fill(str(value), timeout=5000)
+                    element.fill(str(value), timeout=limit(5000))
+            page.set_default_timeout(limit(20000))
             selected = page.evaluate("""() => Object.fromEntries(
                 ['syumoku','month','day','joken','kyoyo1','kyoyo2','chiiki'].map(n => {
                     const items = Array.from(document.querySelectorAll('[name="' + n + '"]'));
@@ -71,20 +82,20 @@ class BrowserSession:
                     raise RuntimeError(f"Selection mismatch: {name}={selected.get(name)} expected {fields.get(name)}")
             submit = page.locator('form[name="user"] input[name="button"]')
             if submit.count():
-                submit.first.click(timeout=12000)
+                submit.first.click(timeout=limit(12000))
             else:
                 page.evaluate("""() => document.forms['user'].submit()""")
             # A click can trigger a delayed navigation. Wait for the actual
             # results marker, not merely the previous page's load state.
             page.get_by_text("空き検索結果", exact=False).first.wait_for(
-                state="attached", timeout=15000
+                state="attached", timeout=limit(15000)
             )
-            page.wait_for_load_state("domcontentloaded", timeout=15000)
+            page.wait_for_load_state("domcontentloaded", timeout=limit(15000))
             return page.content()
         except Exception:
-            if page is not None:
+            if page is not None and (deadline is None or deadline-time.monotonic() > 6):
                 try:
-                    page.screenshot(path="browser_failure.png", full_page=True, timeout=5000)
+                    page.screenshot(path="browser_failure.png", full_page=True, timeout=limit(5000))
                     from pathlib import Path
                     Path("browser_failure.html").write_text(page.content(), encoding="utf-8")
                 except Exception as capture_error:

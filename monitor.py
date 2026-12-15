@@ -3,7 +3,7 @@ import datetime as dt
 import http.client
 import http.cookiejar
 import json
-from site_calendar import monitor_plan, query_days, query_end, year_end_closed
+from site_calendar import coverage_plan, coverage_stats, query_days, query_end, year_end_closed
 from browser_fallback import BrowserSession
 import urllib.error
 import os
@@ -16,6 +16,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 JST = dt.timezone(dt.timedelta(hours=9))
+SCAN_BUDGET_SECONDS = 600
+BROWSER_RESERVE_SECONDS = 90
 BASE = "https://www.net.city.nagoya.jp/cgi-bin/sp/"
 STATE = Path("seen.json")
 FAILED_STATE = Path("failed_dates.json")
@@ -119,6 +121,32 @@ def valid_results(page):
         "該当する施設がありません", "該当するデータがありません",
     ))
 
+def monitor_result_status(page):
+    if not valid_results(page):
+        return "invalid"
+    if "No." not in page.text and "空き施設がないか、空き照会可能期間外です" in " ".join(page.text):
+        return "ambiguous"
+    return "confirmed"
+
+
+def read_progress(path):
+    try:
+        data = Path(path).read_text()
+        result = json.loads(data)
+        if not isinstance(result, dict):
+            raise ValueError("not an object")
+        return {k: v for k, v in result.items() if isinstance(k, str)
+                and type(v) in (int, float) and 0 <= v <= time.time()}
+    except (OSError, ValueError):
+        return {}
+
+
+def persist_scan(attempted, verified, failed):
+    Path("monitor_attempts_run.json").write_text(json.dumps(attempted))
+    FAILED_STATE.write_text(json.dumps(failed, ensure_ascii=False, indent=2) + "\n")
+    CHECKED_STATE.write_text(json.dumps(sorted(verified), ensure_ascii=False, indent=2) + "\n")
+
+
 def log_unverified(page, day, source):
     # Record only short visible text to diagnose changing empty-result formats.
     excerpt = " ".join(page.text)[:350]
@@ -151,6 +179,9 @@ def send_discord(message, label):
 def main(*, snapshot_only=False):
     started = time.monotonic()
     now = dt.datetime.now(JST)
+    deadline = started + SCAN_BUDGET_SECONDS
+    def budget_left(seconds=0):
+        return time.monotonic() + seconds < deadline
     if year_end_closed(now.date()):
         print("Scheduled year-end closure (JST); skipping official site.")
         if not snapshot_only and 8 <= now.hour < 24 and os.environ.get("DISCORD_WEBHOOK_URL"):
@@ -188,9 +219,9 @@ def main(*, snapshot_only=False):
     except (ValueError, OSError):
         old_failed = []
     priority = set(old_failed) if isinstance(old_failed, list) else set()
-    progress = Path("monitor_date_progress.json")
-    attempts = json.loads(progress.read_text()) if progress.exists() else {}
-    dates = monitor_plan(now, first.months, attempts, priority)
+    attempts = read_progress("monitor_date_progress.json")
+    successes = read_progress("monitor_date_success.json")
+    dates = coverage_plan(now, first.months, attempts, successes, priority)
     horizon = len(dates)
     if not dates:
         raise RuntimeError("No supported dates in official month selector")
@@ -198,7 +229,13 @@ def main(*, snapshot_only=False):
     print(f"Monthly release policy end: {query_end(now)}; official months: {sorted(first.months)}; queryable through: {available_end}", flush=True)
 
     failed_dates = []
+    attempted = {}
+    ambiguous = set()
     for day in dates:
+        if not budget_left(20) or (http_cooldown and not budget_left(BROWSER_RESERVE_SECONDS)):
+            print("Scan budget reached; deferring untouched dates", flush=True)
+            break
+        attempted[day.isoformat()] = int(time.time())
         if current_month != (day.year, day.month):
             fields["month"] = day.strftime("%m")
             current_month = (day.year, day.month)
@@ -207,7 +244,7 @@ def main(*, snapshot_only=False):
         fields["kyoyo1nm"] = "夜間" if day.weekday() < 5 else "全供用"
         page = None
         for attempt in range(1 if http_cooldown else 2):
-            if http_cooldown:
+            if http_cooldown or not budget_left(12):
                 break
             try:
                 candidate = Parser()
@@ -228,7 +265,7 @@ def main(*, snapshot_only=False):
                 consecutive_http_failures += 1
                 if consecutive_http_failures >= 3:
                     http_cooldown = 3
-                if attempt == 0 and not http_cooldown:
+                if attempt == 0 and not http_cooldown and budget_left(22):
                     time.sleep(1)
                     jar.clear()
                     try:
@@ -249,12 +286,12 @@ def main(*, snapshot_only=False):
                         refresh_errors += 1
                         http_cooldown = max(http_cooldown, 3)
                         print(f"HTTP session refresh failed: {type(refresh_error).__name__}", flush=True)
-        if page is None:
+        if page is None and budget_left(BROWSER_RESERVE_SECONDS):
             print(f"Starting browser recovery for {day}", flush=True)
             try:
                 if browser_session is None:
                     browser_session = BrowserSession()
-                html = browser_session.query(day, fields)
+                html = browser_session.query(day, fields, deadline=deadline)
                 candidate = Parser()
                 candidate.feed(html)
                 if not valid_results(candidate):
@@ -267,7 +304,7 @@ def main(*, snapshot_only=False):
                 # HTTP form session before querying subsequent dates.
                 jar.clear()
                 try:
-                    refreshed = fetch_initial_form(opener, jar, attempts=1) if not http_cooldown else None
+                    refreshed = fetch_initial_form(opener, jar, attempts=1) if not http_cooldown and budget_left(12) else None
                 except (*NETWORK_ERRORS, RuntimeError):
                     refresh_errors += 1
                     http_cooldown = max(http_cooldown, 3)
@@ -292,8 +329,10 @@ def main(*, snapshot_only=False):
             failed_dates.append(day.isoformat())
             print(f"Skipped {day}; not marked empty", flush=True)
             continue
-        if not valid_results(page):
-            print(f"Warning: unverified empty results format for {day}; treating as failed", flush=True)
+        status = monitor_result_status(page)
+        if status != "confirmed":
+            print(f"Unconfirmed results for {day}: {status}; retaining prior evidence", flush=True)
+            if status == "ambiguous": ambiguous.add(day.isoformat())
             failed += 1
             failed_dates.append(day.isoformat())
             invalid_result_dates.append(day.isoformat())
@@ -310,10 +349,16 @@ def main(*, snapshot_only=False):
     # Give dates that failed during the main scan one final attempt after all dates.
     # Do not count a failed date as checked unless its results page is validated.
     retry_total = len(failed_dates)
+    retried = 0
     if failed_dates:
         print(f"Final retry for {len(failed_dates)} failed dates", flush=True)
         remaining = []
         for date_text in failed_dates:
+            if date_text in ambiguous or not budget_left(25):
+                remaining.append(date_text)
+                continue
+            retried += 1
+            attempted[date_text] = int(time.time())
             day = dt.date.fromisoformat(date_text)
             retry_fields = dict(fields)
             retry_fields.update(
@@ -347,10 +392,12 @@ def main(*, snapshot_only=False):
             except (*NETWORK_ERRORS, RuntimeError) as exc:
                 print(f"Final HTTP retry failed for {day}: {type(exc).__name__}", flush=True)
                 try:
+                    if not budget_left(BROWSER_RESERVE_SECONDS):
+                        raise RuntimeError("Scan budget prevents browser retry")
                     candidate = Parser()
                     if browser_session is None:
                         browser_session = BrowserSession()
-                    html = browser_session.query(day, retry_fields)
+                    html = browser_session.query(day, retry_fields, deadline=deadline)
                     candidate.feed(html)
                     if not valid_results(candidate):
                         log_unverified(candidate, day, "final browser")
@@ -362,7 +409,9 @@ def main(*, snapshot_only=False):
                     if browser_session is not None:
                         browser_session.close()
                         browser_session = None
-            if page is None:
+            if page is None or monitor_result_status(page) != "confirmed":
+                if page is not None and monitor_result_status(page) == "ambiguous":
+                    ambiguous.add(date_text)
                 remaining.append(date_text)
                 continue
             rows = parse_results(page.text, day)
@@ -376,6 +425,9 @@ def main(*, snapshot_only=False):
         failed_dates = remaining
     if browser_session is not None:
         browser_session.close()
+    deferred = horizon - len(attempted)
+    if not snapshot_only:
+        persist_scan(attempted, verified_dates, failed_dates)
     if identity_html:
         try:
             import sys
@@ -408,9 +460,6 @@ def main(*, snapshot_only=False):
         Path("booking_shared_run.json").write_text(json.dumps({"slots": list(found.values()), "verified_dates": sorted(verified_dates), "failed_dates": failed_dates, "date": now.date().isoformat(), "run_id": os.environ.get("GITHUB_RUN_ID"), "attempt": os.environ.get("GITHUB_RUN_ATTEMPT")}, ensure_ascii=False))
     if snapshot_only:
         return {"slots": list(found.values()), "verified_dates": sorted(verified_dates), "failed_dates": failed_dates, "date": now.date().isoformat()}
-    Path("monitor_attempts_run.json").write_text(json.dumps({d.isoformat(): int(now.timestamp()) for d in dates}))
-    FAILED_STATE.write_text(json.dumps(failed_dates, ensure_ascii=False, indent=2) + "\n")
-    CHECKED_STATE.write_text(json.dumps(sorted(verified_dates), ensure_ascii=False, indent=2) + "\n")
     print(f"Priority backlog for next run: {len(failed_dates)} dates", flush=True)
     new = {k:v for k,v in found.items() if k not in previous}
     removed = {k:v for k,v in previous.items() if v.get("date") in verified_dates and k not in found}
@@ -445,14 +494,25 @@ def main(*, snapshot_only=False):
                 else:
                     batches[-1] += prefix + "\n" + line
     batches = batches or [""]
-    color = 0xE6A23C if failed else 0x2ECC71
-    status = "⚠️" if failed else "🟢"
+    color = 0xE6A23C if failed or deferred else 0x2ECC71
+    status = "⚠️" if failed or deferred else "🟢"
     summary = f"{status} 查询成功 **{checked}/{horizon}** ｜失败 **{failed}**"
     summary += f"\n🏸 空场 **{len(found)}** ｜🆕 新增 **{len(new)}** ｜消失 **{len(removed)}**"
     elapsed = int(time.monotonic() - started)
     summary += f"\n⏱️ 查询耗时：**{elapsed // 60}分{elapsed % 60:02d}秒**"
     summary += f"\n📡 HTTP异常：{http_errors} ｜浏览器恢复：{browser_recovered} ｜会话刷新异常：{refresh_errors}"
-    summary += f"\n🔄 补查成功：**{retry_total - len(failed_dates)}/{retry_total}**" if retry_total else "\n🔄 无需补查"
+    summary += f"\n🔄 补查成功：**{retry_total - len(failed_dates)}/{retried}**" if retried else "\n🔄 本轮未补查"
+    # Use actual per-day success times, not scheduled/attempted dates.
+    observed = dict(successes)
+    observed.update({d: attempted[d] for d in verified_dates})
+    stats = coverage_stats(dt.datetime.now(JST), first.months, observed)
+    n, nt = stats["near"]
+    f, ft = stats["far"]
+    m, mt = stats["new"]
+    summary += f"\n📊 近30天（15分钟内）**{n}/{nt}** ｜远期（30分钟内）**{f}/{ft}**"
+    summary += f"\n🗓️ {query_end(now):%Y年%m月} 累计确认 **{m}/{mt}** ｜" + ("月份选项已开放" if stats["offered"] else "等待官网开放")
+    summary += f"\n⏳ 预算顺延 **{deferred}天** ｜开放/空场不明确 **{len(ambiguous)}天**"
+    print("COVERAGE", json.dumps(stats), "deferred", deferred, "ambiguous", len(ambiguous), flush=True)
     if removed:
         gone = sorted(removed.values(), key=lambda v: (v["date"], v["time"], v["venue"]))
         summary += "\n➖ 已不显示：" + "；".join(f"{format_date(dt.date.fromisoformat(v['date']))} {v['time']} {compact_venue(v)}" for v in gone[:5])
@@ -470,7 +530,7 @@ def main(*, snapshot_only=False):
                 "description": (summary if index == 0 else "") + details,
                 "color": color,
                 "url": booking_url,
-                "footer": {"text": f"更新：{format_date(dt.datetime.now(JST).date())} {dt.datetime.now(JST):%H:%M} JST · ⭐️ 重点区域 · 全区域 · 官网可查至 {available_end:%Y/%m/%d} · 远期轮询 · 仅监控"}
+                "footer": {"text": f"更新：{format_date(dt.datetime.now(JST).date())} {dt.datetime.now(JST):%H:%M} JST · ⭐️ 重点区域 · 全区域 · 官网月份选项至 {available_end:%Y/%m/%d} · 远期轮询 · 仅监控"}
             }],
             "allowed_mentions": {"users": [discord_user_id]} if index == 0 and discord_user_id.isdigit() else {"parse": []}
         }
