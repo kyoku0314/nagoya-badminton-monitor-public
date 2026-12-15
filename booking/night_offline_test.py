@@ -8,13 +8,102 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from night_trigger import eligible, selftest, recheck, validate_state
 from public_snapshot import build, read_candidate
-from mobile_bridge import plan_days, exact_auto_snapshot, finish_night_tasks, shared_selftest, venue_priority, record_venue_probes, evidence_gaps
+from mobile_bridge import plan_days, exact_auto_snapshot, finish_night_tasks, shared_selftest, venue_priority, record_venue_probes, evidence_gaps, slot_evidence_plan, order_desktop_targets, desktop_probe_allowed, record_slot_probe
+
+def slot_regression():
+    from datetime import date
+    night="18:00-21:00"; morning="09:00-12:00"
+    east="東SC第1競技場"; mizuho="瑞穂アリーナ第1競技場"; showa="昭和SC第2競技場"
+    today="2026-12-16"; future="2026-12-22"
+    names=[("1401",east),("0261",mizuho),("1502",showa)]
+    def evidence(name,facility,code,slot,stamp):
+        return {"source":"sps04002","observed":stamp,"row":[future,name,facility,code,slot,name,"test"]}
+    old=[evidence(east,"1401","05",night,"2026-12-15"),evidence(mizuho,"0261","11",night,"2026-12-14"),evidence(showa,"1502","02",morning,today)]
+    anchors=[["1401",future,night,"05"],["1502",future,night,"05"]]
+    verified={east+"|"+night:{"pair":["1401","05"],"verified_on":"2026-12-15","revoked":False}}
+    wanted={(n,night) for n in (east,mizuho,showa)}
+    plan=slot_evidence_plan(today,wanted,old,anchors,verified,names)
+    assert plan[east+"|"+night]["reuse"]
+    assert not plan[mizuho+"|"+night]["mobile_needed"] and plan[mizuho+"|"+night]["desktop_needed"]
+    assert plan[showa+"|"+night]["mobile_needed"] and not plan[showa+"|"+night]["desktop_needed"]
+    targets=[(future,n,night) for n in (east,showa,mizuho)]
+    assert order_desktop_targets(targets,plan,{},today)[0][1]==mizuho
+    snap={n:{"date":future,"venue":n,"time":night} for n in (east,mizuho,showa)}
+    auto=json.dumps([future+"|"+n+"|"+night for n in (east,mizuho,showa)])
+    cov={}
+    assert plan_days(today,targets,old,cov,anchors,names,snap,now=20000,auto_targets=auto,verified=verified)==[future]
+    assert not cov["_slot_evidence_state"][mizuho+"|"+night]["mobile_needed"]
+    due={east+"|"+night:dict(verified[east+"|"+night],verified_on="2026-12-10")}
+    renewal=slot_evidence_plan(today,{(east,night)},old,anchors,due,names)[east+"|"+night]
+    assert renewal["renewal_due"] and renewal["mobile_needed"] and not renewal["reuse"]
+    refreshed=old+[evidence(east,"1401","05",night,today)]
+    renewal=slot_evidence_plan(today,{(east,night)},refreshed,anchors,due,names)[east+"|"+night]
+    assert renewal["desktop_needed"] and not renewal["mobile_needed"]
+    expired=slot_evidence_plan("2026-12-23",{(east,night)},old,anchors,verified,names)[east+"|"+night]
+    assert expired["mobile_needed"] and not expired["reuse"]
+    bad=anchors+[["1401",future,morning,"05"]]
+    conflict=slot_evidence_plan(today,{(east,night)},old,bad,verified,names)[east+"|"+night]
+    assert conflict["conflict"] and conflict["mobile_needed"] and conflict["desktop_needed"] and not conflict["reuse"]
+    # An ambiguous facility name mapping may not be used to suppress verification.
+    ambiguous=slot_evidence_plan(today,{(east,night)},old,anchors,verified,names+[("1401","OTHER")])[east+"|"+night]
+    assert ambiguous["conflict"] and not ambiguous["reuse"]
+    cov={}
+    record_slot_probe(cov,today,showa,morning,"mobile")
+    record_slot_probe(cov,today,east,night,"desktop")
+    cov["_slot_desktop_attempt"]={mizuho+"|"+night:{"epoch":10000,"date":today},"天白SC第2競技場|"+night:{"epoch":10000,"date":today}}
+    restored=json.loads(json.dumps(cov))
+    assert showa+"|"+night not in restored["_slot_last_probe"]
+    assert not desktop_probe_allowed(restored,today,mizuho,night,11799)
+    assert desktop_probe_allowed(restored,today,mizuho,night,11800)
+    assert desktop_probe_allowed(restored,today,mizuho,morning,11799)
+    assert not desktop_probe_allowed(restored,today,"天白SC第2競技場",night,20000)
+    print("PASS slot-specific independent gap planning, dynamic ordering, day-6 renewal, conflict and persisted cooldown")
+
+
+def targeted_reuse_regression():
+    import menu_identity
+    from site_calendar import JST, query_days
+    today=datetime.now(JST).date()
+    stamp=today.isoformat()
+    future=query_days(today,lead=3)[0].isoformat()
+    night="18:00-21:00"; east="東SC第1競技場"; showa="昭和SC第2競技場"
+    history={(future,east,night):1,(future,showa,night):1}
+    old=[{"source":"sps04002","observed":stamp,"row":[future,east,"1401","05",night,east,"test"]}]
+    record={east+"|"+night:{"pair":["1401","05"],"verified_on":(today-timedelta(days=1)).isoformat(),"revoked":False,"booking_authorized":False}}
+    anchors=[["1401",future,night,"05"],["1502",future,night,"05"]]
+    previous=os.getcwd()
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            os.chdir(tmp)
+            from monitor_identity_export import build as build_shared
+            observed=datetime.now(JST)
+            for filename,data in (("public_mobile_evidence.json",[]),("public_anchor_archive.json",anchors),("public_verified_history.json",record),
+                                  ("public_monitor_identity.json",build_shared([old[0]["row"]],{future},observed)),
+                                  ("public_vacancy_snapshot.json",build([{"date":future,"venue":east,"time":night}],{future},observed))):
+                Path(filename).write_text(json.dumps(data))
+            with patch("socket.socket",side_effect=AssertionError("network prohibited")), patch.object(menu_identity,"sync_playwright",side_effect=AssertionError("browser prohibited")), patch.object(menu_identity,"read_history_retry",return_value=history), patch.object(menu_identity,"notify"), patch.dict(os.environ,{"NIGHT_AUTO_TARGETS":json.dumps([future+"|"+east+"|"+night]),"SIMULATE_FINAL_HISTORY_TIMEOUT":"NO"}):
+                assert menu_identity.targeted(history,{"venues":[]},set())==(0,2)
+            rows=json.loads(Path("public_target_identity.json").read_text())
+            assert all(not r["booking_authorized"] and not r["booking_identity_verified"] for r in rows)
+            assert {r["status"] for r in rows}=={"WAIT_MOBILE_EVIDENCE","DAILY_REUSE_NO_LIVE_AVAILABILITY"}
+            cov=json.loads(Path("public_probe_coverage.json").read_text())
+            assert cov["_last_identity_savings"]["desktop_targets_reused"]==2
+            assert cov["_last_identity_savings"]["shared_query_targets_saved"]==1
+            assert cov["_slot_last_probe"][east+"|"+night]["mobile"]==stamp
+            assert json.loads(Path("public_verified_history.json").read_text())==record
+            assert json.loads(Path("public_anchor_archive.json").read_text())==anchors
+        finally:
+            os.chdir(previous)
+    print("PASS production targeted desktop avoidance, no network, unchanged history and evidence")
+
 
 def main():
     assert os.environ.get("BOOKING_MODE")=="OFF"
     assert os.environ.get("BOOKING_SUBMIT")=="NO"
     # Run the date-release regression in the existing offline CI entrypoint.
     subprocess.run([sys.executable, str(Path(__file__).with_name("test_site_calendar.py"))], check=True)
+    slot_regression()
+    targeted_reuse_regression()
     now=datetime(2026,12,8,1,tzinfo=timezone.utc)
     today="2026-12-08"
     row={"date":"2026-12-12","venue":"東SC第1競技場","time":"18:00-21:00"}

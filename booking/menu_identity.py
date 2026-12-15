@@ -186,8 +186,7 @@ def targeted(history,catalog,names,menu_facilities=()):
     known=defaultdict(set)
     for e in catalog["venues"]:
         for sh,kyo,slot,raw,area in e["codes"]: known[normalized(raw)].add(slot)
-    priority={normalized(n):i for i,n in enumerate(("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第2競技場","昭和SC第2競技場","昭和SC第1競技場","天白SC第1競技場","中村SC第1競技場"))}
-    targets=sorted(((d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)]),key=lambda x:(priority.get(normalized(x[1]),99),x))
+    targets=sorted((d,n,t) for d,n,t in history if normalized(n) not in names or t not in known[normalized(n)])
     from mobile_bridge import cached_collect,bridge,selftest as bridge_selftest
     from datetime import datetime
     from zoneinfo import ZoneInfo
@@ -204,12 +203,22 @@ def targeted(history,catalog,names,menu_facilities=()):
     verified_selftest()
     verified_path=Path("public_verified_history.json")
     verified_records=json.loads(verified_path.read_text()) if verified_path.exists() else {}
+    # Recheck expiring verified history even if the catalog already knows the slot.
+    # Keep this limited to actual current account-history targets, never guessed IDs.
+    for target in history:
+        day,name,slot=target
+        item=verified_records.get(normalized(name)+"|"+slot,{})
+        if not item or day not in allowed_days or target in targets: continue
+        try: due=(today-date.fromisoformat(item["verified_on"])).days>=6
+        except (ValueError,KeyError,TypeError): due=True
+        if due or item.get("revoked"): targets.append(target)
     coverage_path=Path("public_probe_coverage.json")
     coverage=json.loads(coverage_path.read_text()) if coverage_path.exists() else {}
     archive_path=Path("public_anchor_archive.json")
     archive=json.loads(archive_path.read_text()) if archive_path.exists() else []
     mobile_path=Path("public_mobile_evidence.json")
     old_mobile=json.loads(mobile_path.read_text()) if mobile_path.exists() else []
+    pre_shared=old_mobile
     old_mobile=import_shared(old_mobile,today.isoformat())
     mobile_path.write_text(json.dumps(old_mobile,ensure_ascii=False,indent=2))
     # Planning only: include labels from the current public menu, not just the
@@ -225,10 +234,24 @@ def targeted(history,catalog,names,menu_facilities=()):
     snapshot_selftest()
     monitor_snapshot=load()
     print("MONITOR SNAPSHOT HINT ONLY",len(monitor_snapshot) if isinstance(monitor_snapshot,dict) else 0,flush=True)
-    from mobile_bridge import venue_priority
+    from mobile_bridge import (venue_priority, slot_evidence_plan, order_desktop_targets,
+                               record_slot_probe, exact_auto_snapshot, slot_priority, desktop_probe_allowed)
     focus_names=("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第2競技場","昭和SC第1競技場","昭和SC第2競技場","天白SC第1競技場","中村SC第1競技場")
     print("VENUE PRIORITY RESTORED",json.dumps({"scores":sorted([(n,venue_priority(n,coverage,today.isoformat())) for n in focus_names],key=lambda x:-x[1]),"last_probe":coverage.get("_venue_last_probe",{}),"mobile":len(old_mobile),"anchors":len(archive),"verified":len(verified_records)},ensure_ascii=False),flush=True)
-    days=plan_days(today.isoformat(),targets,old_mobile,coverage,archive,facility_names,monitor_snapshot,auto_targets=os.environ.get('NIGHT_AUTO_TARGETS'),verified=verified_records)
+    raw_auto=os.environ.get("NIGHT_AUTO_TARGETS")
+    wanted={(normalized(n),s) for _,n,s in targets}
+    mobile_scope=({(normalized(r["venue"]),r["time"]) for r in exact_auto_snapshot(monitor_snapshot,raw_auto).values()}
+                  if raw_auto else wanted)
+    prior_plan=slot_evidence_plan(today.isoformat(),mobile_scope,pre_shared,archive,verified_records,facility_names)
+    shared_plan=slot_evidence_plan(today.isoformat(),mobile_scope,old_mobile,archive,verified_records,facility_names)
+    mobile_reused=sum(not v["mobile_needed"] for v in shared_plan.values())
+    shared_reused=sum(prior_plan[k]["mobile_needed"] and not v["mobile_needed"] for k,v in shared_plan.items())
+    # Shared data is fresh anonymous linked evidence, not the vacancy hint itself.
+    for k,v in shared_plan.items():
+        if k in prior_plan and v["mobile_observed"] and v["mobile_observed"]!=prior_plan[k]["mobile_observed"]:
+            n,slot=k.split("|",1)
+            record_slot_probe(coverage,v["mobile_observed"],n,slot,"mobile")
+    days=plan_days(today.isoformat(),targets,old_mobile,coverage,archive,facility_names,monitor_snapshot,auto_targets=raw_auto,verified=verified_records)
     print("MOBILE ROTATION PLAN",json.dumps(days),flush=True)
     mobile_rows=cached_collect(days,today.isoformat(),coverage,monitor_snapshot)
     coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
@@ -248,7 +271,7 @@ def targeted(history,catalog,names,menu_facilities=()):
     diagnostics=[]
     identity_reports=[]
     calendar_cache={}
-    query_counts=Counter()
+    query_counts=Counter(mobile_evidence_reused=mobile_reused,shared_query_targets_saved=shared_reused)
     archive_path=Path('public_anchor_archive.json')
     archive=json.loads(archive_path.read_text()) if archive_path.exists() else []
     initial_anchors={tuple(row) for row in archive}
@@ -258,6 +281,11 @@ def targeted(history,catalog,names,menu_facilities=()):
     from connection_circuit import Circuit,CircuitOpen,selftest as circuit_selftest
     circuit_selftest()
     desktop_circuit=Circuit(coverage,"desktop",lambda:coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2)))
+    active_mobile=json.loads(mobile_path.read_text())
+    plans=slot_evidence_plan(today.isoformat(),wanted,active_mobile,archive,verified_records,facility_names)
+    targets=order_desktop_targets(targets,plans,coverage,today.isoformat())
+    coverage["_slot_evidence_state"]=plans
+    print("DESKTOP GAP ORDER",json.dumps([{"date":d,"venue":v,"slot":s,"score":slot_priority(normalized(v),s,coverage,today.isoformat(),plans),"plan":plans[normalized(v)+"|"+s]} for d,v,s in targets],ensure_ascii=False),flush=True)
     def facility_query(day,venue,slot):
         if not desktop_circuit.allow(): raise CircuitOpen("DESKTOP_COOLDOWN")
         from datetime import date
@@ -294,6 +322,7 @@ def targeted(history,catalog,names,menu_facilities=()):
                     else: route.abort()
                 ctx.route("**/*",intercept)
                 page=ctx.new_page()
+                page.set_default_timeout(25000)
                 started=time.monotonic()
                 page.on("requestfailed",lambda req: print("PUBLIC CONNECTION FAILURE",phase,urlsplit(req.url).path,req.failure,flush=True) if req.is_navigation_request() and req.url in (entry,result_url) else None)
                 page.goto(entry,wait_until="domcontentloaded",timeout=25000)
@@ -336,6 +365,12 @@ def targeted(history,catalog,names,menu_facilities=()):
                 # Capture public link wiring without clicking or interpreting positional arguments as IDs.
                 wiring=page.evaluate("""()=>({scripts:[...document.scripts].map(s=>({src:s.getAttribute("src"),inline:s.src?"":s.textContent})),forms:[...document.forms].map(f=>({action:f.getAttribute("action"),fields:[...f.elements].map(e=>e.name)}))})""")
                 calendar_cache[(day,normalized(venue))]=(cells,selected)
+                from identity_reconcile import public_pairs
+                raw_cells=[{"date":k[0],"slot":k[1],**v} for k,v in cells.items()]
+                for observed_slot in {k[1] for k in cells}:
+                    if public_pairs(raw_cells,observed_slot,selected):
+                        record_slot_probe(coverage,today.isoformat(),venue,observed_slot,"desktop")
+                coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
                 diagnostics.append({"cells":[{"date":k[0],"slot":k[1],**v} for k,v in sorted(cells.items())],"wiring":wiring})
                 Path("public_facility_form.json").write_text(json.dumps(diagnostics,ensure_ascii=False,indent=2))
                 html=page.content()
@@ -357,14 +392,56 @@ def targeted(history,catalog,names,menu_facilities=()):
     supplement_seen=set()
     public_verified=[]
     public_pending=[]
+    attempted_slots=set()
+    desktop_attempts=coverage.setdefault("_slot_desktop_attempt",{})
     for index,(day,venue,slot) in enumerate(targets):
+        slot_key=verified_key(venue,slot)
+        plan=slot_evidence_plan(today.isoformat(),{(normalized(venue),slot)},active_mobile,archive,verified_records,facility_names)[slot_key]
         reused=daily_reuse(verified_records,venue,slot,today.isoformat(),mobile_rows,archive)
+        if plan["conflict"] and reused!="CONFLICT":
+            reused=None
+        if not reused and plan["reuse"]:
+            reused=retain(verified_records,venue,slot,today.isoformat(),mobile_rows,archive)
+            if reused not in ("STALE_VERIFIED","CONFLICT"): reused=None
         if reused:
             query_counts[reused]+=1
+            query_counts["desktop_targets_reused"]+=1
             identity_reports.append(dict(date=day,venue=venue,slot=slot,state=reused,booking_authorized=False))
             public_pending.append((day,venue,slot,"DAILY_REUSE_NO_LIVE_AVAILABILITY"))
             print("DAILY IDENTITY REUSE",venue,slot,reused,flush=True)
             continue
+        if not plan["desktop_needed"]:
+            state="WAIT_MOBILE_EVIDENCE"
+            query_counts["desktop_targets_reused"]+=1
+            query_counts[state]+=1
+            identity_reports.append(dict(date=day,venue=venue,slot=slot,state=state,booking_authorized=False))
+            public_pending.append((day,venue,slot,state))
+            print("DESKTOP DEFERRED MOBILE GAP",venue,slot,flush=True)
+            continue
+        # Reuse only an actual in-run calendar window containing the requested slot.
+        key=(day,normalized(venue))
+        if key not in calendar_cache:
+            for (cached_day,cached_name),(cells,selected) in list(calendar_cache.items()):
+                if cached_name==key[1] and (day,slot) in cells:
+                    calendar_cache[key]=(cells,selected)
+                    break
+        if key not in calendar_cache:
+            if not desktop_circuit.allow():
+                state="DEFERRED_CIRCUIT"
+                query_counts[state]+=1
+                public_pending.append((day,venue,slot,state))
+                identity_reports.append(dict(date=day,venue=venue,slot=slot,state=state,booking_authorized=False))
+                continue
+            if slot_key in attempted_slots or not desktop_probe_allowed(coverage,today.isoformat(),venue,slot,time.time()):
+                query_counts["desktop_targets_cooldown"]+=1
+                state="DEFERRED_SLOT_COOLDOWN"
+                identity_reports.append(dict(date=day,venue=venue,slot=slot,state=state,booking_authorized=False))
+                public_pending.append((day,venue,slot,state))
+                print("DESKTOP SLOT COOLDOWN",venue,slot,flush=True)
+                continue
+            attempted_slots.add(slot_key)
+            desktop_attempts[slot_key]={"date":today.isoformat(),"epoch":time.time()}
+            coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
         try:
             key=(day,normalized(venue))
             if key not in calendar_cache:
@@ -393,7 +470,7 @@ def targeted(history,catalog,names,menu_facilities=()):
             target_forms=[f for x in target_cells for f in x.get("date_public_forms",[]) if f.get("sisetu")==selected and f.get("syumoku")=="024" and f.get("rimd")==day.replace("-","")]
             pp,conflict=structural_candidate(flat,slot,selected,day)
             # At most one fresh window per facility per run; stop on no new evidence.
-            if not conflict and (not pp or not bridge(mobile_rows,venue,slot,selected,pp)[1]) and normalized(venue) in {normalized(n) for n in ("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第1競技場","昭和SC第1競技場","昭和SC第2競技場")} and selected not in supplement_seen:
+            if not conflict and (not pp or (not anchors.get(slot) and not bridge(mobile_rows,venue,slot,selected,pp)[1])) and normalized(venue) in {normalized(n) for n in ("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第1競技場","昭和SC第1競技場","昭和SC第2競技場")} and selected not in supplement_seen:
                 from datetime import datetime
                 from zoneinfo import ZoneInfo
                 from identity_reconcile import supplement_plan
@@ -465,7 +542,7 @@ def targeted(history,catalog,names,menu_facilities=()):
                 print("SHOWA INDEPENDENT EVIDENCE",json.dumps({"venue":venue,"desktop_anchors":anchors,"mobile_slots":sorted({(r[4],r[2],r[3]) for r in mobile_rows if r[1]==normalized(venue)}),"target_slot":slot},ensure_ascii=False),flush=True)
             # Historical catalog is advisory, but contradictions block verification.
             if bp and fresh_bp and set(bp)!=set(fresh_bp): bridge_conflict=True
-            state="CONFLICT" if conflict or bridge_conflict else reconcile(pp,fresh_bp or bp,(day,venue,slot) in history,independent)
+            state="CONFLICT" if conflict or bridge_conflict or plan["conflict"] else reconcile(pp,fresh_bp or bp,(day,venue,slot) in history,independent)
             state=update(verified_records,venue,slot,state,pp,today.isoformat())
             print("MOBILE BRIDGE EVIDENCE",json.dumps({"venue":venue,"slot":slot,"fresh_pairs":fresh_bp,"independent":independent,"conflict":bridge_conflict},ensure_ascii=False),flush=True)
             identity_reports.append({"date":day,"venue":venue,"slot":slot,"public_pairs":pp,"booking_candidates":bp,"fresh_mobile_pairs":fresh_bp,"independent_bridge":independent,"state":state,"booking_authorized":False})
@@ -486,9 +563,6 @@ def targeted(history,catalog,names,menu_facilities=()):
                 if historical!="TIMEOUT": query_counts[historical]+=1
                 print("HISTORICAL IDENTITY",json.dumps({"venue":venue,"slot":slot,"state":historical,"booking_authorized":False},ensure_ascii=False),flush=True)
                 diagnostics.append({"historical_identity":{"venue":venue,"slot":slot,"state":historical,"booking_authorized":False}})
-            evidence_stats["linked_dates_for_target_slot"] = sorted({
-                c["date"] for c in flat if c["slot"] == slot and public_pairs([c], slot, selected)
-            })
             print("VENUE EVIDENCE",json.dumps({"venue":venue,"date":day,"slot":slot,"reason":failure},ensure_ascii=False),flush=True)
             public_pending.append((day,venue,slot,failure))
             continue
@@ -504,7 +578,7 @@ def targeted(history,catalog,names,menu_facilities=()):
     pending_verified=verified_records
     print("VERIFIED HISTORY",len(verified_records),flush=True)
     verified=query_counts['VERIFIED']
-    print("Public matrix targets inspected:",len(identity_reports),"of",len(targets),flush=True)
+    print("Public target dispositions:",len(identity_reports),"of",len(targets),flush=True)
     print("Fresh identity verification:",verified,"of",len(targets),flush=True)
     print("Historical advisory identities:",query_counts["STALE_VERIFIED"],flush=True)
     Path("public_target_identity.json").write_text(json.dumps(
@@ -547,6 +621,10 @@ def targeted(history,catalog,names,menu_facilities=()):
     from mobile_bridge import evidence_gaps
     gaps=evidence_gaps(today.isoformat(),json.loads(mobile_path.read_text()),archive,verified_records,facility_names)
     coverage["_venue_evidence_gaps"]=gaps
+    coverage["_slot_evidence_state"]=slot_evidence_plan(today.isoformat(),wanted|{(n,"18:00-21:00") for n in focus_names},json.loads(mobile_path.read_text()),archive,verified_records,facility_names)
+    savings={k:query_counts[k] for k in ("mobile_evidence_reused","shared_query_targets_saved","desktop_targets_reused","desktop_targets_cooldown","cache_hits")}
+    coverage["_last_identity_savings"]={"date":today.isoformat(),**savings}
+    print("IDENTITY QUERY SAVINGS",json.dumps(savings),flush=True)
     coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
     totals={"historical":sum(g["historical"] for g in gaps.values()),"mobile_missing":sum(g["mobile"]==0 for g in gaps.values()),"desktop_missing":sum(g["desktop"]==0 for g in gaps.values()),"conflict":sum(g["conflict"] for g in gaps.values())}
     print("VENUE GAP SUMMARY",json.dumps({"totals":totals,"venues":gaps,"last_probe":coverage.get("_venue_last_probe",{})},ensure_ascii=False),flush=True)
@@ -554,8 +632,9 @@ def targeted(history,catalog,names,menu_facilities=()):
     for name in ("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第2競技場","昭和SC第1競技場","昭和SC第2競技場","天白SC第1競技場","中村SC第1競技場"):
         reports=[r for r in identity_reports if normalized(r["venue"])==name and r["slot"]=="18:00-21:00"]
         states=sorted({r["state"] for r in reports})
-        venue_progress.append(name+"｜"+("/".join(states) if states else "本轮未复核")+"｜累计 "+("有效历史" if gaps[name]["historical"] else "待补证")+"｜手机/电脑 "+str(gaps[name]["mobile"])+"/"+str(gaps[name]["desktop"])+"｜评分 "+str(venue_priority(name,coverage,today.isoformat()))+"｜最近手机证据 "+coverage.get("_venue_last_probe",{}).get(name,"无"))
+        venue_progress.append(name+"｜"+("/".join(states) if states else "本轮未复核")+"｜累计 "+("有效历史" if gaps[name]["historical"] else "待补证")+"｜手机/电脑 "+str(gaps[name]["mobile"])+"/"+str(gaps[name]["desktop"])+"｜评分 "+str(slot_priority(name,"18:00-21:00",coverage,today.isoformat(),coverage["_slot_evidence_state"]))+"｜夜间手机/电脑证据 "+coverage.get("_slot_last_probe",{}).get(name+"|18:00-21:00",{}).get("mobile","无")+"/"+coverage.get("_slot_last_probe",{}).get(name+"|18:00-21:00",{}).get("desktop","无"))
     notify("📋 夜间场馆身份进度｜未预约\n累计双端一致历史 "+str(totals["historical"])+"/7｜手机缺证 "+str(totals["mobile_missing"])+"｜电脑缺证 "+str(totals["desktop_missing"])+"｜冲突 "+str(totals["conflict"])+"\n"+"\n".join(venue_progress))
+    notify("♻️ 补证查询复用｜未预约\n手机版有效证据复用目标 "+str(savings["mobile_evidence_reused"])+"（其中本轮监控共享补证 "+str(savings["shared_query_targets_saved"])+"）｜电脑版免重复查验目标 "+str(savings["desktop_targets_reused"])+"｜时段冷却延后 "+str(savings["desktop_targets_cooldown"])+"｜本轮日历缓存复用 "+str(savings["cache_hits"])+"\n以上为目标/缓存次数，不是估算的HTTP请求数量。")
     auto_keys=json.loads(os.environ.get("NIGHT_AUTO_TARGETS") or "[]")
     if auto_keys:
         summary=[]
@@ -564,7 +643,7 @@ def targeted(history,catalog,names,menu_facilities=()):
             states=[r["state"] for r in identity_reports if normalized(r["venue"])==venue and r["slot"]==slot]
             summary.append(day+" "+venue+" "+slot+"｜身份结果 "+("/".join(sorted(set(states))) or "未复核")+"｜手机版日期 "+("已计划" if day in days else "未计划"))
         notify("🔎 自动专项补证｜未预约\n"+"\n".join(summary)[:1500]+"\n本轮正式验证 "+str(query_counts["VERIFIED"])+"/"+str(len(targets)))
-    notify("🧪 只读身份诊断｜成功查询目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜本轮验证 "+str(query_counts["VERIFIED"])+"｜历史验证复用(非实时) "+str(query_counts["STALE_VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜补查 "+str(query_counts["supplement_success"])+"/"+str(query_counts["supplement_attempts"])+"｜新增公开证据 "+str(query_counts["supplement_new_anchors"])+"｜熔断延后 "+str(query_counts["DEFERRED_CIRCUIT"])+"｜连接状态 "+json.dumps(coverage.get("_connection_circuits",{}))+"｜未预约")
+    notify("🧪 只读身份诊断｜已处理目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜本轮验证 "+str(query_counts["VERIFIED"])+"｜历史验证复用(非实时) "+str(query_counts["STALE_VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜补查 "+str(query_counts["supplement_success"])+"/"+str(query_counts["supplement_attempts"])+"｜新增公开证据 "+str(query_counts["supplement_new_anchors"])+"｜熔断延后 "+str(query_counts["DEFERRED_CIRCUIT"])+"｜连接状态 "+json.dumps(coverage.get("_connection_circuits",{}))+"｜未预约")
     return verified,len(targets)
 
 def final_history_check(expected,reader):

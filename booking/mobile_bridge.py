@@ -148,7 +148,9 @@ def evidence_gaps(today,old,anchors,verified,facility_names):
         if len(names[facility])==1:
             desktop[(next(iter(names[facility])),slot)].add((facility,code))
     result={}
-    for name in ("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第2競技場","昭和SC第1競技場","昭和SC第2競技場","天白SC第1競技場","中村SC第1競技場"):
+    focus=("東SC第1競技場","瑞穂アリーナ第1競技場","天白SC第2競技場","昭和SC第1競技場","昭和SC第2競技場","天白SC第1競技場","中村SC第1競技場")
+    detailed=slot_evidence_plan(today,{(n,"18:00-21:00") for n in focus},old,anchors,verified,facility_names)
+    for name in focus:
         p=(name,"18:00-21:00")
         m,d=mobile[p],desktop[p]
         record=verified.get("|".join(p),{})
@@ -157,7 +159,8 @@ def evidence_gaps(today,old,anchors,verified,facility_names):
             valid=valid and 0<=(date.fromisoformat(today)-date.fromisoformat(record["verified_on"])).days<7
         except (KeyError,ValueError,TypeError):
             valid=False
-        result[name]={"mobile":len(m),"desktop":len(d),"historical":bool(valid),"conflict":len(m)>1 or len(d)>1 or bool(m and d and m!=d)}
+        conflict=detailed["|".join(p)]["conflict"]
+        result[name]={"mobile":len(m),"desktop":len(d),"historical":bool(valid and not conflict),"conflict":conflict}
     return result
 
 def venue_priority(name,coverage,today):
@@ -169,36 +172,121 @@ def venue_priority(name,coverage,today):
     if gap and name.startswith(('瑞穂','天白','昭和')): base+=80
     return base+age*3
 
+def slot_evidence_plan(today, wanted, old, anchors, verified, facility_names=()):
+    """Plan by exact facility name and slot; only independent linked evidence is reusable.
+    Archived desktop links have no observation timestamp: never invent one or use
+    a historical link as fresh availability. Renew on day 6, before the 7-day TTL.
+    """
+    active=merge_cache(old,[],today)
+    rows=[tuple(x["row"]) for x in active]
+    names=defaultdict(set)
+    mobile=defaultdict(set)
+    observed={}
+    desktop=defaultdict(set)
+    for facility,name in facility_names:
+        names[facility].add(normalized(name))
+    for item in active:
+        _,name,facility,code,slot,_,_=item["row"]
+        names[facility].add(name)
+        mobile[(name,slot)].add((facility,code))
+        observed[(name,slot)]=max(observed.get((name,slot),""),item["observed"])
+    for facility,day,slot,code in anchors:
+        if len(names[facility])==1:
+            desktop[(next(iter(names[facility])),slot)].add((facility,code))
+    def age(stamp):
+        try:
+            value=(date.fromisoformat(today)-date.fromisoformat(stamp)).days
+            return value if value>=0 else 999
+        except (ValueError,TypeError):
+            return 999
+    result={}
+    for name,slot in wanted:
+        key="|".join((name,slot))
+        m,d=mobile[(name,slot)],desktop[(name,slot)]
+        record=verified.get(key,{})
+        pair=tuple(record.get("pair",[]))
+        record_age=age(record.get("verified_on"))
+        mobile_age=age(observed.get((name,slot)))
+        candidates=m|d|({pair} if len(pair)==2 else set())
+        conflict=len(m)>1 or len(d)>1 or len(candidates)>1 or bool(record.get("revoked"))
+        for facility,code in candidates:
+            if len(names[facility])>1 or bridge(rows,name,slot,facility,[(facility,code)])[2]:
+                conflict=True
+            if any(a[0]==facility and ((a[2]==slot and a[3]!=code) or (a[2]!=slot and a[3]==code)) for a in anchors):
+                conflict=True
+        due=bool(record) and record_age>=6
+        mobile_needed=conflict or len(m)!=1 or mobile_age>=6 or (due and mobile_age>0)
+        reusable=not conflict and not mobile_needed and len(m)==1 and m==d and pair in m and record.get("revoked") is False and record_age<6
+        # When desktop is already anchored but mobile is missing, query only the
+        # mobile side first. Once mobile is usable, renew/verify on fresh desktop.
+        desktop_needed=conflict or len(d)!=1 or (not mobile_needed and not reusable)
+        result[key]={"mobile_needed":mobile_needed,"desktop_needed":desktop_needed,
+                     "reuse":reusable,"conflict":conflict,"renewal_due":due,
+                     "mobile":len(m),"desktop":len(d),
+                     "mobile_observed":observed.get((name,slot)),
+                     "verified_on":record.get("verified_on")}
+    return result
+
+
+def slot_priority(name,slot,coverage,today,plans):
+    key="|".join((name,slot))
+    p=plans.get(key,{})
+    if p.get("reuse"): return 0
+    last=coverage.get("_slot_last_probe",{}).get(key,{})
+    dates=[d for d in last.values() if isinstance(d,str)]
+    try: age=min(14,max(0,(date.fromisoformat(today)-date.fromisoformat(max(dates))).days)) if dates else 14
+    except ValueError: age=14
+    focus=90 if name.startswith(("瑞穂","天白","昭和")) else 30
+    return focus+age*2+60*bool(p.get("conflict"))+35*bool(p.get("renewal_due"))+15*bool(p.get("mobile_needed"))+15*bool(p.get("desktop_needed"))
+
+
+def record_slot_probe(coverage,today,name,slot,side):
+    if side not in ("mobile","desktop"): raise ValueError("invalid side")
+    stamp=coverage.setdefault("_slot_last_probe",{}).setdefault(normalized(name)+"|"+slot,{})
+    stamp[side]=max(today,stamp.get(side,""))
+
+
+def desktop_probe_allowed(coverage,today,name,slot,now):
+    previous=coverage.get("_slot_desktop_attempt",{}).get(normalized(name)+"|"+slot,{})
+    if now-previous.get("epoch",0)<1800: return False
+    return not (normalized(name) in ("中村SC第1競技場","天白SC第2競技場") and previous.get("date")==today)
+
+
+def order_desktop_targets(targets,plans,coverage,today):
+    def priority(target):
+        day,name,slot=target
+        n=normalized(name)
+        state=plans.get(n+"|"+slot,{})
+        return (not state.get("desktop_needed",True),-slot_priority(n,slot,coverage,today,plans),day,n,slot)
+    return sorted(targets,key=priority)
+
+
 def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=None,now=None,auto_targets=None,verified=None):
     now=time.time() if now is None else now
     start=date.fromisoformat(today)
     wanted={(normalized(n),s) for _,n,s in targets}
     active=merge_cache(old,[],today)
-    covered_pairs={(x["row"][1],x["row"][4]) for x in active}
-    missing=wanted-covered_pairs
-    # Only today's unambiguous observations suppress independent refreshes.
-    current={(x['row'][1],x['row'][4]) for x in active if x['observed']==today}
-    pairs=defaultdict(set)
-    for x in active:
-        pairs[(x['row'][1],x['row'][4])].add(tuple(x['row'][2:4]))
-    current={p for p in current if len(pairs[p])==1}
     verified=verified or {}
-    coverage['_venue_evidence_gaps']=evidence_gaps(today,old,anchors,verified,facility_names or [])
-    confirmed={p for p in current if verified.get("|".join(p),{}).get("verified_on")==today and verified.get("|".join(p),{}).get("revoked") is False and tuple(verified["|".join(p)].get("pair",[])) in pairs[p]}
-    missing=wanted-current
     raw=auto_targets
     if raw:
         snapshot=exact_auto_snapshot(snapshot,raw)
         exact={(normalized(r["venue"]),r["time"]) for r in snapshot.values()}
-        missing=exact-confirmed
+    else:
+        exact=wanted
+    plans=slot_evidence_plan(today,wanted|exact,active,anchors,verified,facility_names or [])
+    coverage["_slot_evidence_state"]=plans
+    coverage['_venue_evidence_gaps']=evidence_gaps(today,old,anchors,verified,facility_names or [])
+    missing={p for p in exact if plans["|".join(p)]["mobile_needed"]}
+    current=exact-missing
+    if raw:
         special=night_tasks(today,missing,coverage,snapshot,now)
         last=coverage.get("_mobile_probe_epoch",{})
         exact_dates={r["date"] for r in snapshot.values() if (normalized(r["venue"]),r["time"]) in missing}
-        chosen=sorted((d for d in special if d in exact_dates and d in diagnostic_days(today) and now-last.get(d,0)>=1800),key=lambda d:(-max(venue_priority(n,coverage,today) for n,s in special[d]),d))[:7]
+        chosen=sorted((d for d in special if d in exact_dates and d in diagnostic_days(today) and now-last.get(d,0)>=1800),key=lambda d:(-max(slot_priority(n,s,coverage,today,plans) for n,s in special[d]),d))[:7]
         print("NIGHT AUTO EXACT PLAN",json.dumps(chosen),flush=True)
         return chosen
     if not missing:
-        print('MOBILE QUERY SKIPPED: all target pairs have current evidence',flush=True)
+        print('MOBILE QUERY SKIPPED: all target pairs have reusable mobile evidence',flush=True)
         return []
     hints=monitor_hints(snapshot,missing)
     special=night_tasks(today,missing,coverage,snapshot,now)
@@ -223,15 +311,15 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
         names[x["row"][2]].add(x["row"][1])
     east=(normalized("東SC第1競技場"),"18:00-21:00")
     direct_east=set()
-    east_weekdays=set()
+    linked_weekdays=defaultdict(set)
     for d,n,s in targets:
-        if (normalized(n),s) in missing: scores[d]+=4
+        if (normalized(n),s) in missing: scores[d]+=4+slot_priority(normalized(n),s,coverage,today,plans)//4
     for facility,d,s,code in anchors:
         if len(names[facility])==1 and (next(iter(names[facility])),s) in missing:
-            scores[d]+=80 if facility=="1401" and s=="18:00-21:00" and code=="05" else 12
-            if facility=="1401" and code=="05" and (next(iter(names[facility])),s)==east:
-                direct_east.add(d)
-                east_weekdays.add(date.fromisoformat(d).weekday())
+            scores[d]+=30+slot_priority(next(iter(names[facility])),s,coverage,today,plans)//4
+            pair=(next(iter(names[facility])),s)
+            linked_weekdays[date.fromisoformat(d).weekday()].add(pair)
+            if pair==east: direct_east.add(d)
     candidates=sorted(diagnostic_days(today))
     # A successful empty result is not proof of closure; cool it down for one day.
     empty=coverage.get("_mobile_empty",{})
@@ -251,7 +339,7 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
     print("MONITOR HINT MATCH",json.dumps({"status":"NO_MATCH" if not hints else "ELIGIBLE" if any(d in eligible for d in hints) else "FILTERED","matched":{d:sorted(p) for d,p in hints.items()},"blocked":{d:blocked.get(d,"OUTSIDE_WINDOW") for d in hints if d not in eligible}},ensure_ascii=False),flush=True)
     candidates=eligible
     for d in candidates:
-        scores[d]+=sum(18 if n==east[0] else 8 for n,slot in nearby.get(d,set()))
+        scores[d]+=sum(8 for n,slot in nearby.get(d,set()))
     print("MOBILE EMPTY COOLDOWN",json.dumps(sorted(d for d in empty if empty[d]==today)),flush=True)
     weekdays=defaultdict(set)
     for d,n,s in targets:
@@ -262,13 +350,13 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
             weekdays[date.fromisoformat(d).weekday()].add((next(iter(names[facility])),s))
     # Public monitor hints are scheduling only, never identity evidence.
     for d,pairs in hints.items():
-        scores[d]+=sum(venue_priority(n,coverage,today) for n,s in pairs)
+        scores[d]+=sum(slot_priority(n,s,coverage,today,plans) for n,s in pairs)
     print("MONITOR HINTS",json.dumps({d:sorted(p) for d,p in hints.items() if d in candidates},ensure_ascii=False),flush=True)
     for d in candidates:
         weekday=date.fromisoformat(d).weekday()
         scores[d]+=len(weekdays[weekday])
-        # Past explicit East evening links guide exploration by weekday only.
-        if east in missing and weekday in east_weekdays: scores[d]+=16
+        # Actual historical linked cells guide exploration by weekday only.
+        scores[d]+=4*len(linked_weekdays[weekday])
     # Prefer untried dates; failed dates remain eligible after rotation.
     ranked=sorted(candidates,key=lambda d:(attempts.get(d,""),-scores[d],outcomes.get(d)=="ok",d))
     print("MOBILE EVIDENCE PRIORITIES",json.dumps({"missing":sorted(missing),"selected":[[d,scores[d]] for d in ranked[:7]]},ensure_ascii=False),flush=True)
@@ -276,13 +364,12 @@ def plan_days(today,targets,old,coverage,anchors,facility_names=None,snapshot=No
     retry_dates=sorted((d for d in candidates if outcomes.get(d)=="failed" and scores[d]>0),key=lambda d:(-scores[d],attempts.get(d,""),d))[:2]
     # Reserve up to five slots for evidence-bearing dates; retain exploration capacity.
     valuable=sorted((d for d in candidates if scores[d]>0),key=lambda d:(-scores[d],attempts.get(d,""),outcomes.get(d)=="ok",d))
-    # Reserve first request for explicit East evidence, then use positive
-    # public vacancy hints before lower-quality weekday guesses. No cooldown bypass.
+    # All live hints compete by exact slot priority; no venue gets a fixed first request.
     east_dates=sorted((d for d in candidates if east in hints.get(d,set()) or d in direct_east),
                       key=lambda d:(east not in hints.get(d,set()),-scores[d],attempts.get(d,""),d))
     hinted_dates=sorted((d for d in candidates if hints.get(d)),key=lambda d:(-scores[d],attempts.get(d,""),d))
     special_dates=sorted((d for d in candidates if d in special),key=lambda d:(-scores[d],d))
-    focused=list(dict.fromkeys(east_dates[:1]+special_dates+hinted_dates+east_dates[1:]+valuable+retry_dates))[:5]
+    focused=list(dict.fromkeys(hinted_dates+special_dates+valuable+retry_dates))[:5]
     # Reduce exploration budget when some target pairs already have evidence.
     budget=7 if not (wanted & current) else min(7,max(2,len(missing)+1))
     chosen=list(dict.fromkeys(focused+ranked))[:budget]
@@ -297,6 +384,7 @@ def record_venue_probes(coverage,today,fresh,outcomes):
     for row in fresh:
         if outcomes.get(row[0])=="ok":
             stamps[row[1]]=max(today,stamps.get(row[1],""))
+            record_slot_probe(coverage,today,row[1],row[4],"mobile")
     return stamps
 
 def cached_collect(days,today,coverage=None,snapshot=None):
@@ -520,10 +608,10 @@ def selftest():
     snap={"a":{"date":"2026-12-22","venue":showa,"time":night},
           "b":{"date":"2026-12-23","venue":east,"time":night}}
     planned=plan_days("2026-12-05",ts,[],{},linked,names,snap,now=20000)
-    assert planned[:2]==["2026-12-23","2026-12-22"]
+    assert planned[:2]==["2026-12-22","2026-12-23"]
     blocked={"_mobile_probe_epoch":{"2026-12-23":19000}}
     planned=plan_days("2026-12-05",ts,[],blocked,linked,names,snap,now=20000)
-    assert planned[:2]==["2026-12-20","2026-12-22"] and "2026-12-23" not in planned
+    assert planned[:2]==["2026-12-22","2026-12-20"] and "2026-12-23" not in planned
     assert reuse_after_failure("READ_TIMEOUT") and not reuse_after_failure("HTTP_403") and not reuse_after_failure("RuntimeError")
     print("OFFLINE SNAPSHOT TARGET AND SESSION RESET REGRESSION PASSED",flush=True)
     print("OFFLINE EAST DIRECT ANCHOR PRIORITY PASSED",flush=True)
