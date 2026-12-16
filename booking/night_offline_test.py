@@ -97,12 +97,32 @@ def targeted_reuse_regression():
     print("PASS production targeted desktop avoidance, no network, unchanged history and evidence")
 
 
+def mizuho_pilot_regression():
+    from mobile_bridge import mizuho_public_probe
+    d,n,s="2027-02-28","瑞穂アリーナ第1競技場","18:00-21:00"
+    today="2026-12-16"
+    old=[{"source":"sps04002","observed":today,"row":[d,n,"0261","05",s,n,"瑞穂区"]}]
+    names=[("0261",n)]
+    def plan(rows=old,anchors=(),verified=None,allowed=None,cov=None):
+        return mizuho_public_probe(today,rows,anchors,verified or {},names,{d} if allowed is None else allowed,cov or {},20000)
+    assert plan()==((d,n,s),("0261","05"))
+    assert not plan(rows=[])
+    assert not plan(allowed=set())
+    assert not plan(rows=[dict(old[0],observed="2026-12-09")])
+    assert not plan(anchors=[["0261",d,s,"05"]])
+    assert not plan(anchors=[["0261",d,s,"11"]])
+    assert not plan(cov={"_slot_desktop_attempt":{n+"|"+s:{"date":today,"epoch":19999}}})
+    assert not plan(rows=old+[dict(old[0],row=[d,n,"0261","11",s,n,"瑞穂区"])])
+    print("PASS exact Mizuho far-date public-only probe eligibility, conflict and cooldown")
+
+
 def main():
     assert os.environ.get("BOOKING_MODE")=="OFF"
     assert os.environ.get("BOOKING_SUBMIT")=="NO"
     # Run the date-release regression in the existing offline CI entrypoint.
     subprocess.run([sys.executable, str(Path(__file__).with_name("test_site_calendar.py"))], check=True)
     slot_regression()
+    mizuho_pilot_regression()
     targeted_reuse_regression()
     now=datetime(2026,12,8,1,tzinfo=timezone.utc)
     today="2026-12-08"
