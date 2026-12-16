@@ -310,7 +310,7 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
             heading = f"**{day_label(day)} · {hours_label(hours)}**"
             line = ""
             for name in venues:
-                combined = line+"；"+name if line else name
+                combined = line+"\n"+name if line else name
                 if line and len(combined)>650:
                     blocks.append(heading+"\n"+line)
                     line = name
