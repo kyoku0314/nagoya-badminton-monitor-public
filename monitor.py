@@ -1,5 +1,6 @@
 """Read-only Nagoya badminton availability monitor. No login or booking submission."""
 import datetime as dt
+from site_calendar import all_day_monitor, is_holiday
 import http.client
 import http.cookiejar
 import json
@@ -133,7 +134,7 @@ def result_rows(lines):
 def parse_results(lines, day):
     results = []
     for venue, area, h, m, j, n in result_rows(lines):
-        if day.weekday() >= 5 or (h*60+m <= 18*60 and j*60+n >= 21*60):
+        if all_day_monitor(day) or (h*60+m <= 18*60 and j*60+n >= 21*60):
             results.append({"date": day.isoformat(), "area": area, "venue": venue,
                             "time": f"{h:02}:{m:02}-{j:02}:{n:02}"})
     return results
@@ -250,7 +251,7 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         return ("⭐️ " if area in priority else "") + f"{area} · {v['venue']}"
     def day_label(value):
         day = dt.date.fromisoformat(value)
-        return f"{day:%m/%d}（星期{'一二三四五六日'[day.weekday()]}）"
+        return f"{day:%m/%d}（星期{'一二三四五六日'[day.weekday()]}）" + (" ㊗️祝日" if is_holiday(day) else "")
     def hours_label(hours):
         return hours.replace("～","–").replace("〜","–").replace("-","–")
 
@@ -457,7 +458,7 @@ def main(*, snapshot_only=False):
     desktop_info = None
 
     def requested(day, all_day=False):
-        whole = all_day or day.weekday() >= 5
+        whole = all_day or all_day_monitor(day)
         return dict(fields, month=day.strftime("%m"), day=day.strftime("%d"),
                     syumoku="024", joken="1", kyoyo1="07" if whole else "05",
                     kyoyo2="00", chiiki="20", button="照会", syumokunm="バドミントン",
@@ -583,7 +584,7 @@ def main(*, snapshot_only=False):
     # but alone does not prove the requested night slot is empty citywide.
     prior_dates={v.get("date") for v in previous.values()}
     wide_now=time.time()
-    candidates=sorted((d for d in pending if d.isoformat() in ambiguous and d.weekday()<5
+    candidates=sorted((d for d in pending if d.isoformat() in ambiguous and not all_day_monitor(d)
                        and wide_due(d.isoformat(),old_evidence,wide_now)),
                       key=lambda d:(d.isoformat() not in prior_dates,d))
     for day in candidates[:MAX_AMBIGUOUS_PROBES]:
