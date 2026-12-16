@@ -342,7 +342,7 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None):
             "target_dates":len(target_dates),"extra_cached_dates":len(info["dates"])-len(target_dates)},ensure_ascii=False),flush=True)
     # Only current target dates appear as supplemental vacancy alerts, to avoid
     # duplicating the normal mobile report. Extra dates remain cache evidence.
-    return {"venue":venue,**info,"dates":target_dates,
+    return {"venue":venue,**info,"dates":target_dates,"comparison_dates":info["dates"],
             "cached_dates":len(info["dates"]),"reused":reused}
 
 def report(info):
