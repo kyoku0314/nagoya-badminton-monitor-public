@@ -1,5 +1,6 @@
 """Bounded public desktop corroboration. No account, reservation, or result-link submission."""
 import datetime as dt
+from site_calendar import all_day_monitor, is_holiday
 import json
 import re
 import time
@@ -159,7 +160,7 @@ def merge_state(old, new, now):
     return merged
 
 def relevant_slots(day):
-    return SLOTS if day.weekday()>=5 else {"18:00-21:00"}
+    return SLOTS if all_day_monitor(day) else {"18:00-21:00"}
 
 def _candidates(ambiguous,today):
     return sorted(d for d in (dt.date.fromisoformat(v) for v in ambiguous if _date_key(v))
@@ -360,7 +361,7 @@ def report(info):
     positives = []
     for day, slots in dates.items():
         for slot, item in slots.items():
-            if item["status"] == "AVAILABLE" and (dt.date.fromisoformat(day).weekday()>=5 or slot=="18:00-21:00"):
+            if item["status"] == "AVAILABLE" and (all_day_monitor(dt.date.fromisoformat(day)) or slot=="18:00-21:00"):
                 positives.append(f"{day[5:]} {slot} {item['count']}面")
     line = (f"\n🖥️ 电脑版专项：{info['venue']}｜{len(dates)}个目标日有日历标记，其中{opened}天有公开时段结果（非全市确认）"
             f"｜本轮缓存{info.get('cached_dates',len(dates))}天")
