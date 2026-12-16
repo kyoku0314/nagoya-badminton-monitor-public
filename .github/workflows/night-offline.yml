@@ -9,6 +9,7 @@ on:
       - 'site_calendar.py'
       - 'monitor.py'
       - 'monitor_desktop.py'
+      - 'monitor_evidence.py'
       - 'browser_fallback.py'
       - 'save_monitor_state.py'
       - 'booking/test_site_calendar.py'

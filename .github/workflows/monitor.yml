@@ -6,6 +6,7 @@ on:
       - '.github/workflows/monitor.yml'
       - 'monitor.py'
       - 'monitor_desktop.py'
+      - 'monitor_evidence.py'
       - 'browser_fallback.py'
       - 'site_calendar.py'
       - 'save_monitor_state.py'

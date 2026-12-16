@@ -360,6 +360,93 @@ class CalendarTests(unittest.TestCase):
             self.assertNotIn(excluded,persisted[venue]["dates"])
             self.assertNotIn(beyond,persisted[venue]["dates"])
 
+    def test_monitor_explicit_range_and_ambiguous_identity(self):
+        from monitor import Parser, monitor_result_status
+        d=date(2027,2,8)
+        def status(body):
+            page=Parser()
+            page.feed("<p>空き検索結果</p>"+body)
+            return monitor_result_status(page,d)
+        self.assertEqual(status("<p>空き施設がないか、</p><span>空き照会可能期間外です</span>"),"ambiguous")
+        self.assertEqual(status("<p>空き照会可能期間外です。</p>"),"outside_range")
+        self.assertEqual(status('<p>空き施設がないか、空き照会可能期間外です</p><input type="hidden" name="ymd" value="20270209">'),"invalid")
+        self.assertEqual(status('<p>空き施設がないか、空き照会可能期間外です</p><input type="hidden" name="sy_cd" value="023">'),"invalid")
+
+    def test_diagnostic_sources_partition_without_inflating_confirmation(self):
+        from monitor_evidence import classify,counts,merge_state,wide_due
+        now=20000; today=date(2027,2,1)
+        d1,d2,d3,d4,d5,d6,d7,d8,d9=("2027-02-%02d"%d for d in range(8,17))
+        venue="東SC第1競技場"
+        zero={"status":"NO_VACANCY","count":0}
+        marker={"status":"UNPUBLISHED","count":None}
+        positive={"status":"AVAILABLE","count":2}
+        at={d:now for d in (d1,d2,d3,d4,d5,d6,d7,d8,d9)}
+        responded={d:now for d in at if d!=d9}
+        verified={d1,d2}
+        desk_state={venue:{"at":now-100,"calendar":{d5:{"18:00-21:00":dict(marker,at=now-100)},d6:{"18:00-21:00":dict(zero,at=now-1900)},d7:{"18:00-21:00":dict(positive,at=now-100)}}}}
+        current={"venue":venue,"at":now,"state":"EVIDENCE","dates":{d4:{"18:00-21:00":zero},d8:{"18:00-21:00":positive}}}
+        evidence=classify(at,responded,verified,{"row":{"date":d1}}, {d3,d4,d5,d6,d7,d8},{},{d3:now},{d3:now},desk_state,current,today,now)
+        self.assertEqual(evidence[d1]["reason"],"confirmed_matching")
+        self.assertEqual(evidence[d2]["reason"],"confirmed_empty")
+        self.assertEqual(evidence[d3]["reason"],"mobile_date_open")
+        self.assertEqual((evidence[d4]["reason"],evidence[d4]["source"]),("desktop_zero","desktop_current"))
+        self.assertEqual((evidence[d5]["reason"],evidence[d5]["source"]),("desktop_unpublished","desktop_cache"))
+        self.assertEqual(evidence[d6]["reason"],"ambiguous_unknown")
+        self.assertEqual((evidence[d7]["reason"],evidence[d7]["source"]),("desktop_available","desktop_cache"))
+        self.assertEqual((evidence[d8]["reason"],evidence[d8]["source"]),("desktop_available","desktop_current"))
+        self.assertEqual(evidence[d9]["reason"],"transport")
+        self.assertEqual(sum(counts(evidence).values()),len(at))
+        self.assertEqual(verified,{d1,d2})
+        self.assertFalse(wide_due(d3,evidence,now+1799))
+        self.assertTrue(wide_due(d3,evidence,now+1800))
+        new={d3:{"at":now+60,"evidence_at":now+60,"reason":"ambiguous_unknown","source":"mobile"}}
+        merged=merge_state(evidence,new,set(at),now+60)
+        self.assertEqual(merged[d3]["reason"],"ambiguous_unknown")
+        self.assertEqual(merged[d3]["wide_probe_at"],now)
+        self.assertEqual(merge_state(merged,evidence,set(at),now+60)[d3],merged[d3])
+
+    def test_wide_explicit_empty_confirms_but_daytime_only_does_not(self):
+        import json, os, tempfile
+        from unittest.mock import patch
+        import monitor
+        class Clock(datetime):
+            @classmethod
+            def now(cls,tz=None):
+                return cls(2026,12,16,8,tzinfo=JST).astimezone(tz)
+        t=int(Clock.now(JST).timestamp())
+        dates=[date(2027,2,d) for d in (8,9,10,11)]
+        def fake_fetch(opener,path,fields=None):
+            if path=="sps04001":
+                return '<form name="user"><input name="syumoku" value="024"></form><select name="month"><option value="02">2</option></select>'
+            day=fields["day"]
+            if day=="11" or (day=="08" and fields["kyoyo1"]=="07"):
+                body="<p>該当する施設はありません</p>"
+            elif day=="10":
+                body="<p>空き照会可能期間外です</p>"
+            elif day=="09" and fields["kyoyo1"]=="07":
+                body='<p>No.</p><p>施設</p><p>東SC第1競技場</p><p>地域</p><p>東区</p><p>供用区分</p><p>09:00–12:00</p><input type="hidden" name="ymd" value="20270209"><input type="hidden" name="sy_cd" value="024">'
+            else:
+                body="<p>空き施設がないか、空き照会可能期間外です</p>"
+            return "<p>空き検索結果</p>"+body
+        previous=os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                os.chdir(tmp)
+                old={"empty":{"date":"2027-02-08","venue":"東SC","area":"東区","time":"18:00-21:00"},
+                     "daytime":{"date":"2027-02-09","venue":"東SC","area":"東区","time":"18:00-21:00"},
+                     "outside":{"date":"2027-02-10","venue":"東SC","area":"東区","time":"18:00-21:00"}}
+                Path("seen.json").write_text(json.dumps(old))
+                with patch("socket.socket",side_effect=AssertionError("network prohibited")),patch.object(monitor.dt,"datetime",Clock),patch.object(monitor.time,"time",return_value=t),patch.object(monitor.time,"monotonic",return_value=100),patch.object(monitor.time,"sleep"),patch.object(monitor,"coverage_plan",return_value=dates),patch.object(monitor,"fetch",side_effect=fake_fetch),patch.object(monitor,"send_discord",return_value=True),patch.dict(os.environ,{"DISCORD_WEBHOOK_URL":"test","PUBLIC_VACANCY_EXPORT":"NO","PUBLIC_DESKTOP_MONITOR":"NO","BOOKING_SHARED_TEST":"NO"}):
+                    monitor.main()
+                evidence=json.loads(Path("monitor_date_evidence_run.json").read_text())
+                self.assertEqual(evidence["2027-02-08"]["reason"],"confirmed_empty")
+                self.assertEqual(evidence["2027-02-09"]["reason"],"mobile_date_open")
+                self.assertEqual(evidence["2027-02-10"]["reason"],"outside_range")
+                self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),["2027-02-08","2027-02-11"])
+                self.assertEqual(json.loads(Path("seen.json").read_text()),{k:v for k,v in old.items() if k!="empty"})
+            finally:
+                os.chdir(previous)
+
     def test_annual_shutdown(self):
         for year in (2026, 2027, 2028):
             last_open = date(year, 12, 28)

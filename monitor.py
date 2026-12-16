@@ -151,13 +151,23 @@ def valid_results(page):
     ))
 
 def monitor_result_status(page, day=None):
-    if not valid_results(page):
-        return "invalid"
-    if "No." not in page.text and "空き施設がないか、空き照会可能期間外です" in " ".join(page.text):
-        return "ambiguous"
+    # Validate any explicit result identity before accepting even an ambiguous
+    # response. The compound official message can span several HTML elements.
     if day is not None and page.result_dates and page.result_dates != {day.strftime("%Y%m%d")}:
         return "invalid"
     if page.result_sports and page.result_sports != {"024"}:
+        return "invalid"
+    compact="".join("".join(page.text).split())
+    if "空き検索結果" not in compact or "サービス時間外エラー画面" in compact:
+        return "invalid"
+    compound="空き施設がないか、空き照会可能期間外です"
+    if compound in compact:
+        return "invalid" if "No." in page.text else "ambiguous"
+    # Only an explicit standalone range message is a range result. Never infer
+    # closed/unpublished from the generic message or a desktop dash.
+    if any("".join(t.split()).rstrip("。")=="空き照会可能期間外です" for t in page.text):
+        return "invalid" if "No." in page.text else "outside_range"
+    if not valid_results(page):
         return "invalid"
     try:
         result_rows(page.text)
@@ -258,6 +268,9 @@ def main(*, snapshot_only=False):
     browser_until = 0
     http_ready = browser_session is None
     verified_dates, responded, ambiguous = set(), {}, set()
+    outside_range, mobile_open, wide_attempted = set(), {}, {}
+    from monitor_evidence import read_state as read_evidence, wide_due
+    old_evidence = read_evidence()
     identity_html = {}
     fields = dict(first.fields)
     try:
@@ -368,9 +381,16 @@ def main(*, snapshot_only=False):
         responded[key] = attempted[key]
         if status == "ambiguous":
             ambiguous.add(key)
+            outside_range.discard(key)
             print(f"Unconfirmed result for {day}: ambiguous; retaining prior evidence", flush=True)
             return False
+        if status == "outside_range":
+            outside_range.add(key)
+            ambiguous.discard(key)
+            print(f"Unconfirmed result for {day}: explicit outside query range; retaining prior evidence", flush=True)
+            return False
         ambiguous.discard(key)
+        outside_range.discard(key)
         rows = parse_results(page.text, day)
         for row in rows:
             found["|".join(row.values())] = row
@@ -406,21 +426,36 @@ def main(*, snapshot_only=False):
             pending.append(day)
         time.sleep(0.2)
 
-    # Recover unresolved weekdays using the wider public query only after the
-    # normal scan, bounded to four dates and preferring dates with old vacancies.
-    # A wider result with no matching night slots is not treated as a verified
-    # empty night search: only actual matching slots can confirm that date.
-    prior_dates = {v.get("date") for v in previous.values()}
-    candidates = sorted((d for d in pending if d.isoformat() in ambiguous and d.weekday()<5),
-                        key=lambda d: (d.isoformat() not in prior_dates, d))
+    # Bounded wide queries distinguish the compound message. A positive
+    # daytime row with exact public date/sport proves the date is queryable,
+    # but alone does not prove the requested night slot is empty citywide.
+    prior_dates={v.get("date") for v in previous.values()}
+    wide_now=time.time()
+    candidates=sorted((d for d in pending if d.isoformat() in ambiguous and d.weekday()<5
+                       and wide_due(d.isoformat(),old_evidence,wide_now)),
+                      key=lambda d:(d.isoformat() not in prior_dates,d))
     for day in candidates[:MAX_AMBIGUOUS_PROBES]:
-        if circuits_stopped or not budget_left(65 if desktop_enabled and len(ambiguous)>=3 else 35):
+        if circuits_stopped or not budget_left(65 if desktop_enabled and len(ambiguous)>=3 else 35) or time.monotonic()<min(http_until,browser_until):
             break
-        probes += 1
-        result = query(day, all_day=True)
-        if result is not None and result[0] == "confirmed" and parse_results(result[1].text, day):
-            if record(day, result):
-                alternate_confirmed += 1
+        probes+=1
+        key=day.isoformat()
+        wide_attempted[key]=int(time.time())
+        result=query(day,all_day=True)
+        if result is None:
+            continue
+        status,page,_=result
+        if status=="confirmed":
+            if parse_results(page.text,day) or not result_rows(page.text):
+                # A validated explicit all-day empty response also covers the
+                # narrower night filter; nonmatching daytime rows alone do not.
+                if record(day,result):
+                    alternate_confirmed+=1
+            elif page.result_dates=={day.strftime("%Y%m%d")} and page.result_sports=={"024"}:
+                responded[key]=attempted[key]
+                mobile_open[key]=attempted[key]
+                print(f"Wide public query confirmed date {day}, nonmatching hours only; night remains unconfirmed",flush=True)
+        else:
+            record(day,result)
 
     # Retry transport failures only. Ambiguous results are not network errors;
     # repeating the identical request immediately cannot prove an empty date.
@@ -445,6 +480,14 @@ def main(*, snapshot_only=False):
                 allowed_days={day.isoformat() for day in query_days(now) if day.month in first.months})
         except Exception as exc:
             print("DESKTOP_MONITOR_PROBE_FAILED",type(exc).__name__,flush=True)
+    from monitor_evidence import classify, counts as evidence_counts, report as evidence_report, RUN_STATE as evidence_path
+    from monitor_desktop import load_state as load_desktop_state
+    diagnostics=classify(attempted,responded,verified_dates,found,ambiguous,outside_range,mobile_open,
+                         wide_attempted,load_desktop_state() if desktop_enabled else {},desktop_info,now.date(),time.time())
+    diagnostic_counts=evidence_counts(diagnostics)
+    print("DATE_EVIDENCE",json.dumps(diagnostic_counts,ensure_ascii=False,sort_keys=True),
+          "desktop_current",sum(v["source"]=="desktop_current" for v in diagnostics.values()),
+          "desktop_cache",sum(v["source"]=="desktop_cache" for v in diagnostics.values()),flush=True)
     failed_dates = sorted(set(attempted)-verified_dates)
     checked = len(verified_dates)
     failed = len(failed_dates)
@@ -452,6 +495,7 @@ def main(*, snapshot_only=False):
     deferred = horizon - len(attempted)
     if not snapshot_only:
         persist_scan(attempted, verified_dates, failed_dates, responded)
+        evidence_path.write_text(json.dumps(diagnostics,ensure_ascii=False,sort_keys=True,indent=2)+'\n')
     if identity_html:
         try:
             import sys
@@ -521,7 +565,12 @@ def main(*, snapshot_only=False):
     color = 0xE6A23C if failed or deferred else 0x2ECC71
     status = "⚠️" if failed or deferred else "🟢"
     summary = f"{status} 官网响应 **{len(responded)}/{horizon}** ｜结果确认 **{checked}/{horizon}**"
-    summary += f"\n⚠️ 不明确 **{len(ambiguous)}** ｜连接/页面异常 **{transport_failed}** ｜未执行 **{deferred}**"
+    summary += f"\n⚠️ 不明确 **{len(ambiguous)}** ｜明确范围外 **{len(outside_range)}** ｜连接/页面异常 **{transport_failed}** ｜未执行 **{deferred}**"
+    summary += evidence_report(diagnostics)
+    policy_days=query_days(now)
+    excluded_count=(query_end(now)-now.date()).days+1-len(policy_days)
+    unavailable_month_count=sum(day.month not in first.months for day in policy_days)
+    summary += f"\n📅 系统年末年初休止排除 {excluded_count}天｜月份选项未提供 {unavailable_month_count}天"
     summary += f"\n🏸 空场 **{len(found)}** ｜🆕 新增 **{len(new)}** ｜消失 **{len(removed)}**"
     elapsed = int(time.monotonic() - started)
     summary += f"\n⏱️ 查询耗时：**{elapsed // 60}分{elapsed % 60:02d}秒**"
@@ -589,13 +638,14 @@ def main(*, snapshot_only=False):
                       f"- Confirmed results: {checked}\n- Ambiguous dates: {len(ambiguous)}\n"
                       f"- Connection/page failures: {transport_failed}\n- Deferred: {deferred}\n"
                       f"- New matching slots: {len(new)}\n- Booking: disabled\n")
+            out.write("- Date evidence classification: "+json.dumps(diagnostic_counts,ensure_ascii=False,sort_keys=True)+"\n")
             if desktop_info:
                 out.write(f"- Desktop supplemental probe: {desktop_info['venue']}, {desktop_info['state']}, {len(desktop_info['dates'])} dates (not full-city coverage)\n")
     if webhook and not report_sent:
         raise RuntimeError("Discord monitoring report delivery failed")
     if checked < horizon/2:
         print(f"::warning::Low confirmed monitor coverage: {checked}/{horizon}; "
-              f"responses {len(responded)}, ambiguous {len(ambiguous)}, transport failed {transport_failed}, deferred {deferred}", flush=True)
+              f"responses {len(responded)}, ambiguous {len(ambiguous)}, explicit outside range {len(outside_range)}, transport failed {transport_failed}, deferred {deferred}", flush=True)
     if checked == 0:
         raise RuntimeError("No confirmed monitor result; marking workflow unsuccessful")
 
