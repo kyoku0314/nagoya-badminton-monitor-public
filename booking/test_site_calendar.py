@@ -184,6 +184,41 @@ class CalendarTests(unittest.TestCase):
             finally:
                 os.chdir(previous)
 
+    def test_circuit_half_open_resumes_scan(self):
+        import json, os, tempfile, urllib.error
+        from unittest.mock import patch, MagicMock
+        import monitor
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 16, 8, tzinfo=JST).astimezone(tz)
+        t = int(Clock.now(JST).timestamp())
+        clock = [100.0]
+        dates = [date(2027,2,i) for i in (1,2,3,4)]
+        calls = []
+        def fake_fetch(opener,path,fields=None):
+            if path == "sps04001":
+                return '<form name="user"><input name="syumoku" value="024"></form><select name="month"><option value="02">2</option></select>'
+            calls.append(fields["day"])
+            if len(calls)<=2:
+                raise urllib.error.URLError(TimeoutError())
+            return "<p>空き検索結果</p><p>該当する施設はありません</p>"
+        browser = MagicMock()
+        browser.query.side_effect = TimeoutError("simulated")
+        previous = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                os.chdir(tmp)
+                with patch("socket.socket",side_effect=AssertionError("network prohibited")), patch.object(monitor,"BrowserSession",return_value=browser), patch.object(monitor.dt,"datetime",Clock), patch.object(monitor.time,"time",side_effect=lambda:t+clock[0]-100), patch.object(monitor.time,"monotonic",side_effect=lambda:clock[0]), patch.object(monitor.time,"sleep",side_effect=lambda delay:clock.__setitem__(0,clock[0]+delay)), patch.object(monitor,"coverage_plan",return_value=dates), patch.object(monitor,"fetch",side_effect=fake_fetch), patch.object(monitor,"send_discord",return_value=True), patch.dict(os.environ,{"DISCORD_WEBHOOK_URL":"test","PUBLIC_VACANCY_EXPORT":"NO","BOOKING_SHARED_TEST":"NO"}):
+                    monitor.main()
+                self.assertEqual(calls, ["01","02","03","04","01","02"])
+                self.assertEqual(browser.query.call_count,2)
+                self.assertGreaterEqual(clock[0],160)
+                self.assertEqual(set(json.loads(Path("checked_dates_run.json").read_text())), {d.isoformat() for d in dates})
+                self.assertEqual(json.loads(Path("failed_dates.json").read_text()),[])
+            finally:
+                os.chdir(previous)
+
     def test_direct_browser_entry_prefers_public_search(self):
         from browser_fallback import BrowserSession, SEARCH, HOME
         from unittest.mock import MagicMock

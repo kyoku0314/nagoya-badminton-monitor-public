@@ -19,6 +19,7 @@ JST = dt.timezone(dt.timedelta(hours=9))
 SCAN_BUDGET_SECONDS = 600
 BROWSER_QUERY_SECONDS = 25
 CHANNEL_COOLDOWN_SECONDS = 60
+MAX_CIRCUIT_RECOVERY_PAUSES = 2
 MAX_FINAL_RETRIES = 4
 MAX_AMBIGUOUS_PROBES = 4
 BASE = "https://www.net.city.nagoya.jp/cgi-bin/sp/"
@@ -285,6 +286,8 @@ def main(*, snapshot_only=False):
     probes = 0
     alternate_confirmed = 0
     circuits_stopped = False
+    circuit_pauses = 0
+    circuit_wait_seconds = 0
 
     def requested(day, all_day=False):
         whole = all_day or day.weekday() >= 5
@@ -379,10 +382,23 @@ def main(*, snapshot_only=False):
         if not budget_left(25):
             print("Scan budget reached; deferring untouched dates", flush=True)
             break
-        if time.monotonic() < min(http_until, browser_until):
-            print("Both public query channels cooling down; deferring untouched dates", flush=True)
-            circuits_stopped = True
-            break
+        pause = max(0, min(http_until, browser_until)-time.monotonic())
+        if pause:
+            # Wait for the earliest half-open channel instead of abandoning the
+            # scan on a short outage. Bound total pauses and keep query/report time.
+            if circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES or not budget_left(pause+BROWSER_QUERY_SECONDS+20):
+                print("Both public query channels cooling down; deferring untouched dates", flush=True)
+                circuits_stopped = True
+                break
+            circuit_pauses += 1
+            circuit_wait_seconds += int(pause+0.999)
+            print(f"Both public query channels cooling down; recovery probe in {pause:.1f}s", flush=True)
+            time.sleep(pause+0.05)
+            if time.monotonic() < min(http_until, browser_until):
+                print("Recovery clock did not reach cooldown expiry; deferring untouched dates", flush=True)
+                circuits_stopped = True
+                break
+            print("Public query circuit half-open; resuming scan", flush=True)
         result = query(day)
         if not record(day, result) and day.isoformat() in attempted:
             pending.append(day)
@@ -500,6 +516,7 @@ def main(*, snapshot_only=False):
     summary += f"\n⏱️ 查询耗时：**{elapsed // 60}分{elapsed % 60:02d}秒**"
     summary += f"\n📡 HTTP异常：{http_errors} ｜浏览器响应：{browser_recovered} ｜浏览器异常：{browser_errors} ｜会话刷新异常：{refresh_errors}"
     summary += f"\n🔄 网络补查确认：{retry_success}/{retried} ｜全天交叉查询确认：{alternate_confirmed}/{probes}"
+    summary += f"\n🛡️ 熔断恢复探测：{circuit_pauses}次 ｜冷却等待：{circuit_wait_seconds}秒"
     # Use actual per-day success times, not scheduled/attempted dates.
     observed = dict(successes)
     observed.update({d: attempted[d] for d in verified_dates})
@@ -513,7 +530,7 @@ def main(*, snapshot_only=False):
     summary += f"\n📶 近30天响应 **{response_stats['near'][0]}/{nt}** ｜远期响应 **{response_stats['far'][0]}/{ft}**"
     summary += f"\n🗓️ {query_end(now):%Y年%m月} 累计确认 **{m}/{mt}** ｜响应 **{response_stats['new'][0]}/{mt}** ｜" + ("月份选项已开放（非所有日期已确认）" if stats["offered"] else "等待官网开放")
     summary += f"\n⏳ 预算顺延 **{deferred}天** ｜开放/空场不明确 **{len(ambiguous)}天**"
-    print("COVERAGE", json.dumps(stats), "RESPONSE_COVERAGE", json.dumps(response_stats), "deferred", deferred, "ambiguous", len(ambiguous), "transport", transport_failed, flush=True)
+    print("COVERAGE", json.dumps(stats), "RESPONSE_COVERAGE", json.dumps(response_stats), "deferred", deferred, "ambiguous", len(ambiguous), "transport", transport_failed, "recovery_pauses", circuit_pauses, "recovery_wait_seconds", circuit_wait_seconds, flush=True)
     if removed:
         gone = sorted(removed.values(), key=lambda v: (v["date"], v["time"], v["venue"]))
         summary += "\n➖ 已不显示：" + "；".join(f"{format_date(dt.date.fromisoformat(v['date']))} {v['time']} {compact_venue(v)}" for v in gone[:5])

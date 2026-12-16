@@ -4,6 +4,10 @@ on:
   push:
     paths:
       - '.github/workflows/monitor.yml'
+      - 'monitor.py'
+      - 'browser_fallback.py'
+      - 'site_calendar.py'
+      - 'save_monitor_state.py'
   workflow_dispatch:
     inputs:
       test_discord_only:
