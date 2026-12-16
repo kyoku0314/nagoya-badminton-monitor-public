@@ -139,3 +139,19 @@ def selftest():
 
 if __name__ == "__main__":
     selftest()
+
+
+# Official Cabinet Office published holidays, including statutory substitute days.
+# https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html
+HOLIDAYS = {
+    2026: "01-01 01-12 02-11 02-23 03-20 04-29 05-03 05-04 05-05 05-06 07-20 08-11 09-21 09-22 09-23 10-12 11-03 11-23",
+    2027: "01-01 01-11 02-11 02-23 03-21 03-22 04-29 05-03 05-04 05-05 07-19 08-11 09-20 09-23 10-11 11-03 11-23",
+}
+
+def is_holiday(day):
+    return day.strftime("%m-%d") in HOLIDAYS.get(day.year, "").split()
+
+def all_day_monitor(day):
+    # Conservative full-day scan for years not yet in the published snapshot.
+    return day.weekday() >= 5 or day.year not in HOLIDAYS or is_holiday(day)
+
