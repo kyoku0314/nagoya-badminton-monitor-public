@@ -1,11 +1,4 @@
 {
-  "2026-12-16": {
-    "at": 1797432722,
-    "evidence_at": 1797432722,
-    "reason": "confirmed_matching",
-    "source": "mobile",
-    "wide_probe_at": 1797384320
-  },
   "2026-12-17": {
     "at": 1797432884,
     "evidence_at": 1797432884,
@@ -13,9 +6,9 @@
     "source": "mobile"
   },
   "2026-12-18": {
-    "at": 1797432989,
-    "evidence_at": 1797432989,
-    "reason": "mobile_date_open",
+    "at": 1797433222,
+    "evidence_at": 1797433222,
+    "reason": "transport",
     "source": "mobile",
     "wide_probe_at": 1797432980
   },
@@ -59,8 +52,8 @@
     "wide_probe_at": 1797433017
   },
   "2026-12-25": {
-    "at": 1797432662,
-    "evidence_at": 1797432662,
+    "at": 1797433109,
+    "evidence_at": 1797433109,
     "reason": "ambiguous_unknown",
     "source": "mobile",
     "wide_probe_at": 1797404163
@@ -173,8 +166,8 @@
     "source": "mobile"
   },
   "2027-01-18": {
-    "at": 1797432660,
-    "evidence_at": 1797432660,
+    "at": 1797433105,
+    "evidence_at": 1797433105,
     "reason": "ambiguous_unknown",
     "source": "mobile"
   },
@@ -191,14 +184,14 @@
     "source": "mobile"
   },
   "2027-01-21": {
-    "at": 1797432674,
-    "evidence_at": 1797432674,
-    "reason": "ambiguous_unknown",
+    "at": 1797433145,
+    "evidence_at": 1797433145,
+    "reason": "transport",
     "source": "mobile"
   },
   "2027-01-22": {
-    "at": 1797432661,
-    "evidence_at": 1797432661,
+    "at": 1797433107,
+    "evidence_at": 1797433107,
     "reason": "ambiguous_unknown",
     "source": "mobile"
   },
@@ -275,9 +268,9 @@
     "source": "mobile"
   },
   "2027-02-04": {
-    "at": 1797432664,
-    "evidence_at": 1797432664,
-    "reason": "ambiguous_unknown",
+    "at": 1797433120,
+    "evidence_at": 1797433120,
+    "reason": "transport",
     "source": "mobile"
   },
   "2027-02-05": {
