@@ -441,7 +441,8 @@ def main(*, snapshot_only=False):
     if desktop_enabled and ambiguous and budget_left(40):
         try:
             from monitor_desktop import run as desktop_probe
-            desktop_info = desktop_probe(ambiguous, previous, now.date(), deadline-10)
+            desktop_info = desktop_probe(ambiguous, previous, now.date(), deadline-10,
+                allowed_days={day.isoformat() for day in query_days(now) if day.month in first.months})
         except Exception as exc:
             print("DESKTOP_MONITOR_PROBE_FAILED",type(exc).__name__,flush=True)
     failed_dates = sorted(set(attempted)-verified_dates)

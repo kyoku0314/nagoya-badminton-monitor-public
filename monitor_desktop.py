@@ -16,6 +16,9 @@ RESULT_KEYS = set("sisetu syumoku page month day time virtline tran_div system1 
 STATE = Path("monitor_desktop_probe.json")
 RUN_STATE = Path("monitor_desktop_probe_run.json")
 COOLDOWN_SECONDS = 1800
+CACHE_TTL_SECONDS = 1800
+CACHE_HISTORY_SECONDS = 172800
+FOCUS_AREAS = {'昭和区','東区','中区','千種区','熱田区'}
 PROBE_SECONDS = 25
 # Names and areas from the existing verified public venue catalog. IDs are
 # deliberately absent and must be selected from the live official menu.
@@ -67,39 +70,134 @@ def load_state():
     except (ValueError, OSError):
         return {}
 
+def _valid_cell(cell):
+    if not isinstance(cell,dict):
+        return False
+    status,count=cell.get("status"),cell.get("count")
+    return ((status=="AVAILABLE" and type(count) is int and count>0) or
+            (status=="NO_VACANCY" and type(count) is int and count==0) or
+            (status in ("UNPUBLISHED","UNAVAILABLE_MARK") and count is None))
+
+def _date_key(value):
+    try:
+        return dt.date.fromisoformat(value).isoformat()==value
+    except (ValueError,TypeError):
+        return False
+
+def _valid_stamp(value, now, ttl):
+    return type(value) in (int,float) and 0 <= now-value <= ttl
+
+def _observations(info, now):
+    """Read version-1 latest window and version-2 per-slot history safely."""
+    result={}
+    if not isinstance(info,dict):
+        return result
+    def add(day,slot,cell,stamp):
+        if not _date_key(day) or slot not in SLOTS or not _valid_cell(cell) or not _valid_stamp(stamp,now,CACHE_HISTORY_SECONDS):
+            return
+        prior=result.setdefault(day,{}).get(slot,{})
+        if stamp>=prior.get("at",-1):
+            result[day][slot]={"at":stamp,"status":cell["status"],"count":cell["count"]}
+    old=info.get("dates",{})
+    if isinstance(old,dict):
+        for day,slots in old.items():
+            if isinstance(slots,dict):
+                for slot,cell in slots.items():
+                    add(day,slot,cell,info.get("at"))
+    history=info.get("calendar",{})
+    if isinstance(history,dict):
+        for day,slots in history.items():
+            if isinstance(slots,dict):
+                for slot,cell in slots.items():
+                    if isinstance(cell,dict):
+                        add(day,slot,cell,cell.get("at"))
+    return result
+
 def merge_state(old, new, now):
-    """Bound persistent public-only evidence; never overwrite a newer probe."""
+    """Merge each date/slot independently; a failed or overlapping probe never
+    erases earlier evidence. Only recent anonymous public observations persist."""
     merged = {}
-    for state in (old, new):
-        for venue, info in state.items():
-            if venue not in TARGETS or not isinstance(info, dict):
+    for state in (old,new):
+        if not isinstance(state,dict):
+            continue
+        for venue,info in state.items():
+            if venue not in TARGETS or not isinstance(info,dict):
                 continue
             stamp = info.get("at")
-            if type(stamp) not in (int, float) or not 0 <= now-stamp <= 172800:
-                continue
-            if stamp >= merged.get(venue, {}).get("at", -1):
-                merged[venue] = info
+            calendar = _observations(merged.get(venue,{}),now)
+            for day,slots in _observations(info,now).items():
+                for slot,cell in slots.items():
+                    previous=calendar.setdefault(day,{}).get(slot,{})
+                    if cell["at"]>=previous.get("at",-1):
+                        calendar[day][slot]=cell
+            latest=merged.get(venue,{})
+            if _valid_stamp(stamp,now,CACHE_HISTORY_SECONDS) and stamp>=latest.get("at",-1):
+                # Avoid duplicating the full latest window in the persistent file.
+                latest={k:info[k] for k in ("at","start","state","error") if k in info}
+            if latest or calendar:
+                if calendar:
+                    latest["calendar"]=calendar
+                else:
+                    latest.pop("calendar",None)
+                merged[venue]=latest
     return merged
 
+def relevant_slots(day):
+    return SLOTS if day.weekday()>=5 else {"18:00-21:00"}
+
+def _candidates(ambiguous,today):
+    return sorted(d for d in (dt.date.fromisoformat(v) for v in ambiguous if _date_key(v))
+                  if d>=today+dt.timedelta(days=2))
+
+def cache_stats(ambiguous,state,today,now):
+    candidates=_candidates(ambiguous,today)
+    slots=days=0
+    for venue in TARGETS:
+        calendar=_observations(state.get(venue,{}),now)
+        for d in candidates:
+            found=sum(_valid_stamp(calendar.get(d.isoformat(),{}).get(slot,{}).get("at"),now,CACHE_TTL_SECONDS)
+                      for slot in relevant_slots(d))
+            slots+=found
+            days+=bool(found)
+    return {"slots":slots,"venue_days":days}
+
 def plan(ambiguous, previous, state, today, now):
-    candidates = sorted(dt.date.fromisoformat(d) for d in ambiguous)
-    candidates = [d for d in candidates if d >= today+dt.timedelta(days=2)]
+    candidates=_candidates(ambiguous,today)
     if not candidates:
         return None
-    start = candidates[0]
-    # Prioritize historically observed venues in this ambiguous range, then rotate
-    # by age. A current probe does not trust historical identity or slot codes.
-    window = {d.isoformat() for d in candidates if d < start+dt.timedelta(days=14)}
-    past = {norm(v.get("venue","")) for v in previous.values() if v.get("date") in window and isinstance(v.get("venue"),str)}
     def stamp(venue):
-        value = state.get(venue, {})
-        v = value.get("at", 0) if isinstance(value, dict) else 0
-        return v if type(v) in (int, float) and 0 <= v <= now else 0
-    eligible = [v for v in TARGETS if now-stamp(v) >= COOLDOWN_SECONDS]
-    if not eligible:
+        info=state.get(venue,{})
+        v=info.get("at",0) if isinstance(info,dict) else 0
+        return v if type(v) in (int,float) and 0<=v<=now else 0
+    choices=[]
+    for order,(venue,area) in enumerate(TARGETS.items()):
+        if now-stamp(venue)<COOLDOWN_SECONDS:
+            continue
+        calendar=_observations(state.get(venue,{}),now)
+        known={v.get("date") for v in previous.values() if isinstance(v,dict) and
+               isinstance(v.get("venue"),str) and norm(v["venue"])==norm(venue)}
+        for start in candidates:
+            window=[d for d in candidates if start<=d<start+dt.timedelta(days=14)]
+            score=0
+            gap_count=0
+            for d in window:
+                date_text=d.isoformat()
+                for slot in relevant_slots(d):
+                    record=calendar.get(date_text,{}).get(slot,{})
+                    if _valid_stamp(record.get("at"),now,CACHE_TTL_SECONDS):
+                        continue
+                    gap_count+=1
+                    # Favor unseen evidence, near dates and historic vacancies.
+                    # A distant never-scanned gap can outrank a repeatedly observed near one.
+                    score+=(3 if not record else 1)+(2 if (d-today).days<30 else 0)
+                    score+=1 if date_text in known else 0
+            if gap_count:
+                choices.append((-score,-gap_count,area not in FOCUS_AREAS,stamp(venue),order,start,venue,
+                                {d.isoformat() for d in window}))
+    if not choices:
         return None
-    venue = min(eligible, key=lambda v: (norm(v) not in past, stamp(v), list(TARGETS).index(v)))
-    return venue,start,window
+    choice=min(choices,key=lambda c:c[:6])
+    return choice[6],choice[5],choice[7]
 
 def query_calendar(venue, day, deadline):
     # Use the same guarded sps05001 -> sps05002 flow already verified by the
@@ -180,12 +278,23 @@ def summarize(cells, selected, window):
             by_day.setdefault(day,{})[slot] = {"status":status,"count":None}
     return by_day
 
-def run(ambiguous, previous, today, deadline):
+def run(ambiguous, previous, today, deadline, *, allowed_days=None):
     now = int(time.time())
-    target = plan(ambiguous,previous,load_state(),today,now)
+    # Mobile policy controls the allowable dates (including annual closures and
+    # actual month selector). Never expand outside that policy.
+    allowed = set(allowed_days) if allowed_days is not None else set(ambiguous)
+    targets=set(ambiguous)&allowed
+    state=load_state()
+    reused=cache_stats(targets,state,today,now)
+    target = plan(targets,previous,state,today,now)
     if not target:
+        if reused["slots"]:
+            return {"venue":"多个场馆","state":"CACHE_ONLY","dates":{},"reused":reused}
         return None
     venue,start,window = target
+    # Cache all verified cells returned within the actual policy-approved 14-day
+    # window, not just the subset that happened to be ambiguous this run.
+    full_window={d for d in allowed if _date_key(d) and start<=dt.date.fromisoformat(d)<start+dt.timedelta(days=14)}
     info = {"at":now,"start":start.isoformat(),"state":"QUERY_FAILED","dates":{}}
     def write():
         RUN_STATE.write_text(json.dumps({venue:info},ensure_ascii=False,indent=2)+"\n")
@@ -193,19 +302,29 @@ def run(ambiguous, previous, today, deadline):
     write()
     try:
         selected,cells = query_calendar(venue,start,min(deadline,time.monotonic()+PROBE_SECONDS))
-        info["dates"] = summarize(cells,selected,window)
+        info["dates"] = summarize(cells,selected,full_window)
         info["state"] = "EVIDENCE" if info["dates"] else "NO_EXACT_EVIDENCE"
     except Exception as exc:
         info["error"] = type(exc).__name__
     write()
-    print("DESKTOP_MONITOR_PROBE",json.dumps({"venue":venue,**info},ensure_ascii=False),flush=True)
-    return {"venue":venue,**info}
+    target_dates={d:slots for d,slots in info["dates"].items() if d in targets}
+    print("DESKTOP_MONITOR_PROBE",json.dumps({"venue":venue,**info,"reused":reused,
+            "target_dates":len(target_dates),"extra_cached_dates":len(info["dates"])-len(target_dates)},ensure_ascii=False),flush=True)
+    # Only current target dates appear as supplemental vacancy alerts, to avoid
+    # duplicating the normal mobile report. Extra dates remain cache evidence.
+    return {"venue":venue,**info,"dates":target_dates,
+            "cached_dates":len(info["dates"]),"reused":reused}
 
 def report(info):
     if not info:
         return ""
+    reused=info.get("reused",{})
+    reuse_line=(f"\n♻️ 电脑版近期缓存：{reused.get('venue_days',0)}个场馆日期、"
+                f"{reused.get('slots',0)}个时段（30分钟内历史观察，非本轮确认）")
+    if info["state"]=="CACHE_ONLY":
+        return reuse_line+"｜本轮无符合冷却与缺口条件的补查目标"
     if info["state"] != "EVIDENCE":
-        return f"\n🖥️ 电脑版专项：{info['venue']}｜{info['state']}（未确认）"
+        return f"\n🖥️ 电脑版专项：{info['venue']}｜{info['state']}（未确认）"+reuse_line
     dates = info["dates"]
     opened = sum(any(v["status"] in ("AVAILABLE","NO_VACANCY") for v in slots.values()) for slots in dates.values())
     positives = []
@@ -213,9 +332,10 @@ def report(info):
         for slot, item in slots.items():
             if item["status"] == "AVAILABLE" and (dt.date.fromisoformat(day).weekday()>=5 or slot=="18:00-21:00"):
                 positives.append(f"{day[5:]} {slot} {item['count']}面")
-    line = f"\n🖥️ 电脑版专项：{info['venue']}｜{len(dates)}天有日历标记，其中{opened}天有公开时段结果（非全市确认）"
+    line = (f"\n🖥️ 电脑版专项：{info['venue']}｜{len(dates)}个目标日有日历标记，其中{opened}天有公开时段结果（非全市确认）"
+            f"｜本轮缓存{info.get('cached_dates',len(dates))}天")
     if positives:
         line += "\n✅ 电脑版独立空场：" + "；".join(positives[:6])
         if len(positives)>6:
             line += f" 等{len(positives)}个"
-    return line
+    return line+reuse_line

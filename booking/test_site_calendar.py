@@ -317,6 +317,49 @@ class CalendarTests(unittest.TestCase):
             finally:
                 os.chdir(previous)
 
+    def test_desktop_calendar_merges_individual_slots_and_expiry(self):
+        from monitor_desktop import merge_state, cache_stats, plan, TARGETS
+        d="2026-12-22"; next_day="2026-12-23"; venue="東SC第1競技場"; now=20000
+        zero={"status":"NO_VACANCY","count":0}
+        available={"status":"AVAILABLE","count":2}
+        first={venue:{"at":now-100,"start":d,"state":"EVIDENCE","dates":{d:{"18:00-21:00":available,"09:00-12:00":zero}}}}
+        second={venue:{"at":now,"start":next_day,"state":"EVIDENCE","dates":{d:{"18:00-21:00":zero},next_day:{"18:00-21:00":zero}}}}
+        merged=merge_state(first,second,now)
+        calendar=merged[venue]["calendar"]
+        self.assertEqual(calendar[d]["18:00-21:00"],dict(zero,at=now))
+        self.assertEqual(calendar[d]["09:00-12:00"],dict(zero,at=now-100))
+        self.assertEqual(calendar[next_day]["18:00-21:00"],dict(zero,at=now))
+        failed=merge_state(merged,{venue:{"at":now+1,"state":"QUERY_FAILED","dates":{}}},now+1)
+        self.assertEqual(failed[venue]["calendar"],calendar)
+        self.assertEqual(failed[venue]["state"],"QUERY_FAILED")
+        self.assertEqual(cache_stats({d,next_day},failed,date(2026,12,16),now+1),{"slots":2,"venue_days":2})
+        self.assertEqual(cache_stats({d,next_day},failed,date(2026,12,16),now+1801),{"slots":0,"venue_days":0})
+        all_cached={v:{"at":now-1800,"calendar":{d:{"18:00-21:00":dict(zero,at=now-10)}}} for v in TARGETS}
+        self.assertIsNone(plan({d},{},all_cached,date(2026,12,16),now))
+        self.assertIsNotNone(plan({d},{},all_cached,date(2026,12,16),now+1801))
+        self.assertEqual(merge_state(failed,{},now+172802),{})
+
+    def test_desktop_cache_stores_complete_approved_window(self):
+        import json, tempfile
+        from unittest.mock import patch
+        import monitor_desktop as desktop
+        d="2026-12-22"; extra="2026-12-23"; excluded="2026-12-29"; beyond="2027-01-20"
+        venue="東SC第1競技場"; selected="1401"
+        cells={}
+        for day in (d,extra,excluded,beyond):
+            cells[(day,"18:00-21:00")]={"status":"NO_VACANCY","count":0}
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)/"state.json"; run=Path(tmp)/"run.json"
+            with patch.object(desktop,"STATE",state),patch.object(desktop,"RUN_STATE",run),patch.object(desktop,"query_calendar",return_value=(selected,cells)) as query,patch.object(desktop.time,"time",return_value=20000),patch.object(desktop.time,"monotonic",return_value=100):
+                result=desktop.run({d},{},date(2026,12,16),130,allowed_days={d,extra,beyond})
+            self.assertEqual(query.call_count,1)
+            self.assertEqual(result["cached_dates"],2)
+            self.assertEqual(set(result["dates"]),{d})
+            persisted=json.loads(run.read_text())
+            self.assertEqual(set(persisted[venue]["dates"]),{d,extra})
+            self.assertNotIn(excluded,persisted[venue]["dates"])
+            self.assertNotIn(beyond,persisted[venue]["dates"])
+
     def test_annual_shutdown(self):
         for year in (2026, 2027, 2028):
             last_open = date(year, 12, 28)
