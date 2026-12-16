@@ -234,6 +234,89 @@ class CalendarTests(unittest.TestCase):
         browser.search_page(page,lambda ms: ms)
         self.assertEqual([c.args[0] for c in page.goto.call_args_list], [SEARCH,HOME])
 
+    def test_desktop_public_request_guard(self):
+        from monitor_desktop import ENTRY, RESULT, FILTER_KEYS, RESULT_KEYS, request_allowed
+        from urllib.parse import urlencode
+        day=date(2027,2,8)
+        def allowed(phase, url, fields, **changes):
+            values = dict(method="POST",url=url,navigation=True,content_type="application/x-www-form-urlencoded",
+                          body=urlencode(fields).encode(),selected="1401",day=day)
+            values.update(changes)
+            return request_allowed(phase,**values)
+        self.assertTrue(allowed("entry",ENTRY,{},method="GET"))
+        f=dict.fromkeys(FILTER_KEYS,"")
+        f.update(syorikbn="05",syumoku="024",shselect="2",smselect="3")
+        self.assertTrue(allowed("filter",ENTRY,f))
+        r=dict.fromkeys(RESULT_KEYS,"")
+        r.update(sisetu="1401",syumoku="024",month="02",day="08",rimon="02",riday="08",time="1",sub0="0")
+        self.assertTrue(allowed("result",RESULT,r))
+        self.assertFalse(allowed("result",RESULT,dict(r,sisetu="0261")))
+        self.assertFalse(allowed("result",RESULT,dict(r,day="09")))
+        self.assertFalse(allowed("result",RESULT,dict(r,syumoku="023")))
+        self.assertFalse(allowed("result",RESULT.replace("05002","05003"),r))
+        self.assertFalse(allowed("done",RESULT,r))
+        self.assertFalse(allowed("result",RESULT,r,navigation=False))
+        self.assertFalse(allowed("result",RESULT,r,body=urlencode(r).encode()+b"&syumoku=024"))
+
+    def test_desktop_partial_evidence_is_not_city_coverage(self):
+        from monitor_desktop import summarize, plan, merge_state, report, TARGETS
+        d="2026-12-22"
+        good={"sisetu":"1401","rimd":"20261222","syumoku":"024","kyocd":"05"}
+        cells={(d,"18:00-21:00"):{"status":"AVAILABLE","count":3,"public_identities":[good]},
+               (d,"09:00-12:00"):{"status":"AVAILABLE","count":1,"public_identities":[]},
+               (d,"12:00-15:00"):{"status":"NO_VACANCY","count":0},
+               (d,"15:00-18:00"):{"status":"UNPUBLISHED","count":None},
+               ("2026-12-23","18:00-21:00"):{"status":"AVAILABLE","count":2,"public_identities":[good]}}
+        summary=summarize(cells,"1401",{d,"2026-12-23"})
+        self.assertEqual(set(summary),{d})
+        self.assertEqual(summary[d]["18:00-21:00"]["count"],3)
+        self.assertNotIn("09:00-12:00",summary[d])
+        self.assertEqual(summary[d]["15:00-18:00"]["status"],"UNPUBLISHED")
+        self.assertIn("非全市确认",report({"venue":"東SC第1競技場","state":"EVIDENCE","dates":summary}))
+        now=20000
+        old={"東SC第1競技場":{"at":now-100,"state":"QUERY_FAILED"}}
+        previous={"old":{"date":d,"venue":"東SC第1競技場"}}
+        venue,start,window=plan({d},previous,old,date(2026,12,16),now)
+        self.assertNotEqual(venue,"東SC第1競技場")
+        self.assertEqual(start,date.fromisoformat(d))
+        self.assertEqual(window,{d})
+        self.assertIsNone(plan({d},previous,{v:{"at":now} for v in TARGETS},date(2026,12,16),now))
+        self.assertEqual(merge_state(old,{"東SC第1競技場":{"at":now-200}},now),old)
+        self.assertEqual(merge_state(old,{},now+172801),{})
+        self.assertFalse(plan({"2026-12-17"},previous,{},date(2026,12,16),now))
+
+    def test_desktop_probe_integration_never_erases_ambiguous_date(self):
+        import json, os, tempfile
+        from unittest.mock import patch
+        import monitor, monitor_desktop
+        class Clock(datetime):
+            @classmethod
+            def now(cls,tz=None):
+                return cls(2026,12,16,8,tzinfo=JST).astimezone(tz)
+        t=int(Clock.now(JST).timestamp())
+        d="2027-02-08"; confirmed="2027-02-09"
+        dates=[date.fromisoformat(d),date.fromisoformat(confirmed)]
+        def fake_fetch(opener,path,fields=None):
+            if path=="sps04001":
+                return '<form name="user"><input name="syumoku" value="024"></form><select name="month"><option value="02">2</option></select>'
+            return "<p>空き検索結果</p><p>"+("該当する施設はありません" if fields["day"]=="09" else "空き施設がないか、空き照会可能期間外です")+"</p>"
+        desktop={"venue":"東SC第1競技場","state":"EVIDENCE","dates":{d:{"18:00-21:00":{"status":"AVAILABLE","count":3}}}}
+        previous=os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                os.chdir(tmp)
+                old={"old":{"date":d,"venue":"東SC第1競技場","area":"東区","time":"18:00-21:00"}}
+                Path("seen.json").write_text(json.dumps(old))
+                with patch("socket.socket",side_effect=AssertionError("network prohibited")), patch.object(monitor.dt,"datetime",Clock), patch.object(monitor.time,"time",return_value=t), patch.object(monitor.time,"monotonic",return_value=100), patch.object(monitor.time,"sleep"), patch.object(monitor,"coverage_plan",return_value=dates), patch.object(monitor,"fetch",side_effect=fake_fetch), patch.object(monitor_desktop,"run",return_value=desktop) as probe, patch.object(monitor,"send_discord",return_value=True) as notify, patch.dict(os.environ,{"DISCORD_WEBHOOK_URL":"test","PUBLIC_VACANCY_EXPORT":"NO","PUBLIC_DESKTOP_MONITOR":"YES","BOOKING_SHARED_TEST":"NO"}):
+                    monitor.main()
+                self.assertEqual(probe.call_count,1)
+                self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),[confirmed])
+                self.assertEqual(json.loads(Path("failed_dates.json").read_text()),[d])
+                self.assertEqual(json.loads(Path("seen.json").read_text()),old)
+                self.assertIn("电脑版独立空场",notify.call_args.args[0]["embeds"][0]["description"])
+            finally:
+                os.chdir(previous)
+
     def test_annual_shutdown(self):
         for year in (2026, 2027, 2028):
             last_open = date(year, 12, 28)

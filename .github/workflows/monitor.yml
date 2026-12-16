@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/monitor.yml'
       - 'monitor.py'
+      - 'monitor_desktop.py'
       - 'browser_fallback.py'
       - 'site_calendar.py'
       - 'save_monitor_state.py'
@@ -50,6 +51,7 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           DISCORD_USER_ID: ${{ secrets.DISCORD_USER_ID }}
           PUBLIC_VACANCY_EXPORT: 'YES'
+          PUBLIC_DESKTOP_MONITOR: 'YES'
           BOOKING_MODE: 'OFF'
           BOOKING_SUBMIT: 'NO'
           BOOKING_SHARED_TEST: ${{ (inputs.smart_shared_test == true) && 'YES' || 'NO' }}

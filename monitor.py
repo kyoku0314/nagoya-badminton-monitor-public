@@ -288,6 +288,8 @@ def main(*, snapshot_only=False):
     circuits_stopped = False
     circuit_pauses = 0
     circuit_wait_seconds = 0
+    desktop_enabled = not snapshot_only and os.environ.get('PUBLIC_DESKTOP_MONITOR') == 'YES'
+    desktop_info = None
 
     def requested(day, all_day=False):
         whole = all_day or day.weekday() >= 5
@@ -379,7 +381,7 @@ def main(*, snapshot_only=False):
         return True
 
     for day in dates:
-        if not budget_left(25):
+        if not budget_left(65 if desktop_enabled and len(ambiguous)>=3 else 25):
             print("Scan budget reached; deferring untouched dates", flush=True)
             break
         pause = max(0, min(http_until, browser_until)-time.monotonic())
@@ -412,7 +414,7 @@ def main(*, snapshot_only=False):
     candidates = sorted((d for d in pending if d.isoformat() in ambiguous and d.weekday()<5),
                         key=lambda d: (d.isoformat() not in prior_dates, d))
     for day in candidates[:MAX_AMBIGUOUS_PROBES]:
-        if circuits_stopped or not budget_left(35):
+        if circuits_stopped or not budget_left(65 if desktop_enabled and len(ambiguous)>=3 else 35):
             break
         probes += 1
         result = query(day, all_day=True)
@@ -426,7 +428,7 @@ def main(*, snapshot_only=False):
     retried = 0
     retry_success = 0
     for day in unresolved[:MAX_FINAL_RETRIES]:
-        if circuits_stopped or not budget_left(35) or time.monotonic() < min(http_until, browser_until):
+        if circuits_stopped or not budget_left(65 if desktop_enabled and len(ambiguous)>=3 else 35) or time.monotonic() < min(http_until, browser_until):
             break
         retried += 1
         if record(day, query(day)):
@@ -434,6 +436,14 @@ def main(*, snapshot_only=False):
 
     if browser_session is not None:
         browser_session.close()
+    # Independent public desktop evidence is strictly supplemental. It cannot
+    # advance full-city verification, erase seen slots, or authorize booking.
+    if desktop_enabled and ambiguous and budget_left(40):
+        try:
+            from monitor_desktop import run as desktop_probe
+            desktop_info = desktop_probe(ambiguous, previous, now.date(), deadline-10)
+        except Exception as exc:
+            print("DESKTOP_MONITOR_PROBE_FAILED",type(exc).__name__,flush=True)
     failed_dates = sorted(set(attempted)-verified_dates)
     checked = len(verified_dates)
     failed = len(failed_dates)
@@ -517,6 +527,9 @@ def main(*, snapshot_only=False):
     summary += f"\n📡 HTTP异常：{http_errors} ｜浏览器响应：{browser_recovered} ｜浏览器异常：{browser_errors} ｜会话刷新异常：{refresh_errors}"
     summary += f"\n🔄 网络补查确认：{retry_success}/{retried} ｜全天交叉查询确认：{alternate_confirmed}/{probes}"
     summary += f"\n🛡️ 熔断恢复探测：{circuit_pauses}次 ｜冷却等待：{circuit_wait_seconds}秒"
+    if desktop_info:
+        from monitor_desktop import report as desktop_report
+        summary += desktop_report(desktop_info)
     # Use actual per-day success times, not scheduled/attempted dates.
     observed = dict(successes)
     observed.update({d: attempted[d] for d in verified_dates})
@@ -575,6 +588,8 @@ def main(*, snapshot_only=False):
                       f"- Confirmed results: {checked}\n- Ambiguous dates: {len(ambiguous)}\n"
                       f"- Connection/page failures: {transport_failed}\n- Deferred: {deferred}\n"
                       f"- New matching slots: {len(new)}\n- Booking: disabled\n")
+            if desktop_info:
+                out.write(f"- Desktop supplemental probe: {desktop_info['venue']}, {desktop_info['state']}, {len(desktop_info['dates'])} dates (not full-city coverage)\n")
     if webhook and not report_sent:
         raise RuntimeError("Discord monitoring report delivery failed")
     if checked < horizon/2:

@@ -5,7 +5,7 @@ import subprocess
 import time
 from pathlib import Path
 
-FILES = ("seen.json", "failed_dates.json", "monitor_date_progress.json", "monitor_date_success.json", "monitor_date_response.json")
+FILES = ("seen.json", "failed_dates.json", "monitor_date_progress.json", "monitor_date_success.json", "monitor_date_response.json", "monitor_desktop_probe.json")
 
 def git(*args, check=True):
     return subprocess.run(["git", *args], check=check, text=True, capture_output=True)
@@ -34,6 +34,11 @@ def main():
     responses = json.loads(response_file.read_text()) if response_file.exists() else {}
     if not isinstance(responses, dict):
         raise ValueError("Unexpected monitor response state format")
+    desktop_run_path = Path("monitor_desktop_probe_run.json")
+    desktop_run = json.loads(desktop_run_path.read_text()) if desktop_run_path.exists() else {}
+    if not isinstance(desktop_run, dict):
+        raise ValueError("Unexpected desktop probe state")
+    from monitor_desktop import merge_state as merge_desktop_state
     from datetime import datetime, timedelta, timezone
     from site_calendar import query_days
     now = datetime.now(timezone(timedelta(hours=9)))
@@ -61,6 +66,7 @@ def main():
         # update confirmed coverage or erase historical vacancies.
         response_progress = merge_successes(read_remote("monitor_date_response.json"), responses, responses, allowed)
         response_progress = merge_successes(response_progress, successes, successes, allowed)
+        desktop_state = merge_desktop_state(read_remote("monitor_desktop_probe.json"), desktop_run, time.time())
         merged_seen = dict(remote_seen)
         if Path("snapshot_ready_run.json").exists():
             merged_seen = {k:v for k,v in remote_seen.items() if v.get("date") not in verified}
@@ -75,6 +81,7 @@ def main():
         Path("monitor_date_progress.json").write_text(json.dumps(progress, sort_keys=True, indent=2) + "\n")
         Path("monitor_date_success.json").write_text(json.dumps(successes, sort_keys=True, indent=2) + "\n")
         Path("monitor_date_response.json").write_text(json.dumps(response_progress, sort_keys=True, indent=2) + "\n")
+        Path("monitor_desktop_probe.json").write_text(json.dumps(desktop_state, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
         git("add", *FILES)
         if git("diff", "--cached", "--quiet", check=False).returncode:
             committed = git("commit", "-m", "Update monitor state [skip ci]", check=False)
