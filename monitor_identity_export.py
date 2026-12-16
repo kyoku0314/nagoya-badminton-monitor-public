@@ -52,15 +52,26 @@ def audit_catalog(catalog, today):
     result = {}
     for venue in catalog["venues"]:
         slots = defaultdict(set)
+        observed = defaultdict(list)
         for sh,kyo,slot,raw,area in venue["codes"]:
             if re.fullmatch(r"[0-9]{4}",sh) and re.fullmatch(r"[0-9]{2}",kyo):
                 slots[slot].add((sh,kyo))
+                try:
+                    stamp = date.fromisoformat(venue.get("seen",{}).get("|".join((sh,kyo,slot,raw,area)),""))
+                    if stamp <= today:
+                        observed[slot].append(stamp)
+                except (ValueError, TypeError):
+                    pass
         audit = {}
         for slot in sorted(SLOTS | set(slots)):
             pairs = slots[slot]
             collision = any(pairs & other for s,other in slots.items() if s != slot)
-            audit[slot] = {"status":"CONFLICT" if len(pairs)>1 or collision else
-                           "HISTORICAL_CANDIDATE" if pairs else "NO_OBSERVATION",
+            latest = max(observed[slot],default=None)
+            expired = latest is None or (today-latest).days >= 30
+            audit[slot] = {"last_observed":latest.isoformat() if latest else None,
+                           "recheck_required":bool(pairs) and expired,
+                           "status":"CONFLICT" if len(pairs)>1 or collision else
+                           ("EXPIRED_CANDIDATE" if expired else "HISTORICAL_CANDIDATE") if pairs else "NO_OBSERVATION",
                            "pairs":sorted(pairs)}
         result[venue["name"]] = audit
     return {"as_of":today.isoformat(),"catalog_observed":catalog.get("observed_date"),
@@ -68,10 +79,13 @@ def audit_catalog(catalog, today):
 
 def audit_selftest():
     catalog={"venues":[{"name":"test","codes":[["0702","10","12:00-15:00","test","天白区"]]}]}
+    catalog["venues"][0]["seen"]={"0702|10|12:00-15:00|test|天白区":date.today().isoformat()}
     result=audit_catalog(catalog,date.today())
     assert not result["booking_authorized"]
     assert result["venues"]["test"]["12:00-15:00"]["status"]=="HISTORICAL_CANDIDATE"
     assert result["venues"]["test"]["18:00-21:00"]["status"]=="NO_OBSERVATION"
+    from datetime import timedelta
+    assert audit_catalog(catalog,date.today()+timedelta(days=30))["venues"]["test"]["12:00-15:00"]["status"]=="EXPIRED_CANDIDATE"
     catalog["venues"][0]["codes"].append(["0702","10","18:00-21:00","test","天白区"])
     assert audit_catalog(catalog,date.today())["venues"]["test"]["18:00-21:00"]["status"]=="CONFLICT"
 
