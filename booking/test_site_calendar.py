@@ -128,10 +128,76 @@ class CalendarTests(unittest.TestCase):
                 self.assertEqual(calls,[("02","01"),("02","02")])
                 self.assertEqual(set(json.loads(Path("monitor_attempts_run.json").read_text())),{"2027-02-01","2027-02-02"})
                 self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),["2027-02-01"])
+                self.assertEqual(set(json.loads(Path("monitor_responses_run.json").read_text())),
+                                 {"2027-02-01","2027-02-02"})
                 self.assertEqual(json.loads(Path("failed_dates.json").read_text()),["2027-02-02"])
                 self.assertEqual(json.loads(Path("seen.json").read_text()),old)
             finally:
                 os.chdir(original)
+
+    def test_public_rows_need_complete_visible_evidence(self):
+        from monitor import Parser, monitor_result_status, parse_results
+        day = date(2027, 2, 8)
+        row = "<p>No.</p><p>施設</p><p>東SC第1競技場</p><p>地域</p><p>東区</p><p>供用区分</p><p>18:00–21:00</p>"
+        def page(body):
+            result = Parser()
+            result.feed("<p>空き検索結果</p>"+body)
+            return result
+        complete = page(row+'<input type="hidden" name="ymd" value="20270208"><input type="hidden" name="sy_cd" value="024">')
+        self.assertEqual(monitor_result_status(complete, day), "confirmed")
+        self.assertEqual(parse_results(complete.text, day)[0]["time"], "18:00-21:00")
+        self.assertEqual(monitor_result_status(complete, date(2027, 2, 9)), "invalid")
+        self.assertEqual(monitor_result_status(page(row.replace("18:00–21:00","18:99–21:00")),day), "invalid")
+        self.assertEqual(monitor_result_status(page("<p>No.</p><p>施設</p><p>中SC</p>"+row),day), "invalid")
+        self.assertEqual(monitor_result_status(page(row+'<input type="hidden" name="sy_cd" value="023">'),day), "invalid")
+        self.assertEqual(parse_results(page(row.replace("18:00–21:00","09:00–12:00")).text, day), [])
+
+    def test_double_channel_failure_defers_without_false_attempts(self):
+        import json, os, tempfile, urllib.error
+        from unittest.mock import patch, MagicMock
+        import monitor
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 16, 8, tzinfo=JST).astimezone(tz)
+        t = int(Clock.now(JST).timestamp())
+        calls = []
+        def fake_fetch(opener, path, fields=None):
+            if path == "sps04001":
+                return '<form name="user"><input name="syumoku" value="024"></form><select name="month"><option value="12">12</option><option value="01">1</option><option value="02">2</option></select>'
+            calls.append((fields["month"],fields["day"]))
+            raise urllib.error.URLError(TimeoutError())
+        browser = MagicMock()
+        browser.query.side_effect = TimeoutError("simulated")
+        previous = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                os.chdir(tmp)
+                with patch("socket.socket",side_effect=AssertionError("network prohibited")), patch.object(monitor,"BrowserSession",return_value=browser), patch.object(monitor.dt,"datetime",Clock), patch.object(monitor.time,"time",return_value=t), patch.object(monitor.time,"monotonic",return_value=100), patch.object(monitor.time,"sleep"), patch.object(monitor,"fetch",side_effect=fake_fetch), patch.object(monitor,"send_discord",return_value=True), patch.dict(os.environ,{"DISCORD_WEBHOOK_URL":"test","PUBLIC_VACANCY_EXPORT":"NO","BOOKING_SHARED_TEST":"NO"}):
+                    with self.assertRaisesRegex(RuntimeError,"No confirmed"):
+                        monitor.main()
+                self.assertEqual(calls,[("02","01"),("02","02")])
+                self.assertEqual(browser.query.call_count,2)
+                self.assertEqual(set(json.loads(Path("monitor_attempts_run.json").read_text())),{"2027-02-01","2027-02-02"})
+                self.assertEqual(json.loads(Path("monitor_responses_run.json").read_text()),{})
+                self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),[])
+            finally:
+                os.chdir(previous)
+
+    def test_direct_browser_entry_prefers_public_search(self):
+        from browser_fallback import BrowserSession, SEARCH, HOME
+        from unittest.mock import MagicMock
+        browser = BrowserSession.__new__(BrowserSession)
+        page = MagicMock()
+        browser.search_page(page, lambda ms: ms)
+        self.assertEqual(page.goto.call_count, 1)
+        self.assertEqual(page.goto.call_args.args[0], SEARCH)
+        page.get_by_role.assert_not_called()
+        page.reset_mock()
+        page.goto.side_effect = [TimeoutError("direct"),None]
+        page.get_by_role.return_value.count.return_value = 1
+        browser.search_page(page,lambda ms: ms)
+        self.assertEqual([c.args[0] for c in page.goto.call_args_list], [SEARCH,HOME])
 
     def test_annual_shutdown(self):
         for year in (2026, 2027, 2028):

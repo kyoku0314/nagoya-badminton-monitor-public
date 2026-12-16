@@ -46,7 +46,9 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           DISCORD_USER_ID: ${{ secrets.DISCORD_USER_ID }}
           PUBLIC_VACANCY_EXPORT: 'YES'
-          BOOKING_SHARED_TEST: ${{ (inputs.smart_shared_test == true || github.event_name == 'push') && 'YES' || 'NO' }}
+          BOOKING_MODE: 'OFF'
+          BOOKING_SUBMIT: 'NO'
+          BOOKING_SHARED_TEST: ${{ (inputs.smart_shared_test == true) && 'YES' || 'NO' }}
         run: |
           rm -f booking_shared_run.json public_vacancy_snapshot.json public_monitor_identity.json
           python3 monitor_identity_export.py
@@ -71,7 +73,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
       - name: Shared smart planning (no reservations)
-        if: ${{ (inputs.smart_shared_test == true || github.event_name == 'push') }}
+        if: ${{ (inputs.smart_shared_test == true) }}
         env:
           BOOKING_MODE: 'OFF'
           BOOKING_SUBMIT: 'NO'

@@ -16,6 +16,37 @@ class BrowserSession:
         self.browser.close()
         self.playwright.stop()
 
+    def search_page(self, page, limit):
+        # Direct public entry avoids the slow homepage-link navigation on every
+        # recovery. If the direct form is unavailable, use the official menu.
+        try:
+            page.goto(SEARCH, wait_until="domcontentloaded", timeout=limit(8000))
+            page.locator('form[name="user"]').wait_for(state="attached", timeout=limit(3000))
+            return
+        except Exception as exc:
+            print("Browser direct search unavailable:", type(exc).__name__, flush=True)
+        page.goto(HOME, wait_until="domcontentloaded", timeout=limit(8000))
+        link = page.get_by_role("link", name="利用日ごとの検索・予約")
+        if not link.count():
+            link = page.locator('a:has(img[alt*="利用日ごと"]), a[href*="sps04001"]')
+        if not link.count():
+            raise RuntimeError("Public search menu missing")
+        link.first.click(timeout=limit(8000))
+        page.locator('form[name="user"]').wait_for(state="attached", timeout=limit(5000))
+
+    def initial_form(self, deadline):
+        def limit(ms):
+            remaining = int((deadline-time.monotonic())*1000)
+            if remaining <= 0:
+                raise TimeoutError("Browser entry budget reached")
+            return min(ms, remaining)
+        page = self.context.new_page()
+        try:
+            self.search_page(page, limit)
+            return page.content()
+        finally:
+            page.close()
+
     def query(self, day, fields, deadline=None):
         def limit(milliseconds):
             if deadline is None:
@@ -28,17 +59,7 @@ class BrowserSession:
         page = self.context.new_page()
         try:
             page.set_default_timeout(limit(20000))
-            page.goto(HOME, wait_until="domcontentloaded", timeout=limit(40000))
-            # Prefer the actual menu button visible on the homepage.
-            link = page.get_by_role("link", name="利用日ごとの検索・予約")
-            if not link.count():
-                link = page.locator('a:has(img[alt*="利用日ごと"]), a[href*="sps04001"]')
-            if link.count():
-                link.first.click(timeout=limit(15000))
-            else:
-                print("Homepage button not found; opening known search URL", flush=True)
-                page.goto(SEARCH, wait_until="domcontentloaded", timeout=limit(40000))
-            page.locator('form[name="user"]').wait_for(state="attached", timeout=limit(20000))
+            self.search_page(page, limit)
             # The site's markup contains multiple forms; the visible date
             # selects are not necessarily descendants of form[name="user"].
             # Resolve visible controls globally rather than by form ancestry.
@@ -92,14 +113,10 @@ class BrowserSession:
             )
             page.wait_for_load_state("domcontentloaded", timeout=limit(15000))
             return page.content()
-        except Exception:
-            if page is not None and (deadline is None or deadline-time.monotonic() > 6):
-                try:
-                    page.screenshot(path="browser_failure.png", full_page=True, timeout=limit(5000))
-                    from pathlib import Path
-                    Path("browser_failure.html").write_text(page.content(), encoding="utf-8")
-                except Exception as capture_error:
-                    print(f"Could not capture browser failure: {capture_error}", flush=True)
+        except Exception as exc:
+            # Screenshots on failed navigation consumed another five seconds
+            # and were not published. Log a short safe diagnostic instead.
+            print("Browser query failed:", type(exc).__name__, flush=True)
             raise
         finally:
             page.close()

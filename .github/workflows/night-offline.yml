@@ -7,6 +7,10 @@ on:
       - 'night_trigger.py'
       - 'public_snapshot.py'
       - 'site_calendar.py'
+      - 'monitor.py'
+      - 'browser_fallback.py'
+      - 'save_monitor_state.py'
+      - 'booking/test_site_calendar.py'
       - '.github/workflows/night-offline.yml'
   workflow_dispatch:
 permissions:
