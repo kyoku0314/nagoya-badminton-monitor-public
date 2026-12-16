@@ -1590,7 +1590,7 @@
     "state": "EVIDENCE"
   },
   "市体育館競技場": {
-    "at": 1797390736,
+    "at": 1797397394,
     "error": "RuntimeError",
     "start": "2026-12-18",
     "state": "QUERY_FAILED"
