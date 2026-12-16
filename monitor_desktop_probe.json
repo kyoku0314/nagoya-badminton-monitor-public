@@ -1166,6 +1166,13 @@
     "start": "2027-01-04",
     "state": "EVIDENCE"
   },
+  "北SC第1競技場": {
+    "at": 1797415015,
+    "error": "TimeoutError",
+    "failures": 1,
+    "start": "2027-01-09",
+    "state": "QUERY_FAILED"
+  },
   "千種SC第1競技場": {
     "at": 1797411736,
     "calendar": {
