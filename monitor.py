@@ -311,11 +311,11 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         groups = {}
         for k,v in sorted(slots.items(), key=lambda item: (
                 item[1]["date"],item[1]["time"],item[1]["area"],item[1]["venue"])):
-            label = ("🆕 " if k in new else "• ") + "**" + venue(v) + "**"
+            label = ("🆕 " if k in new else "• ") + venue(v)
             groups.setdefault((v["date"],v["time"]),[]).append(label)
         blocks = []
         for (day,hours), venues in groups.items():
-            heading = f"**📅 {day_label(day)}｜{hours_label(hours)}**"
+            heading = f"**{day_label(day)}｜{hours_label(hours)}**"
             line = ""
             for name in venues:
                 combined = line+"\n"+name if line else name
@@ -348,31 +348,22 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
                                   f"{label} · {cell['count']}面")
 
         print("DISCORD_MONTH_DIAGNOSTICS", month, summary, flush=True)
-        pages = [f"**空场 {len(slots)} 条｜新增 {new_count} 条**"]
-        for block in blocks:
-            if len(pages[-1])+len(block)+2 > 1700:
-                pages.append(block)
-            else:
-                pages[-1] += "\n\n"+block
         year, m = month.split("-")
-        color = 0xE6A23C if coverage["confirmed"]<coverage["planned"] else 0x2ECC71
-        for index, description in enumerate(pages):
-            title = f"🏸 {year}年{int(m)}月"
-            if len(pages)>1:
-                title += f"（{index+1}/{len(pages)}）"
-            reports.append({
-                "content": mention+overall if not reports else "",
-                "embeds":[{"title":title,"description":description,"color":color,
-                           "url":"https://www.net.city.nagoya.jp/cgi-bin/sp/sps04001",
-                           "footer":{"text":f"更新 {now:%m/%d %H:%M} JST · ⭐️重点区域 · 仅监控"}}],
-                "allowed_mentions":{"users":[discord_user_id]} if not reports and discord_user_id.isdigit() else {"parse":[]},
-            })
+        description = f"空场 {len(slots)} 条 · 新增 {new_count} 条"
+        if coverage["confirmed"] < coverage["planned"]:
+            description += " · 部分日期待确认"
+        description += "\n\n" + "\n\n".join(blocks)
+        reports.append({
+            "content": mention+overall if not reports else "",
+            "embeds":[{"title":f"{year}年{int(m)}月","description":description}],
+            "allowed_mentions":{"users":[discord_user_id]} if not reports and discord_user_id.isdigit() else {"parse":[]},
+        })
     if not reports:
         return []
     # One embed with all month headings avoids client rendering differences
     # and Discord grouping embeds that share the same URL.
     embeds = [e for report in reports for e in report["embeds"]]
-    full_report = "\n\n".join("**"+e["title"]+"**\n"+e["description"] for e in embeds)
+    full_report = "\n\n━━━━━━━━━━━━\n\n".join("## "+e["title"]+"\n"+e["description"] for e in embeds)
     combined = {**reports[0]}
     description = full_report
     if len(description.encode("utf-16-le"))//2 > 4096:
