@@ -1,4 +1,11 @@
 {
+  "NGKスポーツ第2競技場": {
+    "at": 1797406632,
+    "error": "RuntimeError",
+    "failures": 1,
+    "start": "2027-01-06",
+    "state": "QUERY_FAILED"
+  },
   "中SC第1競技場": {
     "at": 1797399631,
     "calendar": {
