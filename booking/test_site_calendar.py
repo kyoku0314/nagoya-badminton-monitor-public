@@ -289,7 +289,8 @@ class CalendarTests(unittest.TestCase):
         self.assertIsNone(plan({d},previous,{v:{"at":now} for v in TARGETS},date(2026,12,16),now))
         self.assertEqual(merge_state(old,{"東SC第1競技場":{"at":now-200}},now),old)
         self.assertEqual(merge_state(old,{},now+172801),{})
-        self.assertFalse(plan({"2026-12-17"},previous,{},date(2026,12,16),now))
+        self.assertIsNotNone(plan({"2026-12-17"},previous,{},date(2026,12,16),now))
+        self.assertIsNone(plan({"2026-12-15"},previous,{},date(2026,12,16),now))
 
     def test_desktop_probe_integration_never_erases_ambiguous_date(self):
         import json, os, tempfile
@@ -518,12 +519,13 @@ class CalendarTests(unittest.TestCase):
                         monthly=monthly_run_stats(days,current,responses,confirmed)
                         self.assertEqual([r["planned"] for r in monthly.values()],[13,28,28])
                         self.assertTrue(all(len(set(r.values()))==1 for r in monthly.values()))
-                        last_three = [call.args[0] for call in notify.call_args_list[-3:]]
-                        self.assertIn("执行 69/69天", last_three[0]["content"])
-                        self.assertEqual([msg["embeds"][0]["title"] for msg in last_three],
-                                         ["🏸 2026年12月","🏸 2027年1月","🏸 2027年2月"])
-                        self.assertEqual([msg["content"] for msg in last_three[1:]],["",""])
-                        self.assertTrue(all("暂无匹配空场" in msg["embeds"][0]["description"] for msg in last_three))
+                        msg = notify.call_args_list[-1].args[0]
+                        self.assertEqual(len(msg["embeds"]),1)
+                        embed=msg["embeds"][0]
+                        self.assertIn("查询 69/69天",embed["footer"]["text"])
+                        for month in ("2026年12月","2027年1月","2027年2月"):
+                            self.assertIn(month,embed["description"])
+                        self.assertEqual(embed["description"].count("暂无匹配空场"),3)
                         # Fresh cached coverage does not waive the next scan.
                         Path("monitor_date_progress.json").write_text(json.dumps(current))
                         Path("monitor_date_success.json").write_text(json.dumps(current))
@@ -548,29 +550,32 @@ class CalendarTests(unittest.TestCase):
         diagnostics={"2027-02-08":{"reason":"desktop_available","source":"desktop_current"}}
         reports=build_monthly_reports(monthly,found,{"dec":found["dec"]},{},diagnostics,desktop,
                                      now,date(2027,2,28),190,6,0,"12345")
-        self.assertIn("执行 69/69天",reports[0]["content"])
-        self.assertEqual(reports[0]["allowed_mentions"],{"users":["12345"]})
-        self.assertTrue(all(r["allowed_mentions"]=={"parse":[]} and not r["content"] for r in reports[1:]))
-        december=[r["embeds"][0]["description"] for r in reports if "12月" in r["embeds"][0]["title"]]
-        january=[r["embeds"][0]["description"] for r in reports if "1月" in r["embeds"][0]["title"]]
-        february=[r["embeds"][0]["description"] for r in reports if "2月" in r["embeds"][0]["title"] and "12月" not in r["embeds"][0]["title"]]
-        self.assertEqual(len(december),1)
-        self.assertGreater(len(january),1)
-        self.assertEqual(len(february),1)
-        self.assertIn("12/22（星期二）",december[0])
-        self.assertIn("🆕 ⭐️ 東区 · 東SC第1競技場",december[0])
-        self.assertNotIn("01/07",december[0])
-        self.assertNotIn("02/08",december[0])
-        self.assertIn("01/07（星期四）","".join(january))
-        self.assertNotIn("12/22","".join(january))
-        self.assertNotIn("02/08","".join(january))
-        self.assertIn("空场记录 **0**",february[0])
-        self.assertIn("本月没有已确认结果",february[0])
-        self.assertIn("电脑版独立空场（非全区确认）",february[0])
-        self.assertIn("02/08（星期一）",february[0])
-        self.assertTrue(all(len(r["embeds"][0]["description"])<=1700 for r in reports))
+        self.assertEqual(len(reports),1)
+        msg=reports[0]
+        self.assertEqual(msg["allowed_mentions"],{"users":["12345"]})
+        self.assertEqual(len(msg["embeds"]),1)
+        embed=msg["embeds"][0]
+        self.assertIn("查询 69/69天",embed["footer"]["text"])
+        for month in ("2026年12月","2027年1月","2027年2月"):
+            self.assertIn(month,embed["description"])
+        full=msg.get("_full_report",embed["description"])
+        december=full.split("2026年12月",1)[1].split("2027年1月",1)[0]
+        january=full.split("2027年1月",1)[1].split("2027年2月",1)[0]
+        february=full.split("2027年2月",1)[1]
+        self.assertIn("12/22（星期二）",december)
+        self.assertIn("🆕 ⭐️ 東区 · 東SC第1競技場",december)
+        self.assertNotIn("01/07",december)
+        self.assertNotIn("02/08",december)
+        self.assertIn("01/07（星期四）",january)
+        self.assertNotIn("12/22",january)
+        self.assertNotIn("02/08",january)
+        self.assertIn("空场 0 条",february)
+        self.assertIn("本月没有已确认结果",february)
+        self.assertIn("电脑版独立空场（非全区确认）",february)
+        self.assertIn("02/08（星期一）",february)
+        self.assertLessEqual(len(embed["description"].encode("utf-16-le"))//2,4096)
         for n in range(130):
-            self.assertEqual("".join(january).count(f"测试场馆{n:03d}号"),1)
+            self.assertEqual(january.count(f"测试场馆{n:03d}号"),1)
 
     def test_end_of_month_window_shrinks(self):
         today = date(2027, 1, 31)
