@@ -1,7 +1,7 @@
 {
   "2026-12-17": {
-    "at": 1797463178,
-    "evidence_at": 1797463178,
+    "at": 1797463758,
+    "evidence_at": 1797463758,
     "reason": "confirmed_matching",
     "source": "mobile"
   },
@@ -13,15 +13,15 @@
     "wide_probe_at": 1797432980
   },
   "2026-12-19": {
-    "at": 1797463005,
-    "evidence_at": 1797463005,
+    "at": 1797463569,
+    "evidence_at": 1797463569,
     "reason": "confirmed_matching",
     "source": "mobile"
   },
   "2026-12-20": {
-    "at": 1797463190,
-    "evidence_at": 1797463190,
-    "reason": "ambiguous_unknown",
+    "at": 1797463785,
+    "evidence_at": 1797463785,
+    "reason": "transport",
     "source": "mobile"
   },
   "2026-12-21": {
@@ -39,8 +39,8 @@
     "wide_probe_at": 1797462647
   },
   "2026-12-23": {
-    "at": 1797463066,
-    "evidence_at": 1797463066,
+    "at": 1797463670,
+    "evidence_at": 1797463670,
     "reason": "confirmed_matching",
     "source": "mobile"
   },
@@ -65,21 +65,21 @@
     "source": "mobile"
   },
   "2026-12-27": {
-    "at": 1797463495,
-    "evidence_at": 1797463495,
+    "at": 1797463609,
+    "evidence_at": 1797463609,
     "reason": "transport",
     "source": "mobile"
   },
   "2026-12-28": {
-    "at": 1797463154,
-    "evidence_at": 1797463154,
-    "reason": "ambiguous_unknown",
+    "at": 1797463720,
+    "evidence_at": 1797463720,
+    "reason": "transport",
     "source": "mobile",
     "wide_probe_at": 1797399612
   },
   "2027-01-04": {
-    "at": 1797463006,
-    "evidence_at": 1797463006,
+    "at": 1797463570,
+    "evidence_at": 1797463570,
     "reason": "ambiguous_unknown",
     "source": "mobile",
     "wide_probe_at": 1797400774
@@ -91,17 +91,17 @@
     "source": "mobile"
   },
   "2027-01-06": {
-    "at": 1797463008,
-    "evidence_at": 1797463515,
-    "reason": "desktop_zero",
-    "source": "desktop_current",
+    "at": 1797463572,
+    "evidence_at": 1797463572,
+    "reason": "ambiguous_unknown",
+    "source": "mobile",
     "wide_probe_at": 1797400775
   },
   "2027-01-07": {
-    "at": 1797463019,
-    "evidence_at": 1797463515,
-    "reason": "desktop_zero",
-    "source": "desktop_current",
+    "at": 1797463573,
+    "evidence_at": 1797463573,
+    "reason": "ambiguous_unknown",
+    "source": "mobile",
     "wide_probe_at": 1797400775
   },
   "2027-01-08": {
@@ -112,33 +112,33 @@
     "wide_probe_at": 1797462648
   },
   "2027-01-09": {
-    "at": 1797463514,
-    "evidence_at": 1797463515,
-    "reason": "desktop_zero",
-    "source": "desktop_current"
+    "at": 1797463718,
+    "evidence_at": 1797463718,
+    "reason": "ambiguous_unknown",
+    "source": "mobile"
   },
   "2027-01-10": {
-    "at": 1797463511,
-    "evidence_at": 1797463515,
-    "reason": "desktop_zero",
-    "source": "desktop_current"
+    "at": 1797463676,
+    "evidence_at": 1797463676,
+    "reason": "transport",
+    "source": "mobile"
   },
   "2027-01-11": {
-    "at": 1797463152,
-    "evidence_at": 1797463515,
-    "reason": "desktop_zero",
-    "source": "desktop_current"
+    "at": 1797463719,
+    "evidence_at": 1797463719,
+    "reason": "ambiguous_unknown",
+    "source": "mobile"
   },
   "2027-01-12": {
-    "at": 1797462564,
-    "evidence_at": 1797462564,
+    "at": 1797463848,
+    "evidence_at": 1797463848,
     "reason": "ambiguous_unknown",
     "source": "mobile"
   },
   "2027-01-13": {
-    "at": 1797463431,
-    "evidence_at": 1797463431,
-    "reason": "mobile_date_open",
+    "at": 1797463768,
+    "evidence_at": 1797463768,
+    "reason": "transport",
     "source": "mobile",
     "wide_probe_at": 1797463429
   },
@@ -150,23 +150,23 @@
     "wide_probe_at": 1797463432
   },
   "2027-01-15": {
-    "at": 1797463443,
-    "evidence_at": 1797463443,
-    "reason": "mobile_date_open",
+    "at": 1797463852,
+    "evidence_at": 1797463852,
+    "reason": "ambiguous_unknown",
     "source": "mobile",
     "wide_probe_at": 1797463434
   },
   "2027-01-16": {
-    "at": 1797463158,
-    "evidence_at": 1797463515,
-    "reason": "desktop_zero",
-    "source": "desktop_current"
+    "at": 1797463740,
+    "evidence_at": 1797463740,
+    "reason": "ambiguous_unknown",
+    "source": "mobile"
   },
   "2027-01-17": {
-    "at": 1797463132,
-    "evidence_at": 1797463515,
-    "reason": "desktop_zero",
-    "source": "desktop_current"
+    "at": 1797463715,
+    "evidence_at": 1797463715,
+    "reason": "ambiguous_unknown",
+    "source": "mobile"
   },
   "2027-01-18": {
     "at": 1797463462,
@@ -183,8 +183,8 @@
     "wide_probe_at": 1797463471
   },
   "2027-01-20": {
-    "at": 1797463472,
-    "evidence_at": 1797463156,
+    "at": 1797463738,
+    "evidence_at": 1797463738,
     "reason": "ambiguous_unknown",
     "source": "mobile",
     "wide_probe_at": 1797463472
@@ -203,79 +203,79 @@
     "wide_probe_at": 1797463488
   },
   "2027-01-23": {
-    "at": 1797463319,
-    "evidence_at": 1797463319,
-    "reason": "ambiguous_unknown",
+    "at": 1797463862,
+    "evidence_at": 1797463862,
+    "reason": "transport",
     "source": "mobile"
   },
   "2027-01-24": {
-    "at": 1797463176,
-    "evidence_at": 1797463176,
-    "reason": "ambiguous_unknown",
+    "at": 1797463741,
+    "evidence_at": 1797463741,
+    "reason": "transport",
     "source": "mobile"
   },
   "2027-01-25": {
-    "at": 1797463490,
-    "evidence_at": 1797463490,
-    "reason": "mobile_date_open",
+    "at": 1797463878,
+    "evidence_at": 1797463878,
+    "reason": "transport",
     "source": "mobile",
     "wide_probe_at": 1797463490
   },
   "2027-01-26": {
-    "at": 1797463491,
-    "evidence_at": 1797463491,
-    "reason": "mobile_date_open",
+    "at": 1797463718,
+    "evidence_at": 1797463718,
+    "reason": "ambiguous_unknown",
     "source": "mobile",
     "wide_probe_at": 1797463491
   },
   "2027-01-27": {
-    "at": 1797463492,
-    "evidence_at": 1797463492,
-    "reason": "mobile_date_open",
+    "at": 1797463739,
+    "evidence_at": 1797463739,
+    "reason": "ambiguous_unknown",
     "source": "mobile",
     "wide_probe_at": 1797463492
   },
   "2027-01-28": {
-    "at": 1797463493,
-    "evidence_at": 1797463493,
-    "reason": "mobile_date_open",
+    "at": 1797463844,
+    "evidence_at": 1797463844,
+    "reason": "ambiguous_unknown",
     "source": "mobile",
     "wide_probe_at": 1797463493
   },
   "2027-01-29": {
-    "at": 1797463494,
-    "evidence_at": 1797463494,
-    "reason": "mobile_date_open",
+    "at": 1797463574,
+    "evidence_at": 1797463574,
+    "reason": "ambiguous_unknown",
     "source": "mobile",
     "wide_probe_at": 1797463494
   },
   "2027-01-30": {
-    "at": 1797463108,
-    "evidence_at": 1797463108,
+    "at": 1797463693,
+    "evidence_at": 1797463693,
     "reason": "ambiguous_unknown",
     "source": "mobile"
   },
   "2027-01-31": {
-    "at": 1797463048,
-    "evidence_at": 1797463048,
-    "reason": "ambiguous_unknown",
+    "at": 1797463583,
+    "evidence_at": 1797463583,
+    "reason": "transport",
     "source": "mobile"
   },
   "2027-02-01": {
-    "at": 1797463314,
-    "evidence_at": 1797463314,
+    "at": 1797463849,
+    "evidence_at": 1797463849,
     "reason": "ambiguous_unknown",
     "source": "mobile"
   },
   "2027-02-02": {
-    "at": 1797463068,
-    "evidence_at": 1797463068,
+    "at": 1797463671,
+    "evidence_at": 1797463671,
     "reason": "ambiguous_unknown",
     "source": "mobile"
   },
   "2027-02-03": {
-    "at": 1797463316,
-    "evidence_at": 1797463316,
+    "at": 1797463850,
+    "evidence_at": 1797463850,
     "reason": "ambiguous_unknown",
     "source": "mobile"
   },
@@ -298,14 +298,14 @@
     "source": "mobile"
   },
   "2027-02-07": {
-    "at": 1797463069,
-    "evidence_at": 1797463069,
+    "at": 1797463672,
+    "evidence_at": 1797463672,
     "reason": "ambiguous_unknown",
     "source": "mobile"
   },
   "2027-02-08": {
-    "at": 1797463219,
-    "evidence_at": 1797463219,
+    "at": 1797463846,
+    "evidence_at": 1797463846,
     "reason": "ambiguous_unknown",
     "source": "mobile"
   },
@@ -317,40 +317,40 @@
     "wide_probe_at": 1797402425
   },
   "2027-02-10": {
-    "at": 1797463513,
-    "evidence_at": 1797463513,
-    "reason": "ambiguous_unknown",
-    "source": "mobile"
+    "at": 1797463696,
+    "evidence_at": 1797463895,
+    "reason": "desktop_unavailable",
+    "source": "desktop_current"
   },
   "2027-02-11": {
-    "at": 1797463221,
-    "evidence_at": 1797463221,
-    "reason": "transport",
-    "source": "mobile"
+    "at": 1797463846,
+    "evidence_at": 1797463895,
+    "reason": "desktop_zero",
+    "source": "desktop_current"
   },
   "2027-02-12": {
-    "at": 1797463072,
-    "evidence_at": 1797463072,
-    "reason": "ambiguous_unknown",
-    "source": "mobile"
+    "at": 1797463674,
+    "evidence_at": 1797463895,
+    "reason": "desktop_unavailable",
+    "source": "desktop_current"
   },
   "2027-02-13": {
-    "at": 1797463155,
-    "evidence_at": 1797463155,
-    "reason": "ambiguous_unknown",
-    "source": "mobile"
+    "at": 1797463737,
+    "evidence_at": 1797463895,
+    "reason": "desktop_zero",
+    "source": "desktop_current"
   },
   "2027-02-14": {
-    "at": 1797463133,
-    "evidence_at": 1797463133,
-    "reason": "ambiguous_unknown",
-    "source": "mobile"
+    "at": 1797463717,
+    "evidence_at": 1797463895,
+    "reason": "desktop_zero",
+    "source": "desktop_current"
   },
   "2027-02-15": {
-    "at": 1797463237,
-    "evidence_at": 1797463237,
-    "reason": "transport",
-    "source": "mobile"
+    "at": 1797463847,
+    "evidence_at": 1797463895,
+    "reason": "desktop_unavailable",
+    "source": "desktop_current"
   },
   "2027-02-16": {
     "at": 1797463408,
@@ -360,16 +360,16 @@
     "wide_probe_at": 1797462649
   },
   "2027-02-17": {
-    "at": 1797463070,
-    "evidence_at": 1797463070,
-    "reason": "ambiguous_unknown",
-    "source": "mobile"
+    "at": 1797463673,
+    "evidence_at": 1797463895,
+    "reason": "desktop_zero",
+    "source": "desktop_current"
   },
   "2027-02-18": {
-    "at": 1797463128,
-    "evidence_at": 1797463128,
-    "reason": "ambiguous_unknown",
-    "source": "mobile"
+    "at": 1797463697,
+    "evidence_at": 1797463895,
+    "reason": "desktop_zero",
+    "source": "desktop_current"
   },
   "2027-02-19": {
     "at": 1797463409,
@@ -379,16 +379,16 @@
     "wide_probe_at": 1797462649
   },
   "2027-02-20": {
-    "at": 1797463130,
-    "evidence_at": 1797463130,
-    "reason": "ambiguous_unknown",
-    "source": "mobile"
+    "at": 1797463698,
+    "evidence_at": 1797463895,
+    "reason": "desktop_zero",
+    "source": "desktop_current"
   },
   "2027-02-21": {
-    "at": 1797463004,
-    "evidence_at": 1797463004,
-    "reason": "ambiguous_unknown",
-    "source": "mobile"
+    "at": 1797463568,
+    "evidence_at": 1797463895,
+    "reason": "desktop_zero",
+    "source": "desktop_current"
   },
   "2027-02-22": {
     "at": 1797463323,
@@ -398,32 +398,32 @@
     "wide_probe_at": 1797432979
   },
   "2027-02-23": {
-    "at": 1797463159,
-    "evidence_at": 1797463159,
-    "reason": "transport",
-    "source": "mobile"
+    "at": 1797463740,
+    "evidence_at": 1797463895,
+    "reason": "desktop_zero",
+    "source": "desktop_current"
   },
   "2027-02-24": {
-    "at": 1797463317,
-    "evidence_at": 1797463317,
+    "at": 1797463851,
+    "evidence_at": 1797463851,
     "reason": "ambiguous_unknown",
     "source": "mobile"
   },
   "2027-02-25": {
-    "at": 1797463073,
-    "evidence_at": 1797463073,
+    "at": 1797463675,
+    "evidence_at": 1797463675,
     "reason": "ambiguous_unknown",
     "source": "mobile"
   },
   "2027-02-26": {
-    "at": 1797463131,
-    "evidence_at": 1797463131,
-    "reason": "ambiguous_unknown",
+    "at": 1797463699,
+    "evidence_at": 1797463699,
+    "reason": "transport",
     "source": "mobile"
   },
   "2027-02-27": {
-    "at": 1797463110,
-    "evidence_at": 1797463110,
+    "at": 1797463695,
+    "evidence_at": 1797463695,
     "reason": "ambiguous_unknown",
     "source": "mobile"
   },
