@@ -1,0 +1,79 @@
+name: Public Exact Target Probe
+on:
+  push:
+    paths:
+      - '.github/workflows/public-exact-probe.yml'
+      - 'booking/public_exact_probe.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: booking-public-anchor-diagnostic
+  cancel-in-progress: false
+jobs:
+  exact-public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+    env:
+      BOOKING_MODE: 'OFF'
+      BOOKING_SUBMIT: 'NO'
+      TARGET_DATE: '2027-01-24'
+      TARGET_VENUE: '天白SC第2競技場'
+      PYTHONPATH: '.:booking'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python -m pip install --retries 2 --timeout 20 playwright==1.58.0
+      - uses: actions/cache/restore@v4
+        with:
+          path: public_anchor_archive.json
+          key: public-anchor-v1-exact-${{ github.run_id }}
+          restore-keys: |
+            public-anchor-v1-
+      - uses: actions/cache/restore@v4
+        with:
+          path: public_probe_coverage.json
+          key: public-coverage-v1-exact-${{ github.run_id }}
+          restore-keys: |
+            public-coverage-v1-
+      - uses: actions/cache/restore@v4
+        with:
+          path: public_mobile_evidence.json
+          key: public-mobile-v1-exact-${{ github.run_id }}
+          restore-keys: |
+            public-mobile-v1-
+      - name: Reuse latest validated public monitor identity artifact
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: public-monitor-identity
+          run-id: 49692436395
+          github-token: ${{ github.token }}
+      - name: Extract exact public date and facility
+        run: python booking/public_exact_probe.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-public-target
+          path: public_exact_target.json
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('public_anchor_archive.json') != ''
+        with:
+          path: public_anchor_archive.json
+          key: public-anchor-v1-exact-${{ github.run_id }}
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('public_probe_coverage.json') != ''
+        with:
+          path: public_probe_coverage.json
+          key: public-coverage-v1-exact-${{ github.run_id }}
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('public_mobile_evidence.json') != ''
+        with:
+          path: public_mobile_evidence.json
+          key: public-mobile-v1-exact-${{ github.run_id }}
