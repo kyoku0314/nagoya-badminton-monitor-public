@@ -39,16 +39,14 @@ def query_days(now, lead=0):
 
 
 def monitor_plan(now, months, attempts, failed):
+    """Every run selects every policy-eligible date offered by the website."""
     today = jst_moment(now).date()
     days = [day for day in query_days(now) if day.month in months]
-    near = [day for day in days if (day - today).days < 30]
-    later = sorted(days[len(near):], key=lambda day: (
-        attempts.get(day.isoformat(), 0), day.isoformat() not in failed, day))
-    # The oldest half goes first, even if a scheduled run was missed.
-    # Round up so an odd-sized tail is covered within two completed scans.
-    selected = near + later[:(len(later) + 1) // 2]
-    # Prioritize failed dates within the selected coverage, without starving the rotation.
-    return sorted(selected, key=lambda day: (day.isoformat() not in failed, (day-today).days >= 30, day))
+    # Older / unattempted dates first so an interrupted run does not starve
+    # the far end. Failed dates win ties; no date is omitted for freshness.
+    return sorted(days, key=lambda d: (
+        attempts.get(d.isoformat(), 0), d.isoformat() not in failed,
+        (d-today).days >= 30, d))
 
 
 def release_dates(now):
@@ -66,30 +64,35 @@ def release_stamp(now):
 
 
 def coverage_plan(now, months, attempts, successes, failed):
-    """Reserve normal near/far coverage; first pass of a newly opened month goes first.
-    Already attempted gaps rotate with the oldest far dates to avoid starvation.
+    """Full range every run; first pass of a newly opened month goes first.
+
+    All remaining dates are ordered oldest attempt first to resume budget-
+    deferred dates on the next run. No 30-day cut or alternating far tail.
     """
     today = jst_moment(now).date()
     days = [d for d in query_days(now) if d.month in months]
     newest = set(release_dates(now)) & set(days)
     opened = release_stamp(now)
-    pending = {d for d in newest if successes.get(d.isoformat(), 0) < opened}
-    first_pass = {d for d in pending if attempts.get(d.isoformat(), 0) < opened}
-    near = {d for d in days if (d-today).days < 30}
-    def age(d):
+    first_pass = {d for d in newest if attempts.get(d.isoformat(), 0) < opened}
+    def order(d):
         k = d.isoformat()
-        return (attempts.get(k, 0), k not in failed, successes.get(k, 0), d)
-    later = sorted(set(days)-near, key=age)
-    selected = near | set(later[:(len(later)+1)//2]) | first_pass
-    # A small extra retry allowance for unfinished release dates, without
-    # displacing the normal rotation or immediately repeating ambiguous pages.
-    retry_cutoff = jst_moment(now).timestamp() - 900
-    release_retries = sorted((d for d in pending-selected
-                              if attempts.get(d.isoformat(), 0) <= retry_cutoff), key=age)
-    selected.update(release_retries[:4])
-    return sorted(selected, key=lambda d: (
-        0 if d in first_pass else 1 if d in near else 2 if d in pending else 3,
-        age(d)))
+        return (0 if d in first_pass else 1, attempts.get(k, 0),
+                k not in failed, (d-today).days >= 30, successes.get(k, 0), d)
+    return sorted(days, key=order)
+
+
+def monthly_run_stats(days, attempted, responded, verified):
+    """This run only: count unique planned dates by month and outcome."""
+    result = {}
+    for day in set(days):
+        row = result.setdefault(day.strftime("%Y-%m"), {"planned": 0, "attempted": 0,
+                                "responded": 0, "confirmed": 0})
+        key = day.isoformat()
+        row["planned"] += 1
+        row["attempted"] += key in attempted
+        row["responded"] += key in responded
+        row["confirmed"] += key in verified
+    return dict(sorted(result.items()))
 
 
 def coverage_stats(now, months, successes):
@@ -103,7 +106,8 @@ def coverage_stats(now, months, successes):
         return sum(0 <= stamp-successes.get(d.isoformat(), 0) <= seconds for d in ds)
     return {
         "near": (fresh(near, 900), len(near)),
-        "far": (fresh(far, 1800), len(far)),
+        "far": (fresh(far, 900), len(far)),
+        "full": (fresh(days, 900), len(days)),
         "new": (sum(release_stamp(now) <= successes.get(d.isoformat(), 0) <= stamp
                     for d in newest), len(newest)),
         "offered": bool(newest and newest[0].month in months),
@@ -117,7 +121,7 @@ def selftest():
     assert first[0] == date(2026, 12, 14)
     attempts = {d.isoformat(): 1 for d in first}
     second = monitor_plan(today, {12, 1}, attempts, failed)
-    assert set(first + second) == set(query_days(today))
+    assert set(first) == set(second) == set(query_days(today))
     assert not any(year_end_closed(d) for d in first + second)
 
     before = datetime(2026, 12, 16, 7, 59, tzinfo=JST)
@@ -128,8 +132,9 @@ def selftest():
     assert all(d.month != 2 for d in monitor_plan(opening, {12, 1}, {}, set()))
     first = monitor_plan(opening, {12, 1, 2}, {}, set())
     second = monitor_plan(opening, {12, 1, 2}, {d.isoformat(): 1 for d in first}, set())
-    assert set(first + second) == set(query_days(opening))
-    print("OFFLINE MONITOR ROTATION AND MONTHLY RELEASE PASSED")
+    assert set(first) == set(second) == set(query_days(opening))
+    assert len(first) == len(second) == 69
+    print("OFFLINE FULL-RANGE MONITOR AND MONTHLY RELEASE PASSED")
 
 
 if __name__ == "__main__":

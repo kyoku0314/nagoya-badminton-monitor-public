@@ -3,7 +3,7 @@ import datetime as dt
 import http.client
 import http.cookiejar
 import json
-from site_calendar import coverage_plan, coverage_stats, query_days, query_end, year_end_closed
+from site_calendar import coverage_plan, coverage_stats, monthly_run_stats, query_days, query_end, year_end_closed
 from browser_fallback import BrowserSession
 import urllib.error
 import os
@@ -16,7 +16,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 JST = dt.timezone(dt.timedelta(hours=9))
-SCAN_BUDGET_SECONDS = 600
+SCAN_BUDGET_SECONDS = 660  # 11 minutes; leave time for reporting/state before next 15-minute run
 BROWSER_QUERY_SECONDS = 25
 CHANNEL_COOLDOWN_SECONDS = 60
 MAX_CIRCUIT_RECOVERY_PAUSES = 2
@@ -292,6 +292,7 @@ def main(*, snapshot_only=False):
             send_discord("⚠️ 官网日期选项无法确认，本轮没有执行查询；历史记录保留。", "no dates")
         raise RuntimeError("No supported dates in official month selector")
     available_end = max(d for d in query_days(now) if d.month in first.months)
+    print(f"Full-range date plan: {now.date()} through {available_end}; {horizon} dates, every run", flush=True)
     print(f"Monthly release policy end: {query_end(now)}; official months: {sorted(first.months)}; queryable through: {available_end}", flush=True)
 
     attempted = {}
@@ -401,7 +402,7 @@ def main(*, snapshot_only=False):
         return True
 
     for day in dates:
-        if not budget_left(65 if desktop_enabled and len(ambiguous)>=3 else 25):
+        if not budget_left(25):
             print("Scan budget reached; deferring untouched dates", flush=True)
             break
         pause = max(0, min(http_until, browser_until)-time.monotonic())
@@ -492,7 +493,12 @@ def main(*, snapshot_only=False):
     checked = len(verified_dates)
     failed = len(failed_dates)
     transport_failed = len(set(attempted)-set(responded))
-    deferred = horizon - len(attempted)
+    deferred_dates = sorted(d.isoformat() for d in dates if d.isoformat() not in attempted)
+    deferred = len(deferred_dates)
+    monthly = monthly_run_stats(dates, attempted, responded, verified_dates)
+    print("FULL_RANGE_COVERAGE", json.dumps(monthly,sort_keys=True), "deferred_dates", json.dumps(deferred_dates), flush=True)
+    if deferred:
+        print(f"::warning::Full-range scan incomplete: {deferred} dates not attempted; oldest attempts prioritized next run", flush=True)
     if not snapshot_only:
         persist_scan(attempted, verified_dates, failed_dates, responded)
         evidence_path.write_text(json.dumps(diagnostics,ensure_ascii=False,sort_keys=True,indent=2)+'\n')
@@ -566,6 +572,9 @@ def main(*, snapshot_only=False):
     status = "⚠️" if failed or deferred else "🟢"
     summary = f"{status} 官网响应 **{len(responded)}/{horizon}** ｜结果确认 **{checked}/{horizon}**"
     summary += f"\n⚠️ 不明确 **{len(ambiguous)}** ｜明确范围外 **{len(outside_range)}** ｜连接/页面异常 **{transport_failed}** ｜未执行 **{deferred}**"
+    summary += f"\n📅 本轮全范围 {now:%Y/%m/%d}–{available_end:%Y/%m/%d}｜执行 **{len(attempted)}/{horizon}天**"
+    for month, counts in monthly.items():
+        summary += f"\n{month}：执行 {counts['attempted']}/{counts['planned']}｜响应 {counts['responded']}｜确认 {counts['confirmed']}"
     summary += evidence_report(diagnostics)
     policy_days=query_days(now)
     excluded_count=(query_end(now)-now.date()).days+1-len(policy_days)
@@ -589,7 +598,8 @@ def main(*, snapshot_only=False):
     n, nt = stats["near"]
     f, ft = stats["far"]
     m, mt = stats["new"]
-    summary += f"\n📊 近30天（15分钟内）**{n}/{nt}** ｜远期（30分钟内）**{f}/{ft}**"
+    a, at = stats["full"]
+    summary += f"\n📊 15分钟内确认 全范围 **{a}/{at}**｜近30天 **{n}/{nt}**｜远期 **{f}/{ft}**"
     summary += f"\n📶 近30天响应 **{response_stats['near'][0]}/{nt}** ｜远期响应 **{response_stats['far'][0]}/{ft}**"
     summary += f"\n🗓️ {query_end(now):%Y年%m月} 累计确认 **{m}/{mt}** ｜响应 **{response_stats['new'][0]}/{mt}** ｜" + ("月份选项已开放（非所有日期已确认）" if stats["offered"] else "等待官网开放")
     summary += f"\n⏳ 预算顺延 **{deferred}天** ｜开放/空场不明确 **{len(ambiguous)}天**"
@@ -613,7 +623,7 @@ def main(*, snapshot_only=False):
                 "description": (summary if index == 0 else "") + details,
                 "color": color,
                 "url": booking_url,
-                "footer": {"text": f"更新：{format_date(dt.datetime.now(JST).date())} {dt.datetime.now(JST):%H:%M} JST · ⭐️ 重点区域 · 全区域 · 官网月份选项至 {available_end:%Y/%m/%d} · 远期轮询 · 仅监控"}
+                "footer": {"text": f"更新：{format_date(dt.datetime.now(JST).date())} {dt.datetime.now(JST):%H:%M} JST · ⭐️ 重点区域 · 全区域 · 官网月份选项至 {available_end:%Y/%m/%d} · 15分钟全范围 · 仅监控"}
             }],
             "allowed_mentions": {"users": [discord_user_id]} if index == 0 and discord_user_id.isdigit() else {"parse": []}
         }
@@ -634,10 +644,12 @@ def main(*, snapshot_only=False):
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
             out.write(f"## Read-only monitoring coverage\n"
-                      f"- Planned dates: {horizon}\n- Official responses: {len(responded)}\n"
+                      f"- Full-range dates: {now.date()} through {available_end}\n- Planned dates: {horizon}\n- Attempted: {len(attempted)}\n- Official responses: {len(responded)}\n"
                       f"- Confirmed results: {checked}\n- Ambiguous dates: {len(ambiguous)}\n"
                       f"- Connection/page failures: {transport_failed}\n- Deferred: {deferred}\n"
                       f"- New matching slots: {len(new)}\n- Booking: disabled\n")
+            out.write("- Monthly coverage: "+json.dumps(monthly,sort_keys=True)+"\n")
+            out.write("- Deferred dates: "+", ".join(deferred_dates)+"\n")
             out.write("- Date evidence classification: "+json.dumps(diagnostic_counts,ensure_ascii=False,sort_keys=True)+"\n")
             if desktop_info:
                 out.write(f"- Desktop supplemental probe: {desktop_info['venue']}, {desktop_info['state']}, {len(desktop_info['dates'])} dates (not full-city coverage)\n")

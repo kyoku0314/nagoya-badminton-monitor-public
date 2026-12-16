@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from datetime import date, datetime, timedelta, timezone
 from site_calendar import (JST, monitor_plan, query_days, query_end, year_end_closed,
-                           coverage_plan, coverage_stats, release_stamp)
+                           coverage_plan, coverage_stats, monthly_run_stats, release_stamp)
 
 
 class CalendarTests(unittest.TestCase):
@@ -59,12 +59,14 @@ class CalendarTests(unittest.TestCase):
         progress.update({d.isoformat(): 2 for d in first})
         second = monitor_plan(opening, {12, 1, 2}, progress, set())
         self.assertTrue(near <= set(first) and near <= set(second))
-        self.assertEqual(set(first + second), set(query_days(opening)))
+        self.assertEqual(set(first), set(query_days(opening)))
+        self.assertEqual(set(second), set(query_days(opening)))
+        self.assertEqual(len(first), 69)
         self.assertEqual({d for d in first + second if d.month == 2},
                          {date(2027, 2, day) for day in range(1, 29)})
         self.assertFalse(any(year_end_closed(d) for d in first + second))
 
-    def test_release_priority_resume_and_rotation(self):
+    def test_release_priority_resume_and_full_range(self):
         now = datetime(2026, 12, 16, 8, 0, tzinfo=JST)
         stamp = int(now.timestamp())
         months = {12, 1, 2}
@@ -85,7 +87,11 @@ class CalendarTests(unittest.TestCase):
         normal1 = coverage_plan(next_run, months, complete, complete, set())
         updated = dict(complete, **{d.isoformat(): stamp+900 for d in normal1})
         normal2 = coverage_plan(now+timedelta(minutes=30), months, updated, updated, set())
-        self.assertEqual(set(normal1+normal2), set(query_days(now)))
+        self.assertEqual(set(normal1), set(query_days(now)))
+        self.assertEqual(set(normal2), set(query_days(now)))
+        self.assertEqual(len(normal1), 69)
+        self.assertEqual(len(normal2), 69)
+        self.assertEqual(coverage_stats(now+timedelta(minutes=16), months, complete)['far'][0], 0)
 
     def test_success_persistence_and_ambiguous_result(self):
         from save_monitor_state import merge_successes
@@ -123,7 +129,7 @@ class CalendarTests(unittest.TestCase):
                 os.chdir(tmp)
                 old = {"old": {"date":"2027-02-02","area":"東区","venue":"東SC","time":"18:00-21:00"}}
                 Path("seen.json").write_text(json.dumps(old))
-                with patch("socket.socket", side_effect=AssertionError("network prohibited")), patch.object(monitor,"BrowserSession",side_effect=AssertionError("browser prohibited")), patch.object(monitor.dt, "datetime", Clock), patch.object(monitor.time,"time", return_value=t), patch.object(monitor.time,"monotonic",side_effect=lambda: 601 if len(calls)>=2 else 0), patch.object(monitor.time,"sleep"), patch.object(monitor,"fetch",side_effect=fake_fetch), patch.object(monitor,"send_discord",return_value=True), patch.dict(os.environ,{"DISCORD_WEBHOOK_URL":"test","PUBLIC_VACANCY_EXPORT":"NO","BOOKING_SHARED_TEST":"NO"}):
+                with patch("socket.socket", side_effect=AssertionError("network prohibited")), patch.object(monitor,"BrowserSession",side_effect=AssertionError("browser prohibited")), patch.object(monitor.dt, "datetime", Clock), patch.object(monitor.time,"time", return_value=t), patch.object(monitor.time,"monotonic",side_effect=lambda: monitor.SCAN_BUDGET_SECONDS+1 if len(calls)>=2 else 0), patch.object(monitor.time,"sleep"), patch.object(monitor,"fetch",side_effect=fake_fetch), patch.object(monitor,"send_discord",return_value=True), patch.dict(os.environ,{"DISCORD_WEBHOOK_URL":"test","PUBLIC_VACANCY_EXPORT":"NO","BOOKING_SHARED_TEST":"NO"}):
                     monitor.main()
                 self.assertEqual(calls,[("02","01"),("02","02")])
                 self.assertEqual(set(json.loads(Path("monitor_attempts_run.json").read_text())),{"2027-02-01","2027-02-02"})
@@ -457,35 +463,67 @@ class CalendarTests(unittest.TestCase):
                 self.assertTrue(year_end_closed(closed))
                 self.assertNotIn(closed, query_days(last_open))
 
-    def test_month_not_offered_and_rotation(self):
+    def test_month_not_offered_and_every_run_full_range(self):
         today = date(2026, 12, 5)
         self.assertTrue(all(d.month == 12 for d in monitor_plan(today, {12}, {}, set())))
         progress = {}
-        batches = []
         for stamp in (1, 2):
             batch = monitor_plan(today, {12, 1}, progress, set())
-            self.assertEqual(len(batch), 38)
+            self.assertEqual(len(batch), 52)
             self.assertEqual(len(set(batch)), len(batch))
-            self.assertEqual(batch[:24], query_days(today)[:24])
-            batches.append(set(batch))
+            self.assertEqual(set(batch), set(query_days(today)))
             progress.update({d.isoformat(): stamp for d in batch})
-        self.assertEqual(batches[0] | batches[1], set(query_days(today)))
-        self.assertEqual(batches[0] & batches[1], set(query_days(today)[:24]))
 
-    def test_missed_scan_resumes_oldest_half(self):
+    def test_missed_scan_prioritizes_untouched_dates_without_omitting_any(self):
         today = date(2027, 3, 1)
         available = query_days(today)
-        near, far = available[:30], available[30:]
-        first = monitor_plan(today, {3, 4}, {}, {far[-1].isoformat()})
-        self.assertIn(far[-1], first)
-        progress = {d.isoformat(): 100 for d in first}
+        first = monitor_plan(today, {3, 4}, {}, {available[-1].isoformat()})
+        self.assertEqual(first[0], available[-1])
+        progress = {d.isoformat(): 100 for d in first[:35]}
         second = monitor_plan(today, {3, 4}, progress, set())
-        # Failed dates take precedence even when they are outside the near window.
-        self.assertEqual(first[0], far[-1])
-        self.assertTrue(set(near) <= set(first))
-        self.assertEqual(second[:30], near)
-        self.assertEqual(len(second[30:]), (len(far) + 1) // 2)
-        self.assertEqual(set(first + second), set(available))
+        self.assertEqual(set(second[:len(available)-35]), set(first[35:]))
+        self.assertEqual(set(first), set(available))
+        self.assertEqual(set(second), set(available))
+
+    def test_two_full_monitor_runs_include_every_offered_date(self):
+        import json, os, tempfile
+        from unittest.mock import patch
+        import monitor
+        class Clock(datetime):
+            @classmethod
+            def now(cls,tz=None):
+                return cls(2026,12,16,10,tzinfo=JST).astimezone(tz)
+        stamp=int(Clock.now(JST).timestamp())
+        days=query_days(Clock.now(JST))
+        expected={(d.strftime("%m"), d.strftime("%d")) for d in days}
+        calls=[]
+        def fake_fetch(opener,path,fields=None):
+            if path=="sps04001":
+                return '<form name="user"><input name="syumoku" value="024"></form><select name="month"><option value="12">12</option><option value="01">1</option><option value="02">2</option></select>'
+            calls.append((fields["month"],fields["day"]))
+            return "<p>空き検索結果</p><p>該当する施設はありません</p>"
+        previous=os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                os.chdir(tmp)
+                with patch("socket.socket",side_effect=AssertionError("network prohibited")), patch.object(monitor,"BrowserSession",side_effect=AssertionError("browser prohibited")), patch.object(monitor.dt,"datetime",Clock), patch.object(monitor.time,"time",return_value=stamp), patch.object(monitor.time,"monotonic",return_value=100), patch.object(monitor.time,"sleep"), patch.object(monitor,"fetch",side_effect=fake_fetch), patch.object(monitor,"send_discord",return_value=True) as notify, patch.dict(os.environ,{"DISCORD_WEBHOOK_URL":"test","PUBLIC_VACANCY_EXPORT":"NO","PUBLIC_DESKTOP_MONITOR":"NO","BOOKING_SHARED_TEST":"NO"}):
+                    for _ in range(2):
+                        calls.clear()
+                        monitor.main()
+                        self.assertEqual(len(calls),69)
+                        self.assertEqual(set(calls),expected)
+                        current=json.loads(Path("monitor_attempts_run.json").read_text())
+                        responses=json.loads(Path("monitor_responses_run.json").read_text())
+                        confirmed=json.loads(Path("checked_dates_run.json").read_text())
+                        monthly=monthly_run_stats(days,current,responses,confirmed)
+                        self.assertEqual([r["planned"] for r in monthly.values()],[13,28,28])
+                        self.assertTrue(all(len(set(r.values()))==1 for r in monthly.values()))
+                        self.assertIn("执行 **69/69天**", notify.call_args.args[0]["embeds"][0]["description"])
+                        # Fresh cached coverage does not waive the next scan.
+                        Path("monitor_date_progress.json").write_text(json.dumps(current))
+                        Path("monitor_date_success.json").write_text(json.dumps(current))
+            finally:
+                os.chdir(previous)
 
     def test_end_of_month_window_shrinks(self):
         today = date(2027, 1, 31)
