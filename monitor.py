@@ -271,7 +271,7 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         overall += f"｜年末年初排除{excluded_count}天"
     if unavailable_month_count:
         overall += f"｜官网月份选项未提供{unavailable_month_count}天"
-    overall += "\n📅 " + "｜".join(f"{month}：{row['confirmed']}/{row['planned']}天确认，{sum(v['date'][:7]==month for v in found.values())}条空场" for month,row in sorted(monthly.items()))
+    overall = f"🏸 空场 {len(found)} 条｜新增 {len(new)} 条"
     mention = f"<@{discord_user_id}> " if discord_user_id.isdigit() else ""
     reports = []
     for month, coverage in sorted(monthly.items()):
@@ -311,11 +311,11 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         groups = {}
         for k,v in sorted(slots.items(), key=lambda item: (
                 item[1]["date"],item[1]["time"],item[1]["area"],item[1]["venue"])):
-            label = ("🆕 " if k in new else "") + venue(v)
+            label = ("🆕 " if k in new else "• ") + "**" + venue(v) + "**"
             groups.setdefault((v["date"],v["time"]),[]).append(label)
         blocks = []
         for (day,hours), venues in groups.items():
-            heading = f"**{day_label(day)} · {hours_label(hours)}**"
+            heading = f"**📅 {day_label(day)}｜{hours_label(hours)}**"
             line = ""
             for name in venues:
                 combined = line+"\n"+name if line else name
@@ -347,12 +347,13 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
                                   f"**{day_label(day)} · {hours_label(hours)}**\n"
                                   f"{label} · {cell['count']}面")
 
-        pages = [summary]
+        print("DISCORD_MONTH_DIAGNOSTICS", month, summary, flush=True)
+        pages = [f"**空场 {len(slots)} 条｜新增 {new_count} 条**"]
         for block in blocks:
             if len(pages[-1])+len(block)+2 > 1700:
                 pages.append(block)
             else:
-                pages[-1] += "\n"+block
+                pages[-1] += "\n\n"+block
         year, m = month.split("-")
         color = 0xE6A23C if coverage["confirmed"]<coverage["planned"] else 0x2ECC71
         for index, description in enumerate(pages):
@@ -383,6 +384,7 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
     combined["embeds"] = [{"title":"名古屋羽毛球空场｜全部月份","description":description,
                            "color":0xE6A23C if total["confirmed"]<total["planned"] else 0x2ECC71,
                            "footer":{"text":f"更新 {now:%m/%d %H:%M} JST · ⭐️重点区域 · 仅监控"}}]
+    combined["embeds"][0]["footer"]["text"] += f" · 查询 {total['attempted']}/{total['planned']}天 · 确认 {total['confirmed']}天 · 待确认 {max(0,total['planned']-total['confirmed'])}天 · {elapsed//60}分{elapsed%60:02d}秒"
     print("DISCORD_MONTH_SECTIONS", ",".join(sorted(monthly)), "embeds=1", flush=True)
     return [combined]
 
