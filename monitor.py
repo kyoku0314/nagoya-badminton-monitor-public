@@ -368,19 +368,22 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
             })
     if not reports:
         return []
-    # Discord permits 10 embeds and 6000 aggregate embed text characters.
-    # Keep chronological month sections in one webhook message; overflow is
-    # attached as a UTF-8 text report rather than silently dropping slots.
+    # One embed with all month headings avoids client rendering differences
+    # and Discord grouping embeds that share the same URL.
     embeds = [e for report in reports for e in report["embeds"]]
-    total_chars = sum(len(e["title"])+len(e["description"])+len(e["footer"]["text"]) for e in embeds)
-    combined = {**reports[0], "embeds":embeds}
-    if len(embeds)>10 or total_chars>6000:
-        combined["_full_report"] = "\n\n".join(e["title"]+"\n"+e["description"] for e in embeds)
-        combined["embeds"] = []
-        for month, coverage in sorted(monthly.items()):
-            count=sum(v["date"][:7]==month for v in found.values())
-            combined["embeds"].append({"title":month,"description":f"执行 {coverage['attempted']}/{coverage['planned']}天｜确认 {coverage['confirmed']}天｜空场记录 {count}条"})
+    full_report = "\n\n".join("**"+e["title"]+"**\n"+e["description"] for e in embeds)
+    combined = {**reports[0]}
+    description = full_report
+    if len(description.encode("utf-16-le"))//2 > 4096:
+        combined["_full_report"] = full_report
+        description = "\n\n".join(
+            f"**🏸 {month[:4]}年{int(month[5:])}月**\n执行 {coverage['attempted']}/{coverage['planned']}天｜确认 {coverage['confirmed']}天｜空场记录 {sum(v['date'][:7]==month for v in found.values())}条"
+            for month,coverage in sorted(monthly.items()))
         combined["content"] += "\n完整分月空场见本消息附件。"
+    combined["embeds"] = [{"title":"名古屋羽毛球空场｜全部月份","description":description,
+                           "color":0xE6A23C if total["confirmed"]<total["planned"] else 0x2ECC71,
+                           "footer":{"text":f"更新 {now:%m/%d %H:%M} JST · ⭐️重点区域 · 仅监控"}}]
+    print("DISCORD_MONTH_SECTIONS", ",".join(sorted(monthly)), "embeds=1", flush=True)
     return [combined]
 
 
