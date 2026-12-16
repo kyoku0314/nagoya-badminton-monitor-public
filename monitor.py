@@ -264,12 +264,19 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         current = sum(v["source"]=="desktop_current" for v in reasons)
         summary = (f"执行 **{coverage['attempted']}/{coverage['planned']}**｜响应 {coverage['responded']}"
                    f"｜确认 {coverage['confirmed']}\n空场记录 **{len(slots)}**｜🆕 {new_count}｜已不显示 {removed_count}")
-        warnings = ["不明确 "+str(ambiguous) if ambiguous else "",
+        from monitor_evidence import NAMES
+        from collections import Counter
+        reason_counts = Counter(v["reason"] for v in reasons)
+        unresolved = {k: n for k, n in reason_counts.items()
+                      if k not in ("confirmed_matching", "confirmed_empty", "outside_range", "transport")}
+        warnings = ["全区待确认 "+str(ambiguous) if ambiguous else "",
                     "范围外 "+str(outside) if outside else "",
                     "连接异常 "+str(transport) if transport else "",
                     "未执行 "+str(deferred) if deferred else ""]
         if any(warnings):
             summary += "\n⚠️ "+"｜".join(w for w in warnings if w)
+        if unresolved:
+            summary += "\n🔎 " + "｜".join(f"{NAMES.get(k,k)} {n}天" for k,n in sorted(unresolved.items()))
         if current or cache:
             summary += f"\n🖥️ 单场馆佐证 {current}天｜近期缓存 {cache}天（非全区确认）"
 
