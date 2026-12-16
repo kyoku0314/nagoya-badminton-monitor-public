@@ -163,7 +163,7 @@ def relevant_slots(day):
 
 def _candidates(ambiguous,today):
     return sorted(d for d in (dt.date.fromisoformat(v) for v in ambiguous if _date_key(v))
-                  if d>=today+dt.timedelta(days=2))
+                  if d>=today)
 
 def cache_stats(ambiguous,state,today,now):
     candidates=_candidates(ambiguous,today)
