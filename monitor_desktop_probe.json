@@ -1061,6 +1061,12 @@
     "start": "2026-12-18",
     "state": "EVIDENCE"
   },
+  "市体育館競技場": {
+    "at": 1797390736,
+    "error": "RuntimeError",
+    "start": "2026-12-18",
+    "state": "QUERY_FAILED"
+  },
   "昭和SC第1競技場": {
     "at": 1797383809,
     "calendar": {
