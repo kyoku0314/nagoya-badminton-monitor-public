@@ -224,6 +224,118 @@ def send_discord(message, label):
     return False
 
 
+def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_info,
+                          now, available_end, elapsed, excluded_count,
+                          unavailable_month_count, discord_user_id=""):
+    """Compact, month-exclusive Discord messages. No historical vacancy is
+    promoted to a current result, and desktop evidence stays supplemental."""
+    from monitor_desktop import TARGETS, relevant_slots
+    priority = {'昭和区', '東区', '中区', '千種区', '熱田区'}
+    def venue(v):
+        area = v["area"].strip()
+        return ("⭐️ " if area in priority else "") + f"{area} · {v['venue']}"
+    def day_label(value):
+        day = dt.date.fromisoformat(value)
+        return f"{day:%m/%d}（星期{'一二三四五六日'[day.weekday()]}）"
+    def hours_label(hours):
+        return hours.replace("～","–").replace("〜","–").replace("-","–")
+
+    total = {key:sum(row[key] for row in monthly.values())
+             for key in ("planned","attempted","responded","confirmed")}
+    overall = (f"🏸 名古屋羽毛球监控｜执行 {total['attempted']}/{total['planned']}天"
+               f"｜响应 {total['responded']}｜确认 {total['confirmed']}/{total['planned']}天"
+               f"｜⏱️ {elapsed//60}分{elapsed%60:02d}秒")
+    if excluded_count:
+        overall += f"｜年末年初排除{excluded_count}天"
+    if unavailable_month_count:
+        overall += f"｜官网月份选项未提供{unavailable_month_count}天"
+    mention = f"<@{discord_user_id}> " if discord_user_id.isdigit() else ""
+    reports = []
+    for month, coverage in sorted(monthly.items()):
+        slots = {k:v for k,v in found.items() if v["date"][:7] == month}
+        new_count = len(set(slots) & set(new))
+        removed_count = sum(v["date"][:7] == month for v in removed.values())
+        reasons = [v for day,v in diagnostics.items() if day[:7] == month]
+        outside = sum(v["reason"]=="outside_range" for v in reasons)
+        ambiguous = coverage["responded"]-coverage["confirmed"]-outside
+        transport = coverage["attempted"]-coverage["responded"]
+        deferred = coverage["planned"]-coverage["attempted"]
+        cache = sum(v["source"]=="desktop_cache" for v in reasons)
+        current = sum(v["source"]=="desktop_current" for v in reasons)
+        summary = (f"执行 **{coverage['attempted']}/{coverage['planned']}**｜响应 {coverage['responded']}"
+                   f"｜确认 {coverage['confirmed']}\n空场记录 **{len(slots)}**｜🆕 {new_count}｜已不显示 {removed_count}")
+        warnings = ["不明确 "+str(ambiguous) if ambiguous else "",
+                    "范围外 "+str(outside) if outside else "",
+                    "连接异常 "+str(transport) if transport else "",
+                    "未执行 "+str(deferred) if deferred else ""]
+        if any(warnings):
+            summary += "\n⚠️ "+"｜".join(w for w in warnings if w)
+        if current or cache:
+            summary += f"\n🖥️ 单场馆佐证 {current}天｜近期缓存 {cache}天（非全区确认）"
+
+        # One date/time header with grouped full venue names; no cross-month
+        # continuation. Split within a month only when a Discord page is full.
+        groups = {}
+        for k,v in sorted(slots.items(), key=lambda item: (
+                item[1]["date"],item[1]["time"],item[1]["area"],item[1]["venue"])):
+            label = ("🆕 " if k in new else "") + venue(v)
+            groups.setdefault((v["date"],v["time"]),[]).append(label)
+        blocks = []
+        for (day,hours), venues in groups.items():
+            heading = f"**{day_label(day)} · {hours_label(hours)}**"
+            line = ""
+            for name in venues:
+                combined = line+"；"+name if line else name
+                if line and len(combined)>650:
+                    blocks.append(heading+"\n"+line)
+                    line = name
+                else:
+                    line = combined
+            if line:
+                blocks.append(heading+"\n"+line)
+        if not slots:
+            if not coverage["confirmed"]:
+                blocks.append("本月没有已确认结果，不能判断是否有空场。")
+            else:
+                blocks.append("已确认日期暂无匹配空场。"+("其余日期待确认。" if coverage["confirmed"]<coverage["planned"] else ""))
+
+        # Preserve independently verified positive desktop observations, but
+        # never mix them with confirmed mobile results or count them twice.
+        if desktop_info and desktop_info.get("state")=="EVIDENCE":
+            desktop_name = desktop_info["venue"]
+            label = venue({"area":TARGETS.get(desktop_name,""),"venue":desktop_name})
+            for day, times in sorted(desktop_info.get("dates",{}).items()):
+                if day[:7]!=month:
+                    continue
+                for hours, cell in sorted(times.items()):
+                    if cell.get("status")!="AVAILABLE" or hours not in relevant_slots(dt.date.fromisoformat(day)):
+                        continue
+                    blocks.append(f"🖥️ **电脑版独立空场（非全区确认）**\n"
+                                  f"**{day_label(day)} · {hours_label(hours)}**\n"
+                                  f"{label} · {cell['count']}面")
+
+        pages = [summary]
+        for block in blocks:
+            if len(pages[-1])+len(block)+2 > 1700:
+                pages.append(block)
+            else:
+                pages[-1] += "\n"+block
+        year, m = month.split("-")
+        color = 0xE6A23C if coverage["confirmed"]<coverage["planned"] else 0x2ECC71
+        for index, description in enumerate(pages):
+            title = f"🏸 {year}年{int(m)}月"
+            if len(pages)>1:
+                title += f"（{index+1}/{len(pages)}）"
+            reports.append({
+                "content": mention+overall if not reports else "",
+                "embeds":[{"title":title,"description":description,"color":color,
+                           "url":"https://www.net.city.nagoya.jp/cgi-bin/sp/sps04001",
+                           "footer":{"text":f"更新 {now:%m/%d %H:%M} JST · ⭐️重点区域 · 仅监控"}}],
+                "allowed_mentions":{"users":[discord_user_id]} if not reports and discord_user_id.isdigit() else {"parse":[]},
+            })
+    return reports
+
+
 def main(*, snapshot_only=False):
     started = time.monotonic()
     now = dt.datetime.now(JST)
@@ -539,97 +651,37 @@ def main(*, snapshot_only=False):
     removed = {k:v for k,v in previous.items() if v.get("date") in verified_dates and k not in found}
     webhook = os.environ.get("DISCORD_WEBHOOK_URL", "")
     discord_user_id = os.environ.get("DISCORD_USER_ID", "").strip()
-    mention = f"<@{discord_user_id}>" if discord_user_id.isdigit() else ""
-
-    booking_url = "https://www.net.city.nagoya.jp/cgi-bin/sp/sps04001"
-    priority_areas = {'昭和区', '東区', '中区', '千種区', '熱田区'}
-    def compact_venue(v):
-        area = v['area'].strip()
-        marker = '⭐️ ' if area in priority_areas else ''
-        return f"{marker}{v['area']} · {v['venue']}"
-
-    def format_date(day):
-        return f"{day:%m/%d}（星期{'一二三四五六日'[day.weekday()]}）"
-
-    current_slots = sorted(found.values(), key=lambda v: (v["date"], v["time"], v["area"], v["venue"]))
-    groups = {}
-    for v in current_slots:
-        hours = v["time"].replace("～", "–").replace("〜", "–").replace("-", "–")
-        groups.setdefault(v["date"], {}).setdefault(hours, []).append(("🆕 " if "|".join(v.values()) in new else "") + compact_venue(v))
-    batches = []
-    for date_text, times in groups.items():
-        heading = f"**📅 {format_date(dt.date.fromisoformat(date_text))}**"
-        for hours, venues in times.items():
-            for offset, venue in enumerate(venues):
-                line = "・" + venue
-                prefix = ("\n\n" + heading if hours == next(iter(times)) and offset == 0 else "") + ("\n**" + hours + "**" if offset == 0 else "")
-                if not batches or len(batches[-1]) + len(prefix) + len(line) + len(heading) + len(hours) + 10 > 1500:
-                    batches.append(heading + "\n**" + hours + "**\n" + line)
-                else:
-                    batches[-1] += prefix + "\n" + line
-    batches = batches or [""]
-    color = 0xE6A23C if failed or deferred else 0x2ECC71
-    status = "⚠️" if failed or deferred else "🟢"
-    summary = f"{status} 官网响应 **{len(responded)}/{horizon}** ｜结果确认 **{checked}/{horizon}**"
-    summary += f"\n⚠️ 不明确 **{len(ambiguous)}** ｜明确范围外 **{len(outside_range)}** ｜连接/页面异常 **{transport_failed}** ｜未执行 **{deferred}**"
-    summary += f"\n📅 本轮全范围 {now:%Y/%m/%d}–{available_end:%Y/%m/%d}｜执行 **{len(attempted)}/{horizon}天**"
-    for month, counts in monthly.items():
-        summary += f"\n{month}：执行 {counts['attempted']}/{counts['planned']}｜响应 {counts['responded']}｜确认 {counts['confirmed']}"
-    summary += evidence_report(diagnostics)
+    # Keep detailed engineering diagnostics in Actions; Discord is split into
+    # short monthly cards, with all vacancy entries and safety qualifications.
     policy_days=query_days(now)
     excluded_count=(query_end(now)-now.date()).days+1-len(policy_days)
     unavailable_month_count=sum(day.month not in first.months for day in policy_days)
-    summary += f"\n📅 系统年末年初休止排除 {excluded_count}天｜月份选项未提供 {unavailable_month_count}天"
-    summary += f"\n🏸 空场 **{len(found)}** ｜🆕 新增 **{len(new)}** ｜消失 **{len(removed)}**"
     elapsed = int(time.monotonic() - started)
-    summary += f"\n⏱️ 查询耗时：**{elapsed // 60}分{elapsed % 60:02d}秒**"
-    summary += f"\n📡 HTTP异常：{http_errors} ｜浏览器响应：{browser_recovered} ｜浏览器异常：{browser_errors} ｜会话刷新异常：{refresh_errors}"
-    summary += f"\n🔄 网络补查确认：{retry_success}/{retried} ｜全天交叉查询确认：{alternate_confirmed}/{probes}"
-    summary += f"\n🛡️ 熔断恢复探测：{circuit_pauses}次 ｜冷却等待：{circuit_wait_seconds}秒"
-    if desktop_info:
-        from monitor_desktop import report as desktop_report
-        summary += desktop_report(desktop_info)
-    # Use actual per-day success times, not scheduled/attempted dates.
     observed = dict(successes)
     observed.update({d: attempted[d] for d in verified_dates})
     stats = coverage_stats(dt.datetime.now(JST), first.months, observed)
     responses.update(responded)
     response_stats = coverage_stats(dt.datetime.now(JST), first.months, responses)
-    n, nt = stats["near"]
-    f, ft = stats["far"]
-    m, mt = stats["new"]
-    a, at = stats["full"]
-    summary += f"\n📊 15分钟内确认 全范围 **{a}/{at}**｜近30天 **{n}/{nt}**｜远期 **{f}/{ft}**"
-    summary += f"\n📶 近30天响应 **{response_stats['near'][0]}/{nt}** ｜远期响应 **{response_stats['far'][0]}/{ft}**"
-    summary += f"\n🗓️ {query_end(now):%Y年%m月} 累计确认 **{m}/{mt}** ｜响应 **{response_stats['new'][0]}/{mt}** ｜" + ("月份选项已开放（非所有日期已确认）" if stats["offered"] else "等待官网开放")
-    summary += f"\n⏳ 预算顺延 **{deferred}天** ｜开放/空场不明确 **{len(ambiguous)}天**"
     print("COVERAGE", json.dumps(stats), "RESPONSE_COVERAGE", json.dumps(response_stats), "deferred", deferred, "ambiguous", len(ambiguous), "transport", transport_failed, "recovery_pauses", circuit_pauses, "recovery_wait_seconds", circuit_wait_seconds, flush=True)
-    if removed:
-        gone = sorted(removed.values(), key=lambda v: (v["date"], v["time"], v["venue"]))
-        summary += "\n➖ 已不显示：" + "；".join(f"{format_date(dt.date.fromisoformat(v['date']))} {v['time']} {compact_venue(v)}" for v in gone[:5])
-        if len(gone) > 5:
-            summary += f" 等{len(gone)}个"
-    if failed_dates:
-        summary += "\n⚠️ 待补查：" + "、".join(format_date(dt.date.fromisoformat(d)) for d in failed_dates[:12])
-        if len(failed_dates)>12:
-            summary += f" 等{len(failed_dates)}天"
-    report_sent = True
-    for index, batch in enumerate(batches):
-        details = "\n\n" + batch if batch else "\n本轮已确认的日期暂无匹配空场；未确认日期不代表没有空场。"
-        report = {
-            "content": f"{mention} 🏸 监控完成" if index == 0 else "",
-            "embeds": [{
-                "title": "🏸 名古屋羽毛球监控" + (f" ({index+1}/{len(batches)})" if len(batches)>1 else ""),
-                "description": (summary if index == 0 else "") + details,
-                "color": color,
-                "url": booking_url,
-                "footer": {"text": f"更新：{format_date(dt.datetime.now(JST).date())} {dt.datetime.now(JST):%H:%M} JST · ⭐️ 重点区域 · 全区域 · 官网月份选项至 {available_end:%Y/%m/%d} · 15分钟全范围 · 仅监控"}
-            }],
-            "allowed_mentions": {"users": [discord_user_id]} if index == 0 and discord_user_id.isdigit() else {"parse": []}
-        }
-        if not send_discord(report, "monitoring report"):
+    print("MONITOR_DIAGNOSTICS", json.dumps({
+        "http_errors":http_errors,"browser_recovered":browser_recovered,
+        "browser_errors":browser_errors,"refresh_errors":refresh_errors,
+        "retry_success":retry_success,"retried":retried,
+        "alternate_confirmed":alternate_confirmed,"wide_probes":probes,
+        "failed_dates":failed_dates,"removed":list(removed.values()),
+        "excluded_count":excluded_count,"unavailable_month_count":unavailable_month_count,
+        "elapsed_seconds":elapsed},ensure_ascii=False),flush=True)
+    print("DATE_EVIDENCE_REPORT", evidence_report(diagnostics), flush=True)
+    if desktop_info:
+        from monitor_desktop import report as desktop_report
+        print("DESKTOP_EVIDENCE_REPORT", desktop_report(desktop_info), flush=True)
+    reports=build_monthly_reports(monthly,found,new,removed,diagnostics,desktop_info,
+        dt.datetime.now(JST),available_end,elapsed,excluded_count,
+        unavailable_month_count,discord_user_id)
+    report_sent = bool(reports)
+    for report in reports:
+        if not send_discord(report, "monthly monitoring report"):
             report_sent = False
-    notified = dict(new) if report_sent else {}
     if not report_sent:
         print("WARNING: Discord monitoring report was not delivered", flush=True)
     # Only mark notified slots as seen; retain history for 65 days.

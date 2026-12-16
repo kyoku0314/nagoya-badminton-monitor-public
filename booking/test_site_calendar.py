@@ -518,12 +518,59 @@ class CalendarTests(unittest.TestCase):
                         monthly=monthly_run_stats(days,current,responses,confirmed)
                         self.assertEqual([r["planned"] for r in monthly.values()],[13,28,28])
                         self.assertTrue(all(len(set(r.values()))==1 for r in monthly.values()))
-                        self.assertIn("执行 **69/69天**", notify.call_args.args[0]["embeds"][0]["description"])
+                        last_three = [call.args[0] for call in notify.call_args_list[-3:]]
+                        self.assertIn("执行 69/69天", last_three[0]["content"])
+                        self.assertEqual([msg["embeds"][0]["title"] for msg in last_three],
+                                         ["🏸 2026年12月","🏸 2027年1月","🏸 2027年2月"])
+                        self.assertEqual([msg["content"] for msg in last_three[1:]],["",""])
+                        self.assertTrue(all("暂无匹配空场" in msg["embeds"][0]["description"] for msg in last_three))
                         # Fresh cached coverage does not waive the next scan.
                         Path("monitor_date_progress.json").write_text(json.dumps(current))
                         Path("monitor_date_success.json").write_text(json.dumps(current))
             finally:
                 os.chdir(previous)
+
+    def test_compact_monthly_discord_partition_and_pagination(self):
+        from monitor import build_monthly_reports
+        now=datetime(2026,12,16,10,tzinfo=JST)
+        monthly={month:{"planned":n,"attempted":n,"responded":n,"confirmed":n}
+                 for month,n in (("2026-12",13),("2027-01",28),("2027-02",28))}
+        monthly["2027-02"]["confirmed"]=0
+        found={"dec":{"date":"2026-12-22","area":"東区","venue":"東SC第1競技場","time":"18:00-21:00"},
+               "jan":{"date":"2027-01-07","area":"天白区","venue":"天白SC第2競技場","time":"18:00-21:00"}}
+        for n in range(130):
+            found[f"extra{n}"]={"date":"2027-01-09","area":"昭和区","venue":f"测试场馆{n:03d}号",
+                                 "time":"09:00-12:00"}
+        # Desktop supplemental positive belongs to February, never counted as
+        # a confirmed mobile match.
+        desktop={"state":"EVIDENCE","venue":"東SC第1競技場","dates":{
+            "2027-02-08":{"18:00-21:00":{"status":"AVAILABLE","count":3}}}}
+        diagnostics={"2027-02-08":{"reason":"desktop_available","source":"desktop_current"}}
+        reports=build_monthly_reports(monthly,found,{"dec":found["dec"]},{},diagnostics,desktop,
+                                     now,date(2027,2,28),190,6,0,"12345")
+        self.assertIn("执行 69/69天",reports[0]["content"])
+        self.assertEqual(reports[0]["allowed_mentions"],{"users":["12345"]})
+        self.assertTrue(all(r["allowed_mentions"]=={"parse":[]} and not r["content"] for r in reports[1:]))
+        december=[r["embeds"][0]["description"] for r in reports if "12月" in r["embeds"][0]["title"]]
+        january=[r["embeds"][0]["description"] for r in reports if "1月" in r["embeds"][0]["title"]]
+        february=[r["embeds"][0]["description"] for r in reports if "2月" in r["embeds"][0]["title"] and "12月" not in r["embeds"][0]["title"]]
+        self.assertEqual(len(december),1)
+        self.assertGreater(len(january),1)
+        self.assertEqual(len(february),1)
+        self.assertIn("12/22（星期二）",december[0])
+        self.assertIn("🆕 ⭐️ 東区 · 東SC第1競技場",december[0])
+        self.assertNotIn("01/07",december[0])
+        self.assertNotIn("02/08",december[0])
+        self.assertIn("01/07（星期四）","".join(january))
+        self.assertNotIn("12/22","".join(january))
+        self.assertNotIn("02/08","".join(january))
+        self.assertIn("空场记录 **0**",february[0])
+        self.assertIn("本月没有已确认结果",february[0])
+        self.assertIn("电脑版独立空场（非全区确认）",february[0])
+        self.assertIn("02/08（星期一）",february[0])
+        self.assertTrue(all(len(r["embeds"][0]["description"])<=1700 for r in reports))
+        for n in range(130):
+            self.assertEqual("".join(january).count(f"测试场馆{n:03d}号"),1)
 
     def test_end_of_month_window_shrinks(self):
         today = date(2027, 1, 31)
