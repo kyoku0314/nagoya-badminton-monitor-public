@@ -583,6 +583,23 @@ def main(*, snapshot_only=False):
             pending.append(day)
         time.sleep(0.2)
 
+    # Retry transport failures only. Ambiguous results are not network errors;
+    # repeating the identical request immediately cannot prove an empty date.
+    unresolved = [d for d in dates if d.isoformat() not in responded]
+    retried = 0
+    retry_success = 0
+    for day in unresolved[:MAX_FINAL_RETRIES]:
+        if circuits_stopped or not budget_left(65 if desktop_enabled and len(ambiguous)>=3 else 35) or time.monotonic() < min(http_until, browser_until):
+            break
+        retried += 1
+        result = query(day)
+        record(day, result)
+        if result is not None:
+            retry_success += 1
+            if day not in pending and day.isoformat() in ambiguous:
+                pending.append(day)
+
+
     # Bounded wide queries distinguish the compound message. A positive
     # daytime row with exact public date/sport proves the date is queryable,
     # but alone does not prove the requested night slot is empty citywide.
@@ -616,18 +633,6 @@ def main(*, snapshot_only=False):
             print(f'Wide public query remains ambiguous for {day}',flush=True)
         else:
             record(day,result)
-
-    # Retry transport failures only. Ambiguous results are not network errors;
-    # repeating the identical request immediately cannot prove an empty date.
-    unresolved = [d for d in pending if d.isoformat() not in responded]
-    retried = 0
-    retry_success = 0
-    for day in unresolved[:MAX_FINAL_RETRIES]:
-        if circuits_stopped or not budget_left(65 if desktop_enabled and len(ambiguous)>=3 else 35) or time.monotonic() < min(http_until, browser_until):
-            break
-        retried += 1
-        if record(day, query(day)):
-            retry_success += 1
 
     if browser_session is not None:
         browser_session.close()
