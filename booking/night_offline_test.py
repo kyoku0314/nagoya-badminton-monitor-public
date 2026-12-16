@@ -121,6 +121,13 @@ def main():
     assert os.environ.get("BOOKING_SUBMIT")=="NO"
     # Run the date-release regression in the existing offline CI entrypoint.
     subprocess.run([sys.executable, str(Path(__file__).with_name("test_site_calendar.py"))], check=True)
+    from monitor_identity_export import audit_selftest, audit_catalog
+    audit_selftest()
+    catalog=json.loads((Path(__file__).resolve().parent/"venue_catalog.json").read_text(encoding="utf-8"))
+    audit=audit_catalog(catalog,datetime.now(timezone.utc).date())
+    assert not audit["booking_authorized"]
+    assert len(audit["venues"])==len(catalog["venues"])
+    print("PASS full historical catalog audit and expiration safety")
     slot_regression()
     mizuho_pilot_regression()
     targeted_reuse_regression()
