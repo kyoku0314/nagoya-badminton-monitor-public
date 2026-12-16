@@ -505,7 +505,7 @@ def main(*, snapshot_only=False):
         if status == "ambiguous":
             ambiguous.add(key)
             outside_range.discard(key)
-            print(f"Unconfirmed result for {day}: ambiguous; retaining prior evidence", flush=True)
+            print(f"Unconfirmed result for {day}: ambiguous; retaining prior evidence; result_date_match={page.result_dates == {day.strftime('%Y%m%d')}} sport_match={page.result_sports == {'024'}}", flush=True)
             return False
         if status == "outside_range":
             outside_range.add(key)
