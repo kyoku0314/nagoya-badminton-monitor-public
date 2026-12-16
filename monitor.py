@@ -255,6 +255,13 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
     def hours_label(hours):
         return hours.replace("～","–").replace("〜","–").replace("-","–")
 
+    # Always expose every month in the official query horizon, even if no
+    # dates were confirmed or no vacancies were found in that month.
+    monthly = dict(monthly)
+    cursor = now.date().replace(day=1)
+    while cursor <= available_end:
+        monthly.setdefault(cursor.strftime("%Y-%m"), dict(planned=0, attempted=0, responded=0, confirmed=0))
+        cursor = (cursor.replace(day=28)+dt.timedelta(days=4)).replace(day=1)
     total = {key:sum(row[key] for row in monthly.values())
              for key in ("planned","attempted","responded","confirmed")}
     overall = (f"🏸 名古屋羽毛球监控｜执行 {total['attempted']}/{total['planned']}天"
@@ -264,6 +271,7 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         overall += f"｜年末年初排除{excluded_count}天"
     if unavailable_month_count:
         overall += f"｜官网月份选项未提供{unavailable_month_count}天"
+    overall += "\n📅 " + "｜".join(f"{month}：{row['confirmed']}/{row['planned']}天确认，{sum(v['date'][:7]==month for v in found.values())}条空场" for month,row in sorted(monthly.items()))
     mention = f"<@{discord_user_id}> " if discord_user_id.isdigit() else ""
     reports = []
     for month, coverage in sorted(monthly.items()):
