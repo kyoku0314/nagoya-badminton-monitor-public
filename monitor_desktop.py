@@ -33,6 +33,22 @@ TARGETS = {
     "天白SC第1競技場": "天白区",
     "天白SC第2競技場": "天白区",
 }
+# Extend coverage using historical names only; live menu still validates IDs.
+def extend_targets():
+    catalog = Path(__file__).resolve().parent / "booking" / "venue_catalog.json"
+    try:
+        rows = json.loads(catalog.read_text(encoding="utf-8"))["venues"]
+        for row in rows:
+            name = row["name"]
+            areas = {code[4] for code in row["codes"] if len(code) == 5}
+            if isinstance(name, str) and name and len(areas) == 1:
+                area = next(iter(areas))
+                if isinstance(area, str) and area.endswith("区"):
+                    TARGETS.setdefault(name, area)
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        print("WARNING: historical venue catalog unavailable; retaining explicit targets", flush=True)
+
+extend_targets()
 SLOTS = {"09:00-12:00", "12:00-15:00", "15:00-18:00", "18:00-21:00"}
 
 def norm(text):
