@@ -205,8 +205,13 @@ def plan(ambiguous, previous, state, today, now):
                     gap_count+=1
                     # Favor unseen evidence, near dates and historic vacancies.
                     # A distant never-scanned gap can outrank a repeatedly observed near one.
-                    score+=(3 if not record else 1)+(2 if (d-today).days<30 else 0)
-                    score+=1 if date_text in known else 0
+                    # Unseen slots outrank expired observations; age is bounded
+                    # so repeated failures cannot monopolize the probe budget.
+                    age_bonus = min(4, int(max(0, now-record.get("at",now))/21600)) if record else 0
+                    score += (8 if not record else 1+age_bonus)
+                    score += 2 if (d-today).days<30 else 0
+                    score += 2 if date_text in known else 0
+                    score += 1 if venue in {"天白SC第2競技場","昭和SC第2競技場","東SC第1競技場"} else 0
             if gap_count:
                 choices.append((-score,-gap_count,area not in FOCUS_AREAS,stamp(venue),order,start,venue,
                                 {d.isoformat() for d in window}))
