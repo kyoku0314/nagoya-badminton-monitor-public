@@ -277,6 +277,9 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
             summary += "\n⚠️ "+"｜".join(w for w in warnings if w)
         if unresolved:
             summary += "\n🔎 " + "｜".join(f"{NAMES.get(k,k)} {n}天" for k,n in sorted(unresolved.items()))
+        discrepancies = [v for v in (desktop_info or {}).get("comparison_conflicts",[]) if v[0][:7] == month]
+        if discrepancies:
+            summary += "\n⚠️ 双来源时段差异（待复核）：" + "；".join(f"{d[5:]} {slot}" for d,slot,_ in discrepancies)
         if current or cache:
             summary += f"\n🖥️ 单场馆佐证 {current}天｜近期缓存 {cache}天（非全区确认）"
 
@@ -604,6 +607,25 @@ def main(*, snapshot_only=False):
     from monitor_desktop import load_state as load_desktop_state
     diagnostics=classify(attempted,responded,verified_dates,found,ambiguous,outside_range,mobile_open,
                          wide_attempted,load_desktop_state() if desktop_enabled else {},desktop_info,now.date(),time.time())
+    if desktop_info and desktop_info.get("state") == "EVIDENCE":
+        from monitor_desktop import norm, relevant_slots
+        desktop_venue = norm(desktop_info["venue"])
+        mobile_keys = {(v["date"],norm(v["venue"]),v["time"]) for v in found.values()}
+        conflicts = []
+        for day, slots in desktop_info.get("comparison_dates",{}).items():
+            if day not in verified_dates:
+                continue
+            for slot, cell in slots.items():
+                if slot not in relevant_slots(dt.date.fromisoformat(day)):
+                    continue
+                present = (day,desktop_venue,slot) in mobile_keys
+                if present and cell["status"] == "NO_VACANCY":
+                    conflicts.append((day,slot,"mobile_positive_desktop_zero"))
+                elif not present and cell["status"] == "AVAILABLE":
+                    conflicts.append((day,slot,"desktop_positive_mobile_not_listed"))
+        if conflicts:
+            print("PUBLIC_SOURCE_DISCREPANCIES",json.dumps({"venue":desktop_info["venue"],"items":conflicts},ensure_ascii=False),flush=True)
+            desktop_info["comparison_conflicts"] = conflicts
     diagnostic_counts=evidence_counts(diagnostics)
     print("DATE_EVIDENCE",json.dumps(diagnostic_counts,ensure_ascii=False,sort_keys=True),
           "desktop_current",sum(v["source"]=="desktop_current" for v in diagnostics.values()),
