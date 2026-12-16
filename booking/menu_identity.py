@@ -394,6 +394,41 @@ def targeted(history,catalog,names,menu_facilities=()):
     public_pending=[]
     attempted_slots=set()
     desktop_attempts=coverage.setdefault("_slot_desktop_attempt",{})
+    # Public-only pilot independent of account history and the 30-day mobile gate.
+    # The exact far-date row must exist in the valid mobile evidence cache.
+    from mobile_bridge import mizuho_public_probe
+    pilot=mizuho_public_probe(today.isoformat(),active_mobile,archive,verified_records,facility_names,allowed_days,coverage,time.time())
+    pilot_result=None
+    if pilot and desktop_circuit.allow():
+        (day,venue,slot),mobile_pair=pilot
+        slot_key=verified_key(venue,slot)
+        attempted_slots.add(slot_key)
+        desktop_attempts[slot_key]={"date":today.isoformat(),"epoch":time.time()}
+        coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
+        print("TARGETED PUBLIC DESKTOP PROBE",day,venue,slot,flush=True)
+        pilot_result={"date":day,"venue":venue,"slot":slot,"state":"QUERY_FAILED","booking_authorized":False}
+        try:
+            query_counts["network_attempts"]+=1
+            facility_query(day,venue,slot)
+            query_counts["network_queries"]+=1
+            raw,selected=calendar_cache[(day,normalized(venue))]
+            from identity_reconcile import public_pairs,merge_public_anchors
+            flat=[{"date":k[0],"slot":k[1],**v} for k,v in raw.items()]
+            direct=public_pairs([c for c in flat if c["date"]==day],slot,selected)
+            _,archive=merge_public_anchors(flat,selected,archive)
+            archive_path.write_text(json.dumps(archive,ensure_ascii=False,indent=2))
+            pilot_result["desktop_pairs"]=direct
+            pilot_result["mobile_pair"]=mobile_pair
+            pilot_result["state"]=("PUBLIC_DUAL_MATCH" if direct==[mobile_pair] else
+                                   "PUBLIC_CONFLICT" if direct or selected!=mobile_pair[0] else "NO_EXACT_LINK")
+        except Exception as exc:
+            calendar_cache.pop((day,normalized(venue)),None)
+            pilot_result["error"]=type(exc).__name__
+        coverage["_mizuho_public_probe"]=pilot_result
+        coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
+        diagnostics.append({"targeted_public_probe":pilot_result})
+        print("TARGETED PUBLIC DESKTOP RESULT",json.dumps(pilot_result,ensure_ascii=False),flush=True)
+        # No update to verified_history from a public-only target.
     for index,(day,venue,slot) in enumerate(targets):
         slot_key=verified_key(venue,slot)
         plan=slot_evidence_plan(today.isoformat(),{(normalized(venue),slot)},active_mobile,archive,verified_records,facility_names)[slot_key]
@@ -633,6 +668,8 @@ def targeted(history,catalog,names,menu_facilities=()):
         reports=[r for r in identity_reports if normalized(r["venue"])==name and r["slot"]=="18:00-21:00"]
         states=sorted({r["state"] for r in reports})
         venue_progress.append(name+"｜"+("/".join(states) if states else "本轮未复核")+"｜累计 "+("有效历史" if gaps[name]["historical"] else "待补证")+"｜手机/电脑 "+str(gaps[name]["mobile"])+"/"+str(gaps[name]["desktop"])+"｜评分 "+str(slot_priority(name,"18:00-21:00",coverage,today.isoformat(),coverage["_slot_evidence_state"]))+"｜夜间手机/电脑证据 "+coverage.get("_slot_last_probe",{}).get(name+"|18:00-21:00",{}).get("mobile","无")+"/"+coverage.get("_slot_last_probe",{}).get(name+"|18:00-21:00",{}).get("desktop","无"))
+    if pilot_result:
+        notify("🔎 瑞穂专项只读补证｜"+pilot_result["date"]+" "+pilot_result["slot"]+"｜"+pilot_result["state"]+"｜未预约")
     notify("📋 夜间场馆身份进度｜未预约\n累计双端一致历史 "+str(totals["historical"])+"/7｜手机缺证 "+str(totals["mobile_missing"])+"｜电脑缺证 "+str(totals["desktop_missing"])+"｜冲突 "+str(totals["conflict"])+"\n"+"\n".join(venue_progress))
     notify("♻️ 补证查询复用｜未预约\n手机版有效证据复用目标 "+str(savings["mobile_evidence_reused"])+"（其中本轮监控共享补证 "+str(savings["shared_query_targets_saved"])+"）｜电脑版免重复查验目标 "+str(savings["desktop_targets_reused"])+"｜时段冷却延后 "+str(savings["desktop_targets_cooldown"])+"｜本轮日历缓存复用 "+str(savings["cache_hits"])+"\n以上为目标/缓存次数，不是估算的HTTP请求数量。")
     auto_keys=json.loads(os.environ.get("NIGHT_AUTO_TARGETS") or "[]")
