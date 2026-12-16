@@ -206,9 +206,23 @@ def send_discord(message, label):
         print(f"Discord webhook missing; {label} not sent", flush=True)
         return False
     payload_data = message if isinstance(message, dict) else {"content": message}
-    payload = json.dumps(payload_data, ensure_ascii=False).encode("utf-8")
+    payload_data = dict(payload_data)
+    full_report = payload_data.pop("_full_report", None)
+    content_type = "application/json"
+    if full_report is not None:
+        import uuid
+        boundary = uuid.uuid4().hex
+        payload_data["attachments"] = [{"id":0,"filename":"monthly-vacancies.txt"}]
+        parts = [
+            f'--{boundary}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n'.encode()+json.dumps(payload_data,ensure_ascii=False).encode("utf-8")+b"\r\n",
+            f'--{boundary}\r\nContent-Disposition: form-data; name="files[0]"; filename="monthly-vacancies.txt"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n'.encode()+full_report.encode("utf-8")+b"\r\n",
+            f"--{boundary}--\r\n".encode()]
+        payload = b"".join(parts)
+        content_type = "multipart/form-data; boundary="+boundary
+    else:
+        payload = json.dumps(payload_data, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(webhook.strip(), data=payload, headers={
-        "Content-Type": "application/json",
+        "Content-Type": content_type,
         "User-Agent": "Mozilla/5.0",
         "Accept": "application/json",
     })
@@ -343,7 +357,22 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
                            "footer":{"text":f"更新 {now:%m/%d %H:%M} JST · ⭐️重点区域 · 仅监控"}}],
                 "allowed_mentions":{"users":[discord_user_id]} if not reports and discord_user_id.isdigit() else {"parse":[]},
             })
-    return reports
+    if not reports:
+        return []
+    # Discord permits 10 embeds and 6000 aggregate embed text characters.
+    # Keep chronological month sections in one webhook message; overflow is
+    # attached as a UTF-8 text report rather than silently dropping slots.
+    embeds = [e for report in reports for e in report["embeds"]]
+    total_chars = sum(len(e["title"])+len(e["description"])+len(e["footer"]["text"]) for e in embeds)
+    combined = {**reports[0], "embeds":embeds}
+    if len(embeds)>10 or total_chars>6000:
+        combined["_full_report"] = "\n\n".join(e["title"]+"\n"+e["description"] for e in embeds)
+        combined["embeds"] = []
+        for month, coverage in sorted(monthly.items()):
+            count=sum(v["date"][:7]==month for v in found.values())
+            combined["embeds"].append({"title":month,"description":f"执行 {coverage['attempted']}/{coverage['planned']}天｜确认 {coverage['confirmed']}天｜空场记录 {count}条"})
+        combined["content"] += "\n完整分月空场见本消息附件。"
+    return [combined]
 
 
 def main(*, snapshot_only=False):
