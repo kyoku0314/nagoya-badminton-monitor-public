@@ -252,6 +252,21 @@ def desktop_probe_allowed(coverage,today,name,slot,now):
     return not (normalized(name) in ("中村SC第1競技場","天白SC第2競技場") and previous.get("date")==today)
 
 
+def mizuho_public_probe(today, old, anchors, verified, facility_names, allowed_days, coverage, now):
+    """One user-requested public identity probe; a vacancy is not booking authorization."""
+    target=("2027-02-28","瑞穂アリーナ第1競技場","18:00-21:00")
+    day,venue,slot=target
+    if day not in allowed_days or not desktop_probe_allowed(coverage,today,venue,slot,now):
+        return None
+    active=merge_cache(old,[],today)
+    exact={(r["row"][2],r["row"][3]) for r in active
+           if (r["row"][0],r["row"][1],r["row"][4])==target}
+    plan=slot_evidence_plan(today,{(venue,slot)},active,anchors,verified,facility_names)[venue+"|"+slot]
+    if len(exact)!=1 or plan["conflict"] or plan["mobile_needed"] or plan["desktop"]!=0:
+        return None
+    return target, next(iter(exact))
+
+
 def order_desktop_targets(targets,plans,coverage,today):
     def priority(target):
         day,name,slot=target
