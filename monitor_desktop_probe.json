@@ -2832,9 +2832,9 @@
     "state": "EVIDENCE"
   },
   "庄内緑地室内広場": {
-    "at": 1797398706,
-    "error": "RuntimeError",
-    "failures": 1,
+    "at": 1797404184,
+    "error": "TimeoutError",
+    "failures": 2,
     "start": "2027-01-06",
     "state": "QUERY_FAILED"
   },
