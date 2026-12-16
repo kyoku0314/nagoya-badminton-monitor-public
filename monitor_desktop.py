@@ -149,7 +149,7 @@ def merge_state(old, new, now):
             latest=merged.get(venue,{})
             if _valid_stamp(stamp,now,CACHE_HISTORY_SECONDS) and stamp>=latest.get("at",-1):
                 # Avoid duplicating the full latest window in the persistent file.
-                latest={k:info[k] for k in ("at","start","state","error") if k in info}
+                latest={k:info[k] for k in ("at","start","state","error","failures") if k in info}
             if latest or calendar:
                 if calendar:
                     latest["calendar"]=calendar
@@ -187,7 +187,10 @@ def plan(ambiguous, previous, state, today, now):
         return v if type(v) in (int,float) and 0<=v<=now else 0
     choices=[]
     for order,(venue,area) in enumerate(TARGETS.items()):
-        if now-stamp(venue)<COOLDOWN_SECONDS:
+        failures = state.get(venue,{}).get("failures",0)
+        failures = failures if type(failures) is int and failures >= 0 else 0
+        cooldown = COOLDOWN_SECONDS * min(4, max(1, failures))
+        if now-stamp(venue)<cooldown:
             continue
         calendar=_observations(state.get(venue,{}),now)
         known={v.get("date") for v in previous.values() if isinstance(v,dict) and
@@ -316,7 +319,11 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None):
     # Cache all verified cells returned within the actual policy-approved 14-day
     # window, not just the subset that happened to be ambiguous this run.
     full_window={d for d in allowed if _date_key(d) and start<=dt.date.fromisoformat(d)<start+dt.timedelta(days=14)}
-    info = {"at":now,"start":start.isoformat(),"state":"QUERY_FAILED","dates":{}}
+    prior = state.get(venue,{})
+    failures = prior.get("failures",0)
+    failures = failures if type(failures) is int and failures >= 0 else 0
+    info = {"at":now,"start":start.isoformat(),"state":"QUERY_FAILED","dates":{},
+            "failures":min(1000,failures+1)}
     def write():
         RUN_STATE.write_text(json.dumps({venue:info},ensure_ascii=False,indent=2)+"\n")
     # Persist the attempt before networking for safe cross-run cooldown.
@@ -325,6 +332,8 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None):
         selected,cells = query_calendar(venue,start,min(deadline,time.monotonic()+PROBE_SECONDS))
         info["dates"] = summarize(cells,selected,full_window)
         info["state"] = "EVIDENCE" if info["dates"] else "NO_EXACT_EVIDENCE"
+        if info["dates"]:
+            info["failures"] = 0
     except Exception as exc:
         info["error"] = type(exc).__name__
     write()
