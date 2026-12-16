@@ -22,7 +22,7 @@ BROWSER_QUERY_SECONDS = 25
 CHANNEL_COOLDOWN_SECONDS = 60
 MAX_CIRCUIT_RECOVERY_PAUSES = 2
 MAX_FINAL_RETRIES = 4
-MAX_AMBIGUOUS_PROBES = 4
+MAX_AMBIGUOUS_PROBES = 12  # bounded by remaining scan budget and persistent cooldown
 BASE = "https://www.net.city.nagoya.jp/cgi-bin/sp/"
 STATE = Path("seen.json")
 FAILED_STATE = Path("failed_dates.json")
@@ -599,7 +599,7 @@ def main(*, snapshot_only=False):
     wide_now=time.time()
     candidates=sorted((d for d in pending if d.isoformat() in ambiguous and not all_day_monitor(d)
                        and wide_due(d.isoformat(),old_evidence,wide_now)),
-                      key=lambda d:(d.isoformat() not in prior_dates,d))
+                      key=lambda d:(d.isoformat() not in prior_dates, old_evidence.get(d.isoformat(),{}).get('wide_probe_at',0) or 0,d))
     for day in candidates[:MAX_AMBIGUOUS_PROBES]:
         if circuits_stopped or not budget_left(65 if desktop_enabled and len(ambiguous)>=3 else 35) or time.monotonic()<min(http_until,browser_until):
             break
@@ -620,6 +620,9 @@ def main(*, snapshot_only=False):
                 responded[key]=attempted[key]
                 mobile_open[key]=attempted[key]
                 print(f"Wide public query confirmed date {day}, nonmatching hours only; night remains unconfirmed",flush=True)
+        elif status == 'ambiguous':
+            # A wider ambiguous result adds no certainty; retain narrow evidence.
+            print(f'Wide public query remains ambiguous for {day}',flush=True)
         else:
             record(day,result)
 
