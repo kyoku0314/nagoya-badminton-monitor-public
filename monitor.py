@@ -750,7 +750,7 @@ def main(*, snapshot_only=False):
         other = pair_map.get(day) if day not in deferred_pair_singles else None
         # Reuse a proven browser session rather than reopening HTTP during
         # its recovery window. HTTP remains available when browser cools down.
-        prefer_browser = browser_session is not None and browser_streak == 0 and pair_browser_attempts > 0
+        prefer_browser = browser_session is not None and browser_streak == 0 and (pair_browser_attempts > 0 or browser_recovered > 0)
         pair_http = time.monotonic() >= http_until and not (prefer_browser and time.monotonic() >= browser_until)
         pair_browser = not pair_http and time.monotonic() >= browser_until
         if (time.monotonic() >= pair_resume_at and other is not None and other.isoformat() not in verified_dates
