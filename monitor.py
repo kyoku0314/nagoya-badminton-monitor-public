@@ -757,11 +757,17 @@ def main(*, snapshot_only=False):
                     browser_streak = 0
                     browser_until = 0
                 pair_failures = 0
-                pair_unproductive = 0 if len(rows)==2 else pair_unproductive+1
+                # Valid empty or partial responses are not failures; use single-day fallback.
+                pair_unproductive = 0
             except Exception as exc:
                 pair_unproductive += 1
                 if isinstance(exc, ValueError):
                     pair_failures += 1
+                    if pair_http:
+                        http_ready = False
+                    elif browser_session is not None:
+                        browser_session.close()
+                        browser_session = None
                 elif pair_http:
                     if not isinstance(exc, (*NETWORK_ERRORS, RuntimeError)):
                         raise
