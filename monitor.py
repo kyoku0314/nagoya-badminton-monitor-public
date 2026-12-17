@@ -596,7 +596,8 @@ def main(*, snapshot_only=False):
         nonlocal fields, http_ready, http_errors, refresh_errors, http_streak, http_until
         nonlocal browser_session, browser_recovered, browser_streak, browser_until, browser_errors
         nonlocal desktop_date_session, desktop_date_until, desktop_date_streak
-        if time.monotonic() >= http_until and budget_left(20):
+        prefer_browser = browser_session is not None and browser_streak == 0 and time.monotonic() >= browser_until and budget_left(BROWSER_QUERY_SECONDS)
+        if not prefer_browser and time.monotonic() >= http_until and budget_left(20):
             try:
                 refresh_http(day)
                 attempted[day.isoformat()] = int(time.time())
@@ -797,6 +798,11 @@ def main(*, snapshot_only=False):
                             and day in dates and other in dates):
                         rows = {day.isoformat(): [], other.isoformat(): []}
                     print("PAIR_QUERY_COMPOUND_EMPTY",day,other,"confirmed",sorted(rows),flush=True)
+                    # Capture only public scope text, not raw HTML or tokens.
+                    scope = re.search(r"バドミントン全地域希望日:.*?供用区分2:[−ー–—-]{2}", compact_pair)
+                    print("PAIR_EMPTY_SCOPE", day, other,
+                          scope.group(0)[:160] if scope else "scope_not_echoed",
+                          "hidden_dates", sorted(page.result_dates), flush=True)
                 else:
                     rows = parse_pair_results(page, day, other, whole=whole)
                 for key, slots in rows.items():
