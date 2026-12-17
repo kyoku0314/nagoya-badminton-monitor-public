@@ -624,7 +624,7 @@ def main(*, snapshot_only=False):
                 if browser_streak >= 2:
                     browser_until = time.monotonic()+channel_cooldown(browser_streak)
                     print("Browser channel cooling down", channel_cooldown(browser_streak), "seconds", flush=True)
-                print(f"Browser recovery failed for {day}: {type(exc).__name__}", flush=True)
+                print(f"Browser recovery failed for {day}: {type(exc).__name__}: {str(exc).splitlines()[0][:180] if str(exc) else ''}", flush=True)
                 if browser_session is not None:
                     browser_session.close()
                     browser_session = None
@@ -707,12 +707,12 @@ def main(*, snapshot_only=False):
             print("Scan budget reached; deferring untouched dates", flush=True)
             break
         pause = max(0, min(http_until, browser_until, desktop_date_until)-time.monotonic())
-        if pause and desktop_enabled and not early_desktop_done and circuit_pauses >= 2 and budget_left(100):
+        if pause and desktop_enabled and not early_desktop_done and circuit_pauses >= 1 and budget_left(100):
             early_desktop_done = True
             try:
                 from monitor_desktop import run as desktop_probe
                 print("EARLY_DESKTOP_DURING_MOBILE_COOLDOWN", flush=True)
-                desktop_info = desktop_probe({d.isoformat() for d in dates if d.isoformat() not in responded}, previous, now.date(), min(deadline-75, time.monotonic()+45),
+                desktop_info = desktop_probe({d.isoformat() for d in dates if d.isoformat() not in responded}, previous, now.date(), min(deadline-75, time.monotonic()+45, time.monotonic()+pause),
                     allowed_days={d.isoformat() for d in query_days(now) if d.month in first.months})
             except Exception as exc:
                 print("EARLY_DESKTOP_FAILED", type(exc).__name__, flush=True)
@@ -803,11 +803,9 @@ def main(*, snapshot_only=False):
                 pair_unproductive += 1
                 if isinstance(exc, ValueError):
                     pair_failures += 1
-                    if pair_http:
-                        http_ready = False
-                    elif browser_session is not None:
-                        browser_session.close()
-                        browser_session = None
+                    # A response parsing error is not a transport failure.
+                    # Preserve the established session for single-date fallback.
+                    print("PAIR_PARSE_SESSION_RETAINED", day, flush=True)
                 elif pair_http:
                     if not isinstance(exc, (*NETWORK_ERRORS, RuntimeError)):
                         raise
