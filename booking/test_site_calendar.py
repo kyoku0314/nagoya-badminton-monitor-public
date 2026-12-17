@@ -359,11 +359,15 @@ class CalendarTests(unittest.TestCase):
             state=Path(tmp)/"state.json"; run=Path(tmp)/"run.json"
             with patch.object(desktop,"STATE",state),patch.object(desktop,"RUN_STATE",run),patch.object(desktop,"query_calendar",return_value=(selected,cells)) as query,patch.object(desktop.time,"time",return_value=20000),patch.object(desktop.time,"monotonic",return_value=100):
                 result=desktop.run({d},{},date(2026,12,16),130,allowed_days={d,extra,beyond})
-            self.assertEqual(query.call_count,1)
+            self.assertEqual(query.call_count,3)
+            self.assertEqual(len(result['probes']),3)
+            self.assertEqual(len({p['venue'] for p in result['probes']}),3)
             self.assertEqual(result["cached_dates"],2)
             self.assertEqual(set(result["dates"]),{d})
             persisted=json.loads(run.read_text())
-            self.assertEqual(set(persisted[venue]["dates"]),{d,extra})
+            self.assertEqual(len(persisted),3)
+            for info in persisted.values():
+                self.assertEqual(set(info["dates"]),{d,extra})
             self.assertNotIn(excluded,persisted[venue]["dates"])
             self.assertNotIn(beyond,persisted[venue]["dates"])
 
