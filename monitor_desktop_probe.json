@@ -12555,7 +12555,7 @@
     "state": "EVIDENCE"
   },
   "守山SC第2競技場": {
-    "at": 1797509515,
+    "at": 1797513902,
     "calendar": {
       "2026-12-18": {
         "09:00-12:00": {
@@ -13834,8 +13834,8 @@
         }
       }
     },
-    "error": "TimeoutError",
-    "failures": 2,
+    "error": "RuntimeError",
+    "failures": 3,
     "start": "2027-01-04",
     "state": "QUERY_FAILED"
   },
