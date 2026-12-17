@@ -589,11 +589,12 @@ def main(*, snapshot_only=False):
 
     # Retry transport failures only. Ambiguous results are not network errors;
     # repeating the identical request immediately cannot prove an empty date.
-    unresolved = [d for d in dates if d.isoformat() not in responded]
+    unresolved = sorted((d for d in dates if d.isoformat() not in responded),
+                        key=lambda d:(d.isoformat() in attempted,d))
     retried = 0
     retry_success = 0
     for day in unresolved[:MAX_FINAL_RETRIES]:
-        if circuits_stopped or not budget_left(65 if desktop_enabled and len(ambiguous)>=3 else 35) or time.monotonic() < min(http_until, browser_until):
+        if not budget_left(35) or time.monotonic() < min(http_until, browser_until):
             break
         retried += 1
         result = query(day)
@@ -612,6 +613,10 @@ def main(*, snapshot_only=False):
     candidates=sorted((d for d in pending if d.isoformat() in ambiguous and not all_day_monitor(d)
                        and wide_due(d.isoformat(),old_evidence,wide_now)),
                       key=lambda d:(d.isoformat() not in prior_dates, old_evidence.get(d.isoformat(),{}).get('wide_probe_at',0) or 0,d))
+    # Optional wide probes must not displace untouched dates.
+    if any(d.isoformat() not in attempted for d in dates):
+        print("WIDE_PROBES_DEFERRED_FOR_FULL_RANGE",flush=True)
+        candidates=[]
     for day in candidates[:MAX_AMBIGUOUS_PROBES]:
         if circuits_stopped or not budget_left(65 if desktop_enabled and len(ambiguous)>=3 else 35) or time.monotonic()<min(http_until,browser_until):
             break
@@ -648,7 +653,8 @@ def main(*, snapshot_only=False):
         except Exception as exc:
             print("DESKTOP_MONITOR_PROBE_FAILED",type(exc).__name__,flush=True)
     if (desktop_info or {}).get("slow_switch"):
-        for day in [d for d in dates if d.isoformat() not in responded][:MAX_FINAL_RETRIES]:
+        for day in sorted((d for d in dates if d.isoformat() not in responded),
+                          key=lambda d:(d.isoformat() in attempted,d))[:MAX_FINAL_RETRIES]:
             if not budget_left(30) or time.monotonic()<min(http_until,browser_until):
                 break
             print("MOBILE_AFTER_SLOW_DESKTOP",day,flush=True)
