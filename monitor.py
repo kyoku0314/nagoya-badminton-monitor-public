@@ -722,7 +722,22 @@ def main(*, snapshot_only=False):
     alternatives = first.joken_values - {"1", ""}
     pair_value = next(iter(alternatives)) if "1" in first.joken_values and len(alternatives)==1 else None
     pair_enabled = os.environ.get("MONITOR_PAIR_QUERY", "YES") == "YES" and pair_value is not None
-    pair_map = {group[0]:group[1] for group in pair_query_dates(dates) if len(group)==2} if pair_enabled else {}
+    groups = pair_query_dates(dates)
+    # Historical efficiency changes scheduling only, not confirmation.
+    try:
+        history = json.loads(Path("monitor_channel_health.json").read_text()).get("pair_efficiency", {})
+        def pair_rank(group):
+            if len(group) != 2:
+                return 1
+            item = history.get(group[0].isoformat() + "/" + group[1].isoformat(), {})
+            if not 0 <= time.time() - item.get("timestamp", 0) <= 1800:
+                return 1
+            return {2: 0, 1: 1, 0: 2}.get(item.get("confirmed_days"), 1)
+        groups = sorted(groups, key=pair_rank)
+        print("PAIR_HISTORY_PRIORITY", sum(pair_rank(g)==0 for g in groups), flush=True)
+    except (OSError, ValueError, TypeError, AttributeError):
+        groups = pair_query_dates(dates)
+    pair_map = {group[0]:group[1] for group in groups if len(group)==2} if pair_enabled else {}
     # Record pair efficiency only; never reuse historical vacancy results.
     pair_efficiency = {}
     pair_attempts = pair_confirmed = pair_failures = 0
@@ -733,7 +748,7 @@ def main(*, snapshot_only=False):
     print("PAIR_QUERY_ENABLED", pair_enabled, "eligible_pairs",len(pair_map),flush=True)
 
     # Today's availability must not be displaced by historical gap priority.
-    scan_order = ([group[0] for group in pair_query_dates(dates)] + [group[1] for group in pair_query_dates(dates) if len(group)==2]) if pair_enabled else list(dates)
+    scan_order = ([group[0] for group in groups] + [group[1] for group in groups if len(group)==2]) if pair_enabled else list(dates)
     if now.date() in scan_order:
         scan_order.remove(now.date())
         scan_order.insert(0, now.date())
