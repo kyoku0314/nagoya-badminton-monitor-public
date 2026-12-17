@@ -334,6 +334,7 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None):
             RUN_STATE.write_text(json.dumps(attempts,ensure_ascii=False,indent=2)+"\n")
         # Persist the attempt before networking for safe cross-run cooldown.
         write()
+        probe_started=time.monotonic()
         try:
             selected,cells = query_calendar(venue,start,min(deadline,time.monotonic()+PROBE_SECONDS))
             info["dates"] = summarize(cells,selected,full_window)
@@ -351,12 +352,15 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None):
         results.append({"venue":venue,**info,"dates":target_dates,"comparison_dates":info["dates"],
                 "cached_dates":len(info["dates"]),"reused":reused})
         state=merge_state(state,{venue:info},now)
+        if time.monotonic()-probe_started >= 15 or info.get("error") in ("TimeoutError","TimeoutException"):
+            print("DESKTOP_SLOW_SWITCH_TO_MOBILE",venue,flush=True)
+            break
     if not results:
         if reused["slots"]:
             return {"venue":"多个场馆","state":"CACHE_ONLY","dates":{},"reused":reused}
         return None
     primary=next((v for v in results if v["state"]=="EVIDENCE"),results[0])
-    return {**primary,"probes":results}
+    return {**primary,"probes":results,"slow_switch":time.monotonic()-probe_started >= 15 or info.get("error") in ("TimeoutError","TimeoutException")}
 
 def report(info):
     if not info:
