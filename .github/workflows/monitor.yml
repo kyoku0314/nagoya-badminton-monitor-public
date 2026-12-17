@@ -6,6 +6,7 @@ on:
       - '.github/workflows/monitor.yml'
       - 'monitor.py'
       - 'monitor_desktop.py'
+      - 'desktop_date.py'
       - 'monitor_evidence.py'
       - 'browser_fallback.py'
       - 'site_calendar.py'
@@ -53,6 +54,7 @@ jobs:
           DISCORD_USER_ID: ${{ secrets.DISCORD_USER_ID }}
           PUBLIC_VACANCY_EXPORT: 'YES'
           PUBLIC_DESKTOP_MONITOR: 'YES'
+          PUBLIC_DESKTOP_DATE: 'YES'
           BOOKING_MODE: 'OFF'
           BOOKING_SUBMIT: 'NO'
           BOOKING_SHARED_TEST: ${{ (inputs.smart_shared_test == true) && 'YES' || 'NO' }}
