@@ -555,24 +555,29 @@ def main(*, snapshot_only=False):
             raise RuntimeError("Unverified results page")
         return status, candidate, html
 
+    def refresh_http(day):
+        nonlocal fields, http_ready, refresh_errors
+        if http_ready:
+            return
+        jar.clear()
+        try:
+            print("HTTP_HOME_REENTRY",day,flush=True)
+            fetch(opener, "https://www.net.city.nagoya.jp/sporec/index.html")
+            fresh = fetch_initial_form(opener, jar, attempts=1)
+        except (*NETWORK_ERRORS, RuntimeError):
+            refresh_errors += 1
+            raise
+        if day.month not in fresh.months:
+            raise RuntimeError("Month no longer offered")
+        fields = dict(fresh.fields)
+        http_ready = True
+
     def query(day, *, all_day=False):
         nonlocal fields, http_ready, http_errors, refresh_errors, http_streak, http_until
         nonlocal browser_session, browser_recovered, browser_streak, browser_until, browser_errors
         if time.monotonic() >= http_until and budget_left(20):
             try:
-                if not http_ready:
-                    jar.clear()
-                    try:
-                        print("HTTP_HOME_REENTRY",day,flush=True)
-                        fetch(opener, "https://www.net.city.nagoya.jp/sporec/index.html")
-                        fresh = fetch_initial_form(opener, jar, attempts=1)
-                    except (*NETWORK_ERRORS, RuntimeError):
-                        refresh_errors += 1
-                        raise
-                    if day.month not in fresh.months:
-                        raise RuntimeError("Month no longer offered")
-                    fields = dict(fresh.fields)
-                    http_ready = True
+                refresh_http(day)
                 attempted[day.isoformat()] = int(time.time())
                 result = parse(fetch(opener, "sps04002", requested(day, all_day)), day, all_day)
                 http_streak = 0
@@ -672,12 +677,13 @@ def main(*, snapshot_only=False):
                 break
             print("Public query circuit half-open; resuming scan", flush=True)
         other = pair_map.get(day)
-        if (other is not None and other.isoformat() not in verified_dates and http_ready
-                and time.monotonic() >= http_until and budget_left(45)):
+        if (other is not None and other.isoformat() not in verified_dates
+                and time.monotonic() >= http_until and budget_left(60 if not http_ready else 45)):
             pair_attempts += 1
             whole = True  # Filter each returned date independently after all-day search.
             page = Parser()
             try:
+                refresh_http(day)
                 payload = requested(day, whole)
                 payload["joken"] = pair_value
                 html = fetch(opener, "sps04002", payload)
