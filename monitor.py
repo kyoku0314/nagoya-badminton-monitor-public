@@ -733,7 +733,26 @@ def main(*, snapshot_only=False):
             if not 0 <= time.time() - item.get("timestamp", 0) <= 1800:
                 return 1
             return {2: 0, 1: 1, 0: 2}.get(item.get("confirmed_days"), 1)
-        groups = sorted(groups, key=pair_rank)
+        # Maximum expected savings over non-overlapping adjacent pairs.
+        # Unknown pairs are exploratory; known one-day pairs save no request.
+        ordered = sorted(set(dates))
+        best = [(0, []) for _ in range(len(ordered)+2)]
+        for i in range(len(ordered)-1, -1, -1):
+            day = ordered[i]
+            score, tail = best[i+1]
+            best[i] = (score, [(day,)] + tail)
+            if i+1 < len(ordered):
+                other = ordered[i+1]
+                if other == day + dt.timedelta(days=1) and other.month == day.month:
+                    item = history.get(day.isoformat()+"/"+other.isoformat(), {})
+                    fresh = 0 <= time.time()-item.get("timestamp", 0) <= 1800
+                    gain = {2: 4, 1: 0, 0: -2}.get(item.get("confirmed_days"), 1) if fresh else 1
+                    score, tail = best[i+2]
+                    if score+gain >= best[i][0]:
+                        best[i] = (score+gain, [(day, other)] + tail)
+        priority_order = {day: i for i, day in enumerate(dates)}
+        groups = sorted(best[0][1], key=lambda g: (pair_rank(g), min(priority_order[d] for d in g)))
+        print("PAIR_DYNAMIC_GROUPS", sum(len(g)==2 for g in groups), flush=True)
         print("PAIR_HISTORY_PRIORITY", sum(pair_rank(g)==0 for g in groups), flush=True)
     except (OSError, ValueError, TypeError, AttributeError):
         groups = pair_query_dates(dates)
