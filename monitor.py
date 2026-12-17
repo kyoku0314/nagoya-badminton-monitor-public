@@ -235,7 +235,7 @@ def monitor_result_status(page, day=None, *, now=None, offered_months=(), whole=
             dates = re.findall(r"希望日:([0-9]{1,2})月([0-9]{1,2})日", header)
             if any((int(m), int(d)) != (day.month, day.day) for m, d in dates):
                 return "invalid"
-        if "希望日:" in header and "バドミントン" not in header:
+        if "希望日:" in header and "バドミントン全地域" not in header:
             return "invalid"
         if whole is not None:
             slots = re.findall(r"供用区分1:([^:]*?)供用区分2:", header)
