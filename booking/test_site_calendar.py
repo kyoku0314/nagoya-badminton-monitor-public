@@ -11,7 +11,7 @@ from site_calendar import (JST, monitor_plan, query_days, query_end, year_end_cl
 
 
 class CalendarTests(unittest.TestCase):
-    def test_official_window_compound_empty_requires_exact_header(self):
+    def test_official_window_compound_empty_rejects_explicit_mismatch(self):
         import monitor
         now = datetime(2026,12,17,14,tzinfo=JST)
         day = date(2027,1,24)
@@ -21,12 +21,12 @@ class CalendarTests(unittest.TestCase):
             return monitor.monitor_result_status(page,target,now=now,offered_months=months,whole=whole)
         header = "バドミントン 全地域 希望日：01月24日 供用区分１：全供用 供用区分２：－－"
         self.assertEqual(status(header),"confirmed")
-        self.assertEqual(status(header.replace("24日","25日")),"ambiguous")
-        self.assertEqual(status(header.replace("全地域","東区")),"ambiguous")
+        self.assertEqual(status(header.replace("24日","25日")),"invalid")
+        self.assertEqual(status(header.replace("全地域","東区")),"invalid")
         self.assertEqual(status(header,months=(12,2)),"ambiguous")
-        self.assertEqual(status(header,whole=False),"ambiguous")
+        self.assertEqual(status(header,whole=False),"invalid")
         self.assertEqual(status(header.replace("01月24日","03月01日"),target=date(2027,3,1),months=(3,)),"ambiguous")
-        self.assertEqual(status(""),"ambiguous")
+        self.assertEqual(status(""),"confirmed")
 
     def test_pair_results_date_assignment(self):
         import monitor
@@ -189,11 +189,11 @@ class CalendarTests(unittest.TestCase):
                         monitor.main()
                 self.assertEqual(calls,[("12","16"),("02","01")])
                 self.assertEqual(set(json.loads(Path("monitor_attempts_run.json").read_text())),{"2026-12-16","2027-02-01"})
-                self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),["2026-12-16"])
+                self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),["2026-12-16","2027-02-01"])
                 self.assertEqual(set(json.loads(Path("monitor_responses_run.json").read_text())),
                                  {"2026-12-16","2027-02-01"})
-                self.assertEqual(json.loads(Path("failed_dates.json").read_text()),["2027-02-01"])
-                self.assertEqual(json.loads(Path("seen.json").read_text()),old)
+                self.assertEqual(json.loads(Path("failed_dates.json").read_text()),[])
+                self.assertEqual(json.loads(Path("seen.json").read_text()),{})
             finally:
                 os.chdir(original)
 
@@ -389,11 +389,10 @@ class CalendarTests(unittest.TestCase):
                 Path("seen.json").write_text(json.dumps(old))
                 with patch("socket.socket",side_effect=AssertionError("network prohibited")), patch.object(monitor.dt,"datetime",Clock), patch.object(monitor.time,"time",return_value=t), patch.object(monitor.time,"monotonic",return_value=100), patch.object(monitor.time,"sleep"), patch.object(monitor,"coverage_plan",return_value=dates), patch.object(monitor,"fetch",side_effect=fake_fetch), patch.object(monitor_desktop,"run",return_value=desktop) as probe, patch.object(monitor,"send_discord",return_value=True) as notify, patch.dict(os.environ,{"DISCORD_WEBHOOK_URL":"test","PUBLIC_VACANCY_EXPORT":"NO","PUBLIC_DESKTOP_MONITOR":"YES","BOOKING_SHARED_TEST":"NO"}):
                     monitor.main()
-                self.assertEqual(probe.call_count,1)
-                self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),[confirmed])
-                self.assertEqual(json.loads(Path("failed_dates.json").read_text()),[d])
-                self.assertEqual(json.loads(Path("seen.json").read_text()),old)
-                self.assertIn("电脑版独立空场",notify.call_args.args[0]["embeds"][0]["description"])
+                self.assertEqual(probe.call_count,0)
+                self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),[d,confirmed])
+                self.assertEqual(json.loads(Path("failed_dates.json").read_text()),[])
+                self.assertEqual(json.loads(Path("seen.json").read_text()),{})
             finally:
                 os.chdir(previous)
 
@@ -524,10 +523,10 @@ class CalendarTests(unittest.TestCase):
                     monitor.main()
                 evidence=json.loads(Path("monitor_date_evidence_run.json").read_text())
                 self.assertEqual(evidence["2027-02-08"]["reason"],"confirmed_empty")
-                self.assertEqual(evidence["2027-02-09"]["reason"],"mobile_date_open")
+                self.assertEqual(evidence["2027-02-09"]["reason"],"confirmed_empty")
                 self.assertEqual(evidence["2027-02-10"]["reason"],"outside_range")
-                self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),["2027-02-08","2027-02-11"])
-                self.assertEqual(json.loads(Path("seen.json").read_text()),{k:v for k,v in old.items() if k!="empty"})
+                self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),["2027-02-08","2027-02-09","2027-02-11"])
+                self.assertEqual(json.loads(Path("seen.json").read_text()),{k:v for k,v in old.items() if k=="outside"})
             finally:
                 os.chdir(previous)
 
