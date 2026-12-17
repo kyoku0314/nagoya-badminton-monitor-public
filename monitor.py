@@ -19,14 +19,14 @@ from pathlib import Path
 JST = dt.timezone(dt.timedelta(hours=9))
 SCAN_BUDGET_SECONDS = 660  # 11 minutes; leave time for reporting/state before next 15-minute run
 BROWSER_QUERY_SECONDS = 25
-CHANNEL_COOLDOWN_SECONDS = 60
+CHANNEL_COOLDOWN_SECONDS = 15
 
 def channel_cooldown(streak):
     # Short first recovery, back off on persistent failures; no parallel requests.
-    return min(120, 30 * (2 ** min(2, max(0, streak-2))))
+    return min(30, 10 * (2 ** min(2, max(0, streak-2))))
 
-MAX_CIRCUIT_RECOVERY_PAUSES = 12
-MAX_RECOVERY_WAIT_SECONDS = 60  # shared across primary and final retry phases
+MAX_CIRCUIT_RECOVERY_PAUSES = 32
+MAX_RECOVERY_WAIT_SECONDS = 60  # soft target; full-range coverage takes precedence
 MAX_FINAL_RETRIES = 4
 MAX_AMBIGUOUS_PROBES = 12  # bounded by remaining scan budget and persistent cooldown
 BASE = "https://www.net.city.nagoya.jp/cgi-bin/sp/"
@@ -676,12 +676,13 @@ def main(*, snapshot_only=False):
             # Wait for the earliest half-open channel instead of abandoning the
             # scan on a short outage. Bound total pauses and keep query/report time.
             if (circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES
-                    or circuit_wait_seconds + int(pause+1.05) > MAX_RECOVERY_WAIT_SECONDS
                     or not budget_left(pause+BROWSER_QUERY_SECONDS+20)):
                 print("RECOVERY_WAIT_BUDGET_STOP", circuit_wait_seconds, flush=True)
                 print("Both public query channels cooling down; deferring untouched dates", flush=True)
                 circuits_stopped = True
                 break
+            if circuit_wait_seconds + int(pause+1.05) > MAX_RECOVERY_WAIT_SECONDS:
+                print("RECOVERY_SOFT_TARGET_EXCEEDED_CONTINUE_COVERAGE", circuit_wait_seconds, flush=True)
             circuit_pauses += 1
             circuit_wait_seconds += int(pause+1.05)
             print(f"Both public query channels cooling down; recovery probe in {pause:.1f}s", flush=True)
@@ -792,7 +793,6 @@ def main(*, snapshot_only=False):
         pause = max(0, min(http_until, browser_until)-time.monotonic())
         if pause:
             if (day.isoformat() in attempted or circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES
-                    or circuit_wait_seconds + int(pause+1.05) > MAX_RECOVERY_WAIT_SECONDS
                     or not budget_left(pause+BROWSER_QUERY_SECONDS+10)):
                 print("FINAL_RECOVERY_WAIT_BUDGET_STOP", circuit_wait_seconds, flush=True)
                 break
