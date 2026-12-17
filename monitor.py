@@ -20,7 +20,7 @@ JST = dt.timezone(dt.timedelta(hours=9))
 SCAN_BUDGET_SECONDS = 660  # 11 minutes; leave time for reporting/state before next 15-minute run
 BROWSER_QUERY_SECONDS = 25
 CHANNEL_COOLDOWN_SECONDS = 60
-MAX_CIRCUIT_RECOVERY_PAUSES = 2
+MAX_CIRCUIT_RECOVERY_PAUSES = 4  # bounded by the existing scan deadline
 MAX_FINAL_RETRIES = 4
 MAX_AMBIGUOUS_PROBES = 12  # bounded by remaining scan budget and persistent cooldown
 BASE = "https://www.net.city.nagoya.jp/cgi-bin/sp/"
@@ -272,6 +272,8 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
     if unavailable_month_count:
         overall += f"｜官网月份选项未提供{unavailable_month_count}天"
     overall = f"🏸 空场 {len(found)} 条｜新增 {len(new)} 条"
+    if total["attempted"] < total["planned"] or total["confirmed"] == 0:
+        overall += f"\n⚠️ 查询不完整：执行 {total['attempted']}/{total['planned']}天，确认 {total['confirmed']}天；不代表没有空场。"
     mention = f"<@{discord_user_id}> " if discord_user_id.isdigit() else ""
     reports = []
     for month, coverage in sorted(monthly.items()):
