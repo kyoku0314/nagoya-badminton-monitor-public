@@ -51,7 +51,7 @@ jobs:
           python - <<'PY'
           import datetime as dt,time,json
           from pathlib import Path
-          from desktop_date import DesktopDateSession,parse_desktop
+          from desktop_date import DesktopDateSession,parse_desktop_dates
           from site_calendar import query_days
           out=Path("desktop-evidence");out.mkdir(exist_ok=True)
           now=dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
@@ -67,13 +67,12 @@ jobs:
                       (out/f"result-{i}.html").write_text(result.pop("html"),encoding="utf-8")
                       (out/f"result-{i}.json").write_text(json.dumps(result,ensure_ascii=False),encoding="utf-8")
                       print("DESKTOP_BROWSER_EVIDENCE",day,whole,pair,round(time.monotonic()-start,2),json.dumps(result,ensure_ascii=False)[:10000],flush=True)
-                      if not pair:
-                          try:
-                              rows=parse_desktop(result["body"],result["tables"],day,whole)
-                              print("DESKTOP_PARSE_OK",len(rows),flush=True)
-                          except Exception as exc:
-                              errors+=1
-                              print("DESKTOP_PARSE_FAILED",type(exc).__name__,str(exc),flush=True)
+                      try:
+                          rows=parse_desktop_dates(result["body"],result["tables"],day,whole,pair=pair)
+                          print("DESKTOP_PARSE_OK", {d.isoformat():len(v)//7 for d,v in rows.items()},flush=True)
+                      except Exception as exc:
+                          errors+=1
+                          print("DESKTOP_PARSE_FAILED",type(exc).__name__,str(exc),flush=True)
                   except Exception as exc:
                       errors+=1
                       print("DESKTOP_BROWSER_FAILED",day,whole,pair,type(exc).__name__,str(exc),flush=True)
