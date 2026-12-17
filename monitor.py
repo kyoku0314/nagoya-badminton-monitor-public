@@ -658,6 +658,8 @@ def main(*, snapshot_only=False):
     pair_map = {group[0]:group[1] for group in pair_query_dates(dates) if len(group)==2} if pair_enabled else {}
     pair_attempts = pair_confirmed = pair_failures = 0
     pair_browser_attempts = 0
+    pair_unproductive = 0
+    early_desktop_done = False
     print("PAIR_QUERY_ENABLED", pair_enabled, "eligible_pairs",len(pair_map),flush=True)
 
     # Today's availability must not be displaced by historical gap priority.
@@ -672,6 +674,16 @@ def main(*, snapshot_only=False):
             print("Scan budget reached; deferring untouched dates", flush=True)
             break
         pause = max(0, min(http_until, browser_until)-time.monotonic())
+        if pause and desktop_enabled and not early_desktop_done and circuit_pauses >= 2 and budget_left(100):
+            early_desktop_done = True
+            try:
+                from monitor_desktop import run as desktop_probe
+                print("EARLY_DESKTOP_DURING_MOBILE_COOLDOWN", flush=True)
+                desktop_info = desktop_probe({d.isoformat() for d in dates if d.isoformat() not in responded}, previous, now.date(), min(deadline-75, time.monotonic()+45),
+                    allowed_days={d.isoformat() for d in query_days(now) if d.month in first.months})
+            except Exception as exc:
+                print("EARLY_DESKTOP_FAILED", type(exc).__name__, flush=True)
+            pause = max(0, min(http_until, browser_until)-time.monotonic())
         if pause:
             # Wait for the earliest half-open channel instead of abandoning the
             # scan on a short outage. Bound total pauses and keep query/report time.
@@ -745,7 +757,9 @@ def main(*, snapshot_only=False):
                     browser_streak = 0
                     browser_until = 0
                 pair_failures = 0
+                pair_unproductive = 0 if len(rows)==2 else pair_unproductive+1
             except Exception as exc:
+                pair_unproductive += 1
                 if isinstance(exc, ValueError):
                     pair_failures += 1
                 elif pair_http:
@@ -769,8 +783,9 @@ def main(*, snapshot_only=False):
                     # Public response metadata only; never log hidden tokens or cookies.
                     header = next((v for v in page.text if "希望日" in v), "")
                     print("PAIR_QUERY_HEADER", repr(header[:240]), "row_labels", [v for v in ("No.","月日","利用日","希望日") if v in page.text],flush=True)
-                if pair_failures >= 3:
-                    pair_map.clear()
+            if pair_failures >= 3 or pair_unproductive >= 3:
+                print("PAIR_QUERY_DISABLED_UNPRODUCTIVE", pair_unproductive, flush=True)
+                pair_map.clear()
             if day.isoformat() in verified_dates:
                 time.sleep(0.2)
                 continue
@@ -854,7 +869,7 @@ def main(*, snapshot_only=False):
     # Independent public desktop evidence is strictly supplemental. It cannot
     # advance full-city verification, erase seen slots, or authorize booking.
     desktop_targets = set(ambiguous) | {d.isoformat() for d in dates if d.isoformat() not in responded}
-    if desktop_enabled and desktop_targets and (all(d.isoformat() in attempted for d in dates) or circuits_stopped) and budget_left(75 if any(d.isoformat() not in responded for d in dates) else 40):
+    if desktop_enabled and desktop_targets and not early_desktop_done and (all(d.isoformat() in attempted for d in dates) or circuits_stopped) and budget_left(75 if any(d.isoformat() not in responded for d in dates) else 40):
         try:
             from monitor_desktop import run as desktop_probe
             desktop_info = desktop_probe(desktop_targets, previous, now.date(), deadline-(45 if any(d.isoformat() not in responded for d in dates) else 10),
