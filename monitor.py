@@ -156,7 +156,7 @@ def valid_results(page):
         "該当する施設がありません", "該当するデータがありません",
     ))
 
-def monitor_result_status(page, day=None):
+def monitor_result_status(page, day=None, *, now=None, offered_months=(), whole=None):
     # Validate any explicit result identity before accepting even an ambiguous
     # response. The compound official message can span several HTML elements.
     if day is not None and page.result_dates and page.result_dates != {day.strftime("%Y%m%d")}:
@@ -168,7 +168,18 @@ def monitor_result_status(page, day=None):
         return "invalid"
     compound="空き施設がないか、空き照会可能期間外です"
     if compound in compact:
-        return "invalid" if "No." in page.text else "ambiguous"
+        if "No." in page.text:
+            return "invalid"
+        # Official partial-use inquiry period: https://www.net.city.nagoya.jp/sporec/riyou/bottom2.htm#E
+        header = unicodedata.normalize("NFKC", compact.split(compound, 1)[0])
+        if now is not None and day is not None and whole is not None:
+            slot = "全供用" if whole else "夜間"
+            expected = (f"バドミントン全地域希望日:{day:%m月%d日}"
+                        f"供用区分1:{slot}供用区分2:")
+            if (re.search(re.escape(expected) + r"[-−ー―–—]{2}$", header)
+                    and day in query_days(now) and day.month in offered_months):
+                return "confirmed"
+        return "ambiguous"
     # Only an explicit standalone range message is a range result. Never infer
     # closed/unpublished from the generic message or a desktop dash.
     if any("".join(t.split()).rstrip("。")=="空き照会可能期間外です" for t in page.text):
@@ -477,10 +488,10 @@ def main(*, snapshot_only=False):
                     kyoyo2="00", chiiki="20", button="照会", syumokunm="バドミントン",
                     chiikinm="全地域", kyoyo1nm="全供用" if whole else "夜間", kyoyo2nm="−−")
 
-    def parse(html, day):
+    def parse(html, day, all_day=False):
         candidate = Parser()
         candidate.feed(html)
-        status = monitor_result_status(candidate, day)
+        status = monitor_result_status(candidate, day, now=now, offered_months=first.months, whole=all_day or all_day_monitor(day))
         if status == "invalid":
             log_unverified(candidate, day, "public")
             raise RuntimeError("Unverified results page")
@@ -505,7 +516,7 @@ def main(*, snapshot_only=False):
                     fields = dict(fresh.fields)
                     http_ready = True
                 attempted[day.isoformat()] = int(time.time())
-                result = parse(fetch(opener, "sps04002", requested(day, all_day)), day)
+                result = parse(fetch(opener, "sps04002", requested(day, all_day)), day, all_day)
                 http_streak = 0
                 http_until = 0
                 return result
@@ -524,7 +535,7 @@ def main(*, snapshot_only=False):
                 attempted[day.isoformat()] = int(time.time())
                 html = browser_session.query(day, requested(day, all_day),
                             deadline=min(deadline, time.monotonic()+BROWSER_QUERY_SECONDS))
-                result = parse(html, day)
+                result = parse(html, day, all_day)
                 browser_streak = 0
                 browser_until = 0
                 browser_recovered += 1
