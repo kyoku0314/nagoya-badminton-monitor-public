@@ -66,7 +66,7 @@ class DesktopDateSession:
     def close(self):
         self.browser.close()
         self.p.stop()
-    def query(self,day,whole,deadline):
+    def query(self,day,whole,deadline,*,pair=False,evidence=False):
         def limit(ms):
             remaining=int((deadline-time.monotonic())*1000)
             if remaining<=0: raise TimeoutError("Desktop date budget")
@@ -76,7 +76,12 @@ class DesktopDateSession:
             if self.home_first:
                 print("DESKTOP_DATE_HOME_REENTRY",flush=True)
                 p.goto(HOME,wait_until="domcontentloaded",timeout=limit(8000))
-            p.goto(ENTRY,wait_until="domcontentloaded",timeout=limit(8000))
+                link=p.locator('a[href$="sp04001"]')
+                if link.count()!=1: raise ValueError("Homepage menu not unique")
+                link.click(timeout=limit(5000))
+                p.wait_for_url(ENTRY,timeout=limit(8000))
+            else:
+                p.goto(ENTRY,wait_until="domcontentloaded",timeout=limit(8000))
             for name,label in (("syumoku","バドミントン"),("kyoyo1","全供用" if whole else "夜間"),("chiiki","全地域")):
                 el=p.locator(f'select[name="{name}"]').filter(visible=True)
                 if el.count()!=1: raise ValueError("Desktop select missing "+name)
@@ -91,13 +96,13 @@ class DesktopDateSession:
                 matches=[v for v in options if v.isdigit() and int(v)==value]
                 if len(matches)!=1: raise ValueError("Desktop date option missing")
                 el.select_option(value=matches[0],timeout=limit(3000))
-            radio=p.locator('input[name="joken"][value="1"]').filter(visible=True)
+            radio=p.locator('input[type="radio"][name="joken"][value="'+("2" if pair else "1")+'"]').filter(visible=True)
             if radio.count()!=1: raise ValueError("Desktop single date control missing")
             radio.check(timeout=limit(3000))
             optional=p.locator('select[name="kyoyo2"]').filter(visible=True)
             if optional.count()==1:
                 options=optional.locator("option").evaluate_all("(es)=>es.map(e=>({v:e.value,t:e.textContent}))")
-                blank=[o["v"] for o in options if norm(o["t"]) in ("","--","−−","ーー","未選択")]
+                blank=[o["v"] for o in options if o["v"]=="00" and norm(o["t"]) in ("","--","−−","ーー","未選択")]
                 if len(blank)!=1: raise ValueError("Desktop optional slot unknown")
                 optional.select_option(value=blank[0],timeout=limit(3000))
             submit=p.locator('input[value="照会"], input[type="image"][alt="照会"], button:has-text("照会")').filter(visible=True)
@@ -107,6 +112,10 @@ class DesktopDateSession:
             p.get_by_text("空き検索結果",exact=False).first.wait_for(state="attached",timeout=limit(5000))
             body=p.locator("body").inner_text(timeout=limit(3000))
             tables=p.locator("table").evaluate_all("(ts)=>ts.map(t=>Array.from(t.rows).map(r=>Array.from(r.cells).map(c=>c.innerText)))")
+            if evidence:
+                self.home_first=False
+                return {"body":body,"tables":tables,"html":p.content(),"pair":pair}
+            if pair: raise ValueError("Pair result parser not yet verified")
             rows=parse_desktop(body,tables,day,whole)
             self.home_first=False
             return rows
