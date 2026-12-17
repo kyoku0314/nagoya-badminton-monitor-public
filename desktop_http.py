@@ -4,6 +4,7 @@ import urllib.request
 import urllib.parse
 from html.parser import HTMLParser
 from desktop_date import HOME, ENTRY, RESULT, norm
+import time
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
@@ -72,13 +73,26 @@ class DesktopHTTP:
             if r.geturl()!=url: raise ValueError("Unexpected result URL")
             return r.read().decode("cp932",errors="strict")
     def query(self,day,whole,pair=False):
-        try:
-            if self.form is None:
+        for attempt in range(2):
+            try:
+                if self.form is None:
+                    self.jar.clear()
+                    print("DESKTOP_HTTP_HOME_REENTRY",day,attempt+1,flush=True)
+                    self.fetch(HOME)
+                    self.form=Form()
+                    self.form.feed(self.fetch(ENTRY))
+                html=self.fetch(RESULT,self.form.payload(day,whole,pair))
+                from monitor import Parser
+                page=Parser()
+                page.feed(html)
+                compact=norm("".join(page.text))
+                if "空き検索結果" not in compact or "サービス時間外" in compact:
+                    print("DESKTOP_HTTP_UNVERIFIED",day,page.text[:60],flush=True)
+                    raise ValueError("Result marker missing or service closed")
+                return html
+            except Exception as exc:
+                self.form=None
                 self.jar.clear()
-                self.fetch(HOME)
-                self.form=Form()
-                self.form.feed(self.fetch(ENTRY))
-            return self.fetch(RESULT,self.form.payload(day,whole,pair))
-        except Exception:
-            self.form=None
-            raise
+                print("DESKTOP_HTTP_RECOVERY",day,attempt+1,type(exc).__name__,flush=True)
+                if attempt==1: raise
+                time.sleep(1)
