@@ -653,12 +653,15 @@ def main(*, snapshot_only=False):
     from monitor_desktop import load_state as load_desktop_state
     diagnostics=classify(attempted,responded,verified_dates,found,ambiguous,outside_range,mobile_open,
                          wide_attempted,load_desktop_state() if desktop_enabled else {},desktop_info,now.date(),time.time())
-    if desktop_info and desktop_info.get("state") == "EVIDENCE":
+    all_conflicts=[]
+    for probe in (desktop_info or {}).get("probes",[desktop_info] if desktop_info else []):
+        if probe.get("state") != "EVIDENCE":
+            continue
         from monitor_desktop import norm, relevant_slots
-        desktop_venue = norm(desktop_info["venue"])
+        desktop_venue = norm(probe["venue"])
         mobile_keys = {(v["date"],norm(v["venue"]),v["time"]) for v in found.values()}
         conflicts = []
-        for day, slots in desktop_info.get("comparison_dates",{}).items():
+        for day, slots in probe.get("comparison_dates",{}).items():
             if day not in verified_dates:
                 continue
             for slot, cell in slots.items():
@@ -670,8 +673,10 @@ def main(*, snapshot_only=False):
                 elif not present and cell["status"] == "AVAILABLE":
                     conflicts.append((day,slot,"desktop_positive_mobile_not_listed"))
         if conflicts:
-            print("PUBLIC_SOURCE_DISCREPANCIES",json.dumps({"venue":desktop_info["venue"],"items":conflicts},ensure_ascii=False),flush=True)
-            desktop_info["comparison_conflicts"] = conflicts
+            print("PUBLIC_SOURCE_DISCREPANCIES",json.dumps({"venue":probe["venue"],"items":conflicts},ensure_ascii=False),flush=True)
+            all_conflicts.extend(conflicts)
+    if desktop_info:
+        desktop_info["comparison_conflicts"] = all_conflicts
     diagnostic_counts=evidence_counts(diagnostics)
     print("DATE_EVIDENCE",json.dumps(diagnostic_counts,ensure_ascii=False,sort_keys=True),
           "desktop_current",sum(v["source"]=="desktop_current" for v in diagnostics.values()),
