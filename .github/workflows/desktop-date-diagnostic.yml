@@ -1,0 +1,46 @@
+name: Desktop date form diagnostics
+on:
+  push:
+    paths:
+      - 'desktop_date.py'
+      - '.github/workflows/desktop-date-diagnostic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+    env:
+      BOOKING_MODE: 'OFF'
+      BOOKING_SUBMIT: 'NO'
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install playwright==1.58.0
+      - name: Inspect anonymous public form without submitting
+        run: |
+          python - <<'PY'
+          from desktop_date import DesktopDateSession, HOME, ENTRY
+          import json
+          s=DesktopDateSession()
+          try:
+              p=s.page
+              p.goto(HOME,wait_until="domcontentloaded",timeout=15000)
+              p.goto(ENTRY,wait_until="domcontentloaded",timeout=15000)
+              data=p.evaluate("""() => ({
+                forms:Array.from(document.forms).map(f=>({name:f.name,action:f.getAttribute('action'),method:f.method,onsubmit:f.getAttribute('onsubmit')})),
+                selects:Array.from(document.querySelectorAll('select')).map(e=>({name:e.name,options:Array.from(e.options).map(o=>({value:o.value,label:o.textContent}))})),
+                controls:Array.from(document.querySelectorAll('input,button')).filter(e=>['radio','checkbox','button','submit','image'].includes(e.type)).map(e=>({name:e.name,type:e.type,value:e.value,alt:e.alt,onclick:e.getAttribute('onclick')})),
+                scripts:Array.from(document.scripts).map(e=>({src:e.getAttribute('src'),code:e.src?'':e.textContent.slice(0,16000)}))
+              })""")
+              print("DESKTOP_FORM_EVIDENCE",json.dumps(data,ensure_ascii=False))
+              with open("desktop-public-form.json","w") as f: json.dump(data,f,ensure_ascii=False,indent=2)
+          finally:
+              s.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-public-form
+          path: desktop-public-form.json
