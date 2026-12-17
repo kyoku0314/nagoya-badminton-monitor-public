@@ -66,7 +66,7 @@ class DesktopHTTP:
     def fetch(self,url,fields=None):
         if url not in (HOME,ENTRY,RESULT) or (fields is not None)!=(url==RESULT):
             raise ValueError("Desktop public endpoint denied")
-        data=None if fields is None else urllib.parse.urlencode(fields,encoding="shift_jis").encode("ascii")
+        data=None if fields is None else urllib.parse.urlencode(fields,encoding="cp932").encode("ascii")
         req=urllib.request.Request(url,data=data,headers={"User-Agent":"Mozilla/5.0","Referer":ENTRY,"Origin":"https://www.net.city.nagoya.jp"})
         with self.opener.open(req,timeout=8) as r:
             if r.geturl()!=url: raise ValueError("Unexpected result URL")
