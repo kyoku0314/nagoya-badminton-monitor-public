@@ -173,11 +173,15 @@ def parse_pair_results(page, first, second, *, whole):
         raise ValueError("Invalid date pair")
     compact = unicodedata.normalize("NFKC", "".join("".join(page.text).split()))
     slot = "全供用" if whole else "夜間"
-    expected = f"バドミントン全地域希望日:{first:%m月%d日}とその翌日供用区分1:{slot}供用区分2:"
-    if ("空き検索結果" not in compact or expected not in compact
-            or "サービス時間外エラー画面" in compact or page.result_sports - {"024"}
-            or page.result_dates - {first.strftime("%Y%m%d"), second.strftime("%Y%m%d")}):
-        raise ValueError("Unverified pair response")
+    if "空き検索結果" not in compact or "サービス時間外エラー画面" in compact:
+        raise ValueError("Pair result page missing or service closed")
+    if page.result_sports - {"024"}:
+        raise ValueError("Pair sport mismatch")
+    if page.result_dates - {first.strftime("%Y%m%d"), second.strftime("%Y%m%d")}:
+        raise ValueError("Pair hidden date mismatch")
+    expected = rf"バドミントン全地域希望日:0?{first.month}月0?{first.day}日(?:とその翌日|及びその翌日)供用区分1:{slot}供用区分2:[−ー–—-]{2}"
+    if not re.search(expected, compact):
+        raise ValueError("Pair header does not echo both dates and requested slots")
     if not whole and (all_day_monitor(first) or all_day_monitor(second)):
         raise ValueError("Pair requires all-day query")
     indexes = [i for i, value in enumerate(page.text) if value == "No."]
@@ -185,8 +189,8 @@ def parse_pair_results(page, first, second, *, whole):
     for start, end in zip(indexes, indexes[1:] + [len(page.text)]):
         section = page.text[start:end]
         try:
-            label = unicodedata.normalize("NFKC", section[section.index("月日")+1])
-        except (ValueError, IndexError):
+            label = unicodedata.normalize("NFKC", section[next(i for i,v in enumerate(section) if v in ("月日","利用日","希望日"))+1])
+        except (ValueError, IndexError, StopIteration):
             raise ValueError("Missing row date")
         match = re.fullmatch(r"\s*(\d{1,2})月\s*(\d{1,2})日\s*", label)
         if not match:
@@ -639,7 +643,7 @@ def main(*, snapshot_only=False):
     pair_value = next(iter(alternatives)) if "1" in first.joken_values and len(alternatives)==1 else None
     pair_enabled = os.environ.get("MONITOR_PAIR_QUERY", "YES") == "YES" and pair_value is not None
     pair_map = {group[0]:group[1] for group in pair_query_dates(dates) if len(group)==2} if pair_enabled else {}
-    pair_attempts = pair_confirmed = 0
+    pair_attempts = pair_confirmed = pair_failures = 0
     print("PAIR_QUERY_ENABLED", pair_enabled, "eligible_pairs",len(pair_map),flush=True)
 
     for day in dates:
@@ -684,13 +688,21 @@ def main(*, snapshot_only=False):
                         found["|".join(row.values())] = row
                     pair_confirmed += 1
                 print("PAIR_QUERY_RESULT",day,other,"confirmed",sorted(rows),flush=True)
+                if not rows:
+                    print("PAIR_QUERY_EMPTY_FALLBACK",day,other,flush=True)
                 http_streak = 0
                 http_until = 0
             except (*NETWORK_ERRORS, ValueError, RuntimeError) as exc:
-                http_ready = False
-                print("PAIR_QUERY_FALLBACK",day,other,type(exc).__name__,flush=True)
-                # Disable batching for this run after an unverified response.
-                pair_map.clear()
+                pair_failures += 1
+                if not isinstance(exc, ValueError):
+                    http_ready = False
+                print("PAIR_QUERY_FALLBACK",day,other,type(exc).__name__,str(exc) if isinstance(exc, ValueError) else "transport",flush=True)
+                if isinstance(exc, ValueError):
+                    # Public response metadata only; never log hidden tokens or cookies.
+                    header = next((v for v in page.text if "希望日" in v), "")
+                    print("PAIR_QUERY_HEADER", repr(header[:240]), "row_labels", [v for v in ("No.","月日","利用日","希望日") if v in page.text],flush=True)
+                if pair_failures >= 3:
+                    pair_map.clear()
             if day.isoformat() in verified_dates:
                 time.sleep(0.2)
                 continue
