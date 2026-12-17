@@ -4806,7 +4806,7 @@
     "state": "EVIDENCE"
   },
   "千種SC第1競技場": {
-    "at": 1797500182,
+    "at": 1797506170,
     "calendar": {
       "2026-12-18": {
         "09:00-12:00": {
@@ -6041,9 +6041,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-01-04",
-    "state": "EVIDENCE"
+    "error": "TimeoutError",
+    "failures": 1,
+    "start": "2027-02-03",
+    "state": "QUERY_FAILED"
   },
   "名東SC第1競技場": {
     "at": 1797503236,
