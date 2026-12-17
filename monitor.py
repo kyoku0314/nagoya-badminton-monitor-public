@@ -494,6 +494,9 @@ def main(*, snapshot_only=False):
                 if not http_ready:
                     jar.clear()
                     try:
+                        print("HTTP_HOME_REENTRY",day,flush=True)
+                        with opener.open(urllib.request.Request("https://www.net.city.nagoya.jp/sporec/index.html", headers=HEADERS), timeout=8) as home:
+                            home.read()
                         fresh = fetch_initial_form(opener, jar, attempts=1)
                     except (*NETWORK_ERRORS, RuntimeError):
                         refresh_errors += 1
@@ -518,7 +521,7 @@ def main(*, snapshot_only=False):
         if time.monotonic() >= browser_until and budget_left(BROWSER_QUERY_SECONDS):
             try:
                 if browser_session is None:
-                    browser_session = BrowserSession()
+                    browser_session = BrowserSession(home_first=bool(http_errors or browser_errors))
                 attempted[day.isoformat()] = int(time.time())
                 html = browser_session.query(day, requested(day, all_day),
                             deadline=min(deadline, time.monotonic()+BROWSER_QUERY_SECONDS))
