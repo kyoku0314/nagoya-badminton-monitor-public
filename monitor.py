@@ -20,6 +20,11 @@ JST = dt.timezone(dt.timedelta(hours=9))
 SCAN_BUDGET_SECONDS = 660  # 11 minutes; leave time for reporting/state before next 15-minute run
 BROWSER_QUERY_SECONDS = 25
 CHANNEL_COOLDOWN_SECONDS = 60
+
+def channel_cooldown(streak):
+    # Short first recovery, back off on persistent failures; no parallel requests.
+    return min(120, 30 * (2 ** min(2, max(0, streak-2))))
+
 MAX_CIRCUIT_RECOVERY_PAUSES = 4  # bounded by the existing scan deadline
 MAX_FINAL_RETRIES = 4
 MAX_AMBIGUOUS_PROBES = 12  # bounded by remaining scan budget and persistent cooldown
@@ -507,8 +512,8 @@ def main(*, snapshot_only=False):
                 http_streak += 1
                 http_ready = False
                 if http_streak >= 2:
-                    http_until = time.monotonic()+CHANNEL_COOLDOWN_SECONDS
-                    print("HTTP channel cooling down", CHANNEL_COOLDOWN_SECONDS, "seconds", flush=True)
+                    http_until = time.monotonic()+channel_cooldown(http_streak)
+                    print("HTTP channel cooling down", channel_cooldown(http_streak), "seconds", flush=True)
                 print(f"HTTP query failed for {day}: {network_detail(exc)}", flush=True)
         if time.monotonic() >= browser_until and budget_left(BROWSER_QUERY_SECONDS):
             try:
@@ -526,8 +531,8 @@ def main(*, snapshot_only=False):
                 browser_errors += 1
                 browser_streak += 1
                 if browser_streak >= 2:
-                    browser_until = time.monotonic()+CHANNEL_COOLDOWN_SECONDS
-                    print("Browser channel cooling down", CHANNEL_COOLDOWN_SECONDS, "seconds", flush=True)
+                    browser_until = time.monotonic()+channel_cooldown(browser_streak)
+                    print("Browser channel cooling down", channel_cooldown(browser_streak), "seconds", flush=True)
                 print(f"Browser recovery failed for {day}: {type(exc).__name__}", flush=True)
                 if browser_session is not None:
                     browser_session.close()
