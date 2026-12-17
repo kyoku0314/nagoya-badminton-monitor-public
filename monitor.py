@@ -25,7 +25,8 @@ def channel_cooldown(streak):
     # Short first recovery, back off on persistent failures; no parallel requests.
     return min(120, 30 * (2 ** min(2, max(0, streak-2))))
 
-MAX_CIRCUIT_RECOVERY_PAUSES = 12  # also bounded by the existing scan deadline
+MAX_CIRCUIT_RECOVERY_PAUSES = 12
+MAX_RECOVERY_WAIT_SECONDS = 60  # shared across primary and final retry phases
 MAX_FINAL_RETRIES = 4
 MAX_AMBIGUOUS_PROBES = 12  # bounded by remaining scan budget and persistent cooldown
 BASE = "https://www.net.city.nagoya.jp/cgi-bin/sp/"
@@ -674,12 +675,15 @@ def main(*, snapshot_only=False):
         if pause:
             # Wait for the earliest half-open channel instead of abandoning the
             # scan on a short outage. Bound total pauses and keep query/report time.
-            if circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES or not budget_left(pause+BROWSER_QUERY_SECONDS+20):
+            if (circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES
+                    or circuit_wait_seconds + int(pause+1.05) > MAX_RECOVERY_WAIT_SECONDS
+                    or not budget_left(pause+BROWSER_QUERY_SECONDS+20)):
+                print("RECOVERY_WAIT_BUDGET_STOP", circuit_wait_seconds, flush=True)
                 print("Both public query channels cooling down; deferring untouched dates", flush=True)
                 circuits_stopped = True
                 break
             circuit_pauses += 1
-            circuit_wait_seconds += int(pause+0.999)
+            circuit_wait_seconds += int(pause+1.05)
             print(f"Both public query channels cooling down; recovery probe in {pause:.1f}s", flush=True)
             time.sleep(pause+0.05)
             if time.monotonic() < min(http_until, browser_until):
@@ -787,8 +791,13 @@ def main(*, snapshot_only=False):
             break
         pause = max(0, min(http_until, browser_until)-time.monotonic())
         if pause:
-            if day.isoformat() in attempted or not budget_left(pause+BROWSER_QUERY_SECONDS+10):
+            if (day.isoformat() in attempted or circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES
+                    or circuit_wait_seconds + int(pause+1.05) > MAX_RECOVERY_WAIT_SECONDS
+                    or not budget_left(pause+BROWSER_QUERY_SECONDS+10)):
+                print("FINAL_RECOVERY_WAIT_BUDGET_STOP", circuit_wait_seconds, flush=True)
                 break
+            circuit_pauses += 1
+            circuit_wait_seconds += int(pause+1.05)
             print("FINAL_UNTOUCHED_RECOVERY_WAIT",day,round(pause,1),flush=True)
             time.sleep(pause+0.05)
             if time.monotonic() < min(http_until, browser_until):
@@ -845,7 +854,7 @@ def main(*, snapshot_only=False):
     # Independent public desktop evidence is strictly supplemental. It cannot
     # advance full-city verification, erase seen slots, or authorize booking.
     desktop_targets = set(ambiguous) | {d.isoformat() for d in dates if d.isoformat() not in responded}
-    if desktop_enabled and desktop_targets and all(d.isoformat() in attempted for d in dates) and budget_left(75 if any(d.isoformat() not in responded for d in dates) else 40):
+    if desktop_enabled and desktop_targets and (all(d.isoformat() in attempted for d in dates) or circuits_stopped) and budget_left(75 if any(d.isoformat() not in responded for d in dates) else 40):
         try:
             from monitor_desktop import run as desktop_probe
             desktop_info = desktop_probe(desktop_targets, previous, now.date(), deadline-(45 if any(d.isoformat() not in responded for d in dates) else 10),
