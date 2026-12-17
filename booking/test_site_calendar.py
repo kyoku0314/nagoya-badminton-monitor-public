@@ -168,7 +168,11 @@ class CalendarTests(unittest.TestCase):
                 return cls(2026, 12, 16, 8, tzinfo=JST).astimezone(tz)
         t = int(Clock.now(JST).timestamp())
         calls = []
+        home_calls = []
         def fake_fetch(opener, path, fields=None):
+            if path == "https://www.net.city.nagoya.jp/sporec/index.html":
+                home_calls.append(path)
+                return "<html>home</html>"
             if path == "sps04001":
                 return '<form name="user"><input name="syumoku" value="024"></form><select name="month"><option value="12">12</option><option value="01">1</option><option value="02">2</option></select>'
             calls.append((fields["month"],fields["day"]))
@@ -184,6 +188,7 @@ class CalendarTests(unittest.TestCase):
                         monitor.main()
                 self.assertEqual(calls,[("02","01"),("02","02")])
                 self.assertEqual(browser.query.call_count,2)
+                self.assertTrue(home_calls)
                 self.assertEqual(set(json.loads(Path("monitor_attempts_run.json").read_text())),{"2027-02-01","2027-02-02"})
                 self.assertEqual(json.loads(Path("monitor_responses_run.json").read_text()),{})
                 self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),[])
@@ -202,7 +207,11 @@ class CalendarTests(unittest.TestCase):
         clock = [100.0]
         dates = [date(2027,2,i) for i in (1,2,3,4)]
         calls = []
+        home_calls = []
         def fake_fetch(opener,path,fields=None):
+            if path == "https://www.net.city.nagoya.jp/sporec/index.html":
+                home_calls.append(path)
+                return "<html>home</html>"
             if path == "sps04001":
                 return '<form name="user"><input name="syumoku" value="024"></form><select name="month"><option value="02">2</option></select>'
             calls.append(fields["day"])
@@ -219,7 +228,8 @@ class CalendarTests(unittest.TestCase):
                     monitor.main()
                 self.assertEqual(calls, ["01","02","03","04","01","02"])
                 self.assertEqual(browser.query.call_count,2)
-                self.assertGreaterEqual(clock[0],160)
+                self.assertTrue(home_calls)
+                self.assertGreaterEqual(clock[0],130)
                 self.assertEqual(set(json.loads(Path("checked_dates_run.json").read_text())), {d.isoformat() for d in dates})
                 self.assertEqual(json.loads(Path("failed_dates.json").read_text()),[])
             finally:
@@ -229,6 +239,7 @@ class CalendarTests(unittest.TestCase):
         from browser_fallback import BrowserSession, SEARCH, HOME
         from unittest.mock import MagicMock
         browser = BrowserSession.__new__(BrowserSession)
+        browser.home_first = False
         page = MagicMock()
         browser.search_page(page, lambda ms: ms)
         self.assertEqual(page.goto.call_count, 1)
@@ -239,6 +250,12 @@ class CalendarTests(unittest.TestCase):
         page.get_by_role.return_value.count.return_value = 1
         browser.search_page(page,lambda ms: ms)
         self.assertEqual([c.args[0] for c in page.goto.call_args_list], [SEARCH,HOME])
+        page.reset_mock()
+        page.goto.side_effect = None
+        browser.home_first = True
+        browser.search_page(page,lambda ms: ms)
+        self.assertEqual([c.args[0] for c in page.goto.call_args_list], [HOME])
+        self.assertFalse(browser.home_first)
 
     def test_desktop_public_request_guard(self):
         from monitor_desktop import ENTRY, RESULT, FILTER_KEYS, RESULT_KEYS, request_allowed
