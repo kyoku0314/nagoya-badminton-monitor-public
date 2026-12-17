@@ -1130,7 +1130,7 @@
     "state": "EVIDENCE"
   },
   "中SC第1競技場": {
-    "at": 1797503884,
+    "at": 1797512887,
     "calendar": {
       "2026-12-18": {
         "09:00-12:00": {
@@ -2321,9 +2321,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-01-04",
-    "state": "EVIDENCE"
+    "error": "RuntimeError",
+    "failures": 1,
+    "start": "2027-02-28",
+    "state": "QUERY_FAILED"
   },
   "中村SC第1競技場": {
     "at": 1797502236,
