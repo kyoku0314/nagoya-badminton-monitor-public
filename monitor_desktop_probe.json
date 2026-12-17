@@ -10117,7 +10117,7 @@
     "state": "EVIDENCE"
   },
   "守山SC第2競技場": {
-    "at": 1797490215,
+    "at": 1797493099,
     "calendar": {
       "2026-12-18": {
         "09:00-12:00": {
@@ -11176,9 +11176,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2026-12-18",
-    "state": "EVIDENCE"
+    "error": "RuntimeError",
+    "failures": 1,
+    "start": "2027-01-18",
+    "state": "QUERY_FAILED"
   },
   "富田北プール体育室": {
     "at": 1797490213,
@@ -15487,7 +15488,7 @@
     "state": "EVIDENCE"
   },
   "昭和SC第2競技場": {
-    "at": 1797483864,
+    "at": 1797493098,
     "calendar": {
       "2026-12-19": {
         "09:00-12:00": {
@@ -16722,13 +16723,13 @@
         }
       }
     },
-    "error": "Error",
-    "failures": 1,
-    "start": "2027-01-06",
+    "error": "RuntimeError",
+    "failures": 2,
+    "start": "2027-02-15",
     "state": "QUERY_FAILED"
   },
   "東SC第1競技場": {
-    "at": 1797480319,
+    "at": 1797493097,
     "calendar": {
       "2026-12-18": {
         "09:00-12:00": {
@@ -17941,9 +17942,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-01-15",
-    "state": "EVIDENCE"
+    "error": "RuntimeError",
+    "failures": 1,
+    "start": "2027-02-15",
+    "state": "QUERY_FAILED"
   },
   "枇杷島SC第1競技場": {
     "at": 1797489405,
