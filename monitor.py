@@ -49,6 +49,7 @@ class Parser(HTMLParser):
         self.capture = False
         self.result_dates = set()
         self.result_sports = set()
+        self.joken_values = set()
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         if tag == "form":
@@ -58,6 +59,8 @@ class Parser(HTMLParser):
                 self.result_dates.add(re.sub(r"[-/]", "", a["value"]))
             if a.get("name") == "sy_cd" and a.get("value"):
                 self.result_sports.add(a["value"])
+        if self.inside and tag == "input" and a.get("name") == "joken" and a.get("type") == "radio" and "disabled" not in a:
+            self.joken_values.add(a.get("value", ""))
         if self.inside and tag == "input" and a.get("name"):
             if a.get("type") not in ("radio", "checkbox") or "checked" in a:
                 self.fields[a["name"]] = a.get("value", "")
@@ -629,7 +632,19 @@ def main(*, snapshot_only=False):
         print(day, "matching slots:", len(rows), flush=True)
         return True
 
+    # Enable only when the live form advertises exactly one alternative to
+    # the established single-day value. Require the echoed pair header before
+    # accepting any rows; never confirm a missing date from a pair response.
+    alternatives = first.joken_values - {"1", ""}
+    pair_value = next(iter(alternatives)) if "1" in first.joken_values and len(alternatives)==1 else None
+    pair_enabled = os.environ.get("MONITOR_PAIR_QUERY", "YES") == "YES" and pair_value is not None
+    pair_map = {group[0]:group[1] for group in pair_query_dates(dates) if len(group)==2} if pair_enabled else {}
+    pair_attempts = pair_confirmed = 0
+    print("PAIR_QUERY_ENABLED", pair_enabled, "eligible_pairs",len(pair_map),flush=True)
+
     for day in dates:
+        if day.isoformat() in verified_dates:
+            continue
         if not budget_left(25):
             print("Scan budget reached; deferring untouched dates", flush=True)
             break
@@ -650,11 +665,41 @@ def main(*, snapshot_only=False):
                 circuits_stopped = True
                 break
             print("Public query circuit half-open; resuming scan", flush=True)
+        other = pair_map.get(day)
+        if (other is not None and other.isoformat() not in verified_dates and http_ready
+                and time.monotonic() >= http_until and budget_left(45)):
+            pair_attempts += 1
+            whole = all_day_monitor(day) or all_day_monitor(other)
+            try:
+                payload = requested(day, whole)
+                payload["joken"] = pair_value
+                html = fetch(opener, "sps04002", payload)
+                page = Parser()
+                page.feed(html)
+                rows = parse_pair_results(page, day, other, whole=whole)
+                for key, slots in rows.items():
+                    attempted[key] = responded[key] = int(time.time())
+                    verified_dates.add(key)
+                    for row in slots:
+                        found["|".join(row.values())] = row
+                    pair_confirmed += 1
+                print("PAIR_QUERY_RESULT",day,other,"confirmed",sorted(rows),flush=True)
+                http_streak = 0
+                http_until = 0
+            except (*NETWORK_ERRORS, ValueError, RuntimeError) as exc:
+                http_ready = False
+                print("PAIR_QUERY_FALLBACK",day,other,type(exc).__name__,flush=True)
+                # Disable batching for this run after an unverified response.
+                pair_map.clear()
+            if day.isoformat() in verified_dates:
+                time.sleep(0.2)
+                continue
         result = query(day)
         if not record(day, result) and day.isoformat() in attempted:
             pending.append(day)
         time.sleep(0.2)
 
+    print('PAIR_QUERY_STATS',pair_attempts,pair_confirmed,flush=True)
     # Retry transport failures only. Ambiguous results are not network errors;
     # repeating the identical request immediately cannot prove an empty date.
     unresolved = sorted((d for d in dates if d.isoformat() not in responded),
