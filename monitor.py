@@ -813,6 +813,12 @@ def main(*, snapshot_only=False):
                           "hidden_dates", sorted(page.result_dates), flush=True)
                 else:
                     rows = parse_pair_results(page, day, other, whole=whole)
+                    if len(rows) < 2:
+                        print("PAIR_PARTIAL_SCOPE", day, other,
+                              "confirmed", sorted(rows),
+                              "row_count", page.text.count("No."),
+                              "pagination_marker", any(v in compact_pair for v in ("次ページ", "次のページ", "次へ")),
+                              "hidden_dates", sorted(page.result_dates), flush=True)
                 for key, slots in rows.items():
                     attempted[key] = responded[key] = int(time.time())
                     verified_dates.add(key)
