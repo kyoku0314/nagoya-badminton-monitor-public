@@ -2863,7 +2863,7 @@
     "state": "EVIDENCE"
   },
   "北SC第1競技場": {
-    "at": 1797488860,
+    "at": 1797492021,
     "calendar": {
       "2027-01-06": {
         "09:00-12:00": {
@@ -3768,9 +3768,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-01-24",
-    "state": "EVIDENCE"
+    "error": "RuntimeError",
+    "failures": 1,
+    "start": "2026-12-17",
+    "state": "QUERY_FAILED"
   },
   "千種SC第1競技場": {
     "at": 1797484522,
@@ -6034,7 +6035,7 @@
     "state": "EVIDENCE"
   },
   "名東SC第2競技場": {
-    "at": 1797483865,
+    "at": 1797492018,
     "calendar": {
       "2027-01-09": {
         "09:00-12:00": {
@@ -6653,9 +6654,9 @@
         }
       }
     },
-    "error": "Error",
-    "failures": 1,
-    "start": "2027-01-23",
+    "error": "RuntimeError",
+    "failures": 2,
+    "start": "2026-12-17",
     "state": "QUERY_FAILED"
   },
   "天白SC第1競技場": {
@@ -21357,7 +21358,7 @@
     "state": "EVIDENCE"
   },
   "緑SC第1競技場": {
-    "at": 1797488250,
+    "at": 1797492020,
     "calendar": {
       "2027-01-06": {
         "09:00-12:00": {
@@ -21976,9 +21977,9 @@
         }
       }
     },
-    "error": "Error",
-    "failures": 2,
-    "start": "2027-02-15",
+    "error": "RuntimeError",
+    "failures": 3,
+    "start": "2026-12-17",
     "state": "QUERY_FAILED"
   },
   "露橋SC競技場": {
