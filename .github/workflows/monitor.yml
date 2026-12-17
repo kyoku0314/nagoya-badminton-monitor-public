@@ -54,7 +54,7 @@ jobs:
           DISCORD_USER_ID: ${{ secrets.DISCORD_USER_ID }}
           PUBLIC_VACANCY_EXPORT: 'YES'
           PUBLIC_DESKTOP_MONITOR: 'YES'
-          PUBLIC_DESKTOP_DATE: 'YES'
+          PUBLIC_DESKTOP_DATE: 'NO'
           BOOKING_MODE: 'OFF'
           BOOKING_SUBMIT: 'NO'
           BOOKING_SHARED_TEST: ${{ (inputs.smart_shared_test == true) && 'YES' || 'NO' }}
