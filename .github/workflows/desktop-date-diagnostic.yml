@@ -46,27 +46,62 @@ jobs:
           name: desktop-public-form
           path: desktop-public-form.json
 
-      - name: Test public desktop HTTP single and pair queries
+      - name: Compare browser and HTTP public query evidence
         run: |
           python - <<'PY'
-          import datetime as dt,time
+          import datetime as dt,json,time
+          from pathlib import Path
+          from urllib.parse import parse_qsl
+          from desktop_date import DesktopDateSession,HOME,ENTRY,RESULT
           from desktop_http import DesktopHTTP
-          from site_calendar import query_days,all_day_monitor
-          from monitor import Parser
+          from site_calendar import query_days
+          out=Path("desktop-evidence");out.mkdir(exist_ok=True)
           now=dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
-          days=query_days(now)
-          first=next(d for d in days if d+dt.timedelta(days=1) in days and d.month==(d+dt.timedelta(days=1)).month)
-          s=DesktopHTTP()
-          failures=0
-          for day,whole,pair in [(first,all_day_monitor(first),False),(first,True,False),(first,True,True)]:
-              started=time.monotonic()
-              try:
-                  html=s.query(day,whole,pair)
-                  p=Parser();p.feed(html)
-                  if "空き検索結果" not in "".join(p.text): raise ValueError("Result marker missing")
-                  print("DESKTOP_HTTP_RESPONSE",day,whole,pair,round(time.monotonic()-started,2),p.text[:180],flush=True)
-              except Exception as exc:
-                  failures+=1
-                  print("DESKTOP_HTTP_FAILED",day,whole,pair,type(exc).__name__,str(exc),flush=True)
-          if failures: raise SystemExit(1)
+          day=next(d for d in query_days(now) if d>now.date())
+          s=DesktopDateSession()
+          h=DesktopHTTP()
+          errors=0
+          try:
+              p=s.page
+              p.goto(HOME,wait_until="domcontentloaded",timeout=15000)
+              link=p.locator('a').filter(has=p.locator('img[alt*="利用日ごとの検索"]'))
+              if link.count()!=1:
+                  link=p.locator('a[href$="sp04001"]')
+              if link.count()!=1: raise ValueError("Homepage menu not unique")
+              link.click(timeout=8000)
+              p.wait_for_url(ENTRY,timeout=15000)
+              form=p.locator('form[name="user"]')
+              for k,v in {"syumoku":"024","month":day.strftime("%m"),"day":day.strftime("%d"),"kyoyo1":"07","kyoyo2":"00","chiiki":"20"}.items():
+                  form.locator('select[name="'+k+'"]').select_option(value=v,timeout=3000)
+              form.locator('input[name="joken"][value="1"]').check(timeout=3000)
+              with p.expect_request(lambda r:r.url==RESULT and r.method=="POST",timeout=15000) as req:
+                  form.locator('input[type="submit"][value="照会"]').click(timeout=5000)
+              raw=req.value.post_data_buffer or b""
+              browser=dict(parse_qsl(raw.decode("ascii"),encoding="cp932",keep_blank_values=True))
+              p.wait_for_url(RESULT,timeout=15000)
+              (out/"browser-result.html").write_text(p.content(),encoding="utf-8")
+              print("BROWSER_RESULT",p.title(),p.locator("body").inner_text()[:1500],flush=True)
+              from desktop_http import Form,HomeMenu
+              menu=HomeMenu();menu.feed(h.fetch(HOME))
+              if menu.matches!={ENTRY}: raise ValueError("HTTP homepage menu missing")
+              f=Form();f.feed(h.fetch(ENTRY))
+              fields=f.payload(day,True,False)
+              diff={k:{"browser":browser.get(k),"http":fields.get(k)} for k in sorted(browser.keys()|fields.keys()) if browser.get(k)!=fields.get(k)}
+              # Report names only; do not expose session values.
+              print("POST_FIELD_DIFF",list(diff),flush=True)
+              print("POST_FIELD_NAMES",sorted(browser),sorted(fields),flush=True)
+              html=h.fetch(RESULT,fields)
+              (out/"http-result.html").write_text(html,encoding="utf-8")
+              print("HTTP_RESULT_HTML_PREFIX",html[:1800],flush=True)
+          except Exception as exc:
+              errors+=1
+              print("DESKTOP_COMPARE_FAILED",type(exc).__name__,str(exc),flush=True)
+          finally:
+              s.close()
+          if errors: raise SystemExit(1)
           PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-query-evidence
+          path: desktop-evidence/
