@@ -11,6 +11,23 @@ from site_calendar import (JST, monitor_plan, query_days, query_end, year_end_cl
 
 
 class CalendarTests(unittest.TestCase):
+    def test_official_window_compound_empty_requires_exact_header(self):
+        import monitor
+        now = datetime(2026,12,17,14,tzinfo=JST)
+        day = date(2027,1,24)
+        def status(header, target=day, months=(12,1,2), whole=True):
+            page = monitor.Parser()
+            page.feed("<p>空き検索結果</p><p>"+header+"</p><p>空き施設がないか、空き照会可能期間外です。</p>")
+            return monitor.monitor_result_status(page,target,now=now,offered_months=months,whole=whole)
+        header = "バドミントン 全地域 希望日：01月24日 供用区分１：全供用 供用区分２：－－"
+        self.assertEqual(status(header),"confirmed")
+        self.assertEqual(status(header.replace("24日","25日")),"ambiguous")
+        self.assertEqual(status(header.replace("全地域","東区")),"ambiguous")
+        self.assertEqual(status(header,months=(12,2)),"ambiguous")
+        self.assertEqual(status(header,whole=False),"ambiguous")
+        self.assertEqual(status(header.replace("01月24日","03月01日"),target=date(2027,3,1),months=(3,)),"ambiguous")
+        self.assertEqual(status(""),"ambiguous")
+
     def test_booking_script_imports(self):
         # Match Python's script startup: booking/ is first, and booking.py is
         # a module, so importing booking.site_calendar fails in this layout.
