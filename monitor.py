@@ -1080,6 +1080,13 @@ def main(*, snapshot_only=False):
     response_stats = coverage_stats(dt.datetime.now(JST), first.months, responses)
     print("CURRENT_RUN_RESPONSE_COVERAGE",sum(v["responded"] for v in monthly.values()),"/",len(dates),flush=True)
     print("COVERAGE", json.dumps(stats), "HISTORICAL_RESPONSE_COVERAGE", json.dumps(response_stats), "deferred", deferred, "ambiguous", len(ambiguous), "transport", transport_failed, "recovery_pauses", circuit_pauses, "recovery_wait_seconds", circuit_wait_seconds, flush=True)
+    if not snapshot_only:
+        Path("monitor_channel_health_run.json").write_text(json.dumps({
+            "timestamp": int(time.time()), "http_errors": http_errors,
+            "browser_errors": browser_errors, "browser_recovered": browser_recovered,
+            "pair_browser_attempts": pair_browser_attempts,
+            "confirmed": len(verified_dates), "planned": len(dates),
+            "elapsed_seconds": elapsed}, sort_keys=True) + "\n")
     print("MONITOR_DIAGNOSTICS", json.dumps({
         "http_errors":http_errors,"browser_recovered":browser_recovered,
         "browser_errors":browser_errors,"refresh_errors":refresh_errors,
