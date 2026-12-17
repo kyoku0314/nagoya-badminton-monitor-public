@@ -645,10 +645,10 @@ def main(*, snapshot_only=False):
 
     # Independent public desktop evidence is strictly supplemental. It cannot
     # advance full-city verification, erase seen slots, or authorize booking.
-    if desktop_enabled and ambiguous and budget_left(40):
+    if desktop_enabled and ambiguous and budget_left(75 if any(d.isoformat() not in responded for d in dates) else 40):
         try:
             from monitor_desktop import run as desktop_probe
-            desktop_info = desktop_probe(ambiguous, previous, now.date(), deadline-10,
+            desktop_info = desktop_probe(ambiguous, previous, now.date(), deadline-(45 if any(d.isoformat() not in responded for d in dates) else 10),
                 allowed_days={day.isoformat() for day in query_days(now) if day.month in first.months})
         except Exception as exc:
             print("DESKTOP_MONITOR_PROBE_FAILED",type(exc).__name__,flush=True)
@@ -754,7 +754,8 @@ def main(*, snapshot_only=False):
     stats = coverage_stats(dt.datetime.now(JST), first.months, observed)
     responses.update(responded)
     response_stats = coverage_stats(dt.datetime.now(JST), first.months, responses)
-    print("COVERAGE", json.dumps(stats), "RESPONSE_COVERAGE", json.dumps(response_stats), "deferred", deferred, "ambiguous", len(ambiguous), "transport", transport_failed, "recovery_pauses", circuit_pauses, "recovery_wait_seconds", circuit_wait_seconds, flush=True)
+    print("CURRENT_RUN_RESPONSE_COVERAGE",sum(v["responded"] for v in monthly.values()),"/",len(dates),flush=True)
+    print("COVERAGE", json.dumps(stats), "HISTORICAL_RESPONSE_COVERAGE", json.dumps(response_stats), "deferred", deferred, "ambiguous", len(ambiguous), "transport", transport_failed, "recovery_pauses", circuit_pauses, "recovery_wait_seconds", circuit_wait_seconds, flush=True)
     print("MONITOR_DIAGNOSTICS", json.dumps({
         "http_errors":http_errors,"browser_recovered":browser_recovered,
         "browser_errors":browser_errors,"refresh_errors":refresh_errors,
