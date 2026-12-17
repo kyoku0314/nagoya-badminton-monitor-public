@@ -710,6 +710,7 @@ def main(*, snapshot_only=False):
         scan_order.remove(now.date())
         scan_order.insert(0, now.date())
     deferred_pair_singles = []
+    deferred_pair_pause = set()
     for day in scan_order:
         if day.isoformat() in verified_dates:
             continue
@@ -748,6 +749,16 @@ def main(*, snapshot_only=False):
                 break
             print("Public query circuit half-open; resuming scan", flush=True)
         other = pair_map.get(day) if day not in deferred_pair_singles else None
+        # Give paused pairs one additional scheduling opportunity before
+        # degrading to singles; bounded to one deferral per date.
+        if (other is not None and other.isoformat() not in verified_dates
+                and time.monotonic() < pair_resume_at
+                and day != now.date() and day not in deferred_pair_pause
+                and budget_left(60)):
+            deferred_pair_pause.add(day)
+            scan_order.append(day)
+            print("PAIR_PAUSE_DEFERRED", day, other, flush=True)
+            continue
         # Reuse a proven browser session rather than reopening HTTP during
         # its recovery window. HTTP remains available when browser cools down.
         prefer_browser = browser_session is not None and browser_streak == 0 and (pair_browser_attempts > 0 or browser_recovered > 0)
