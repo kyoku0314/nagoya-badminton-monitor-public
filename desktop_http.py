@@ -10,6 +10,23 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         raise ValueError("Desktop redirect denied")
 
+class HomeMenu(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.href=None
+        self.matches=set()
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if tag=="a":
+            self.href=a.get("href")
+            if self.href and urllib.parse.urljoin(HOME,self.href)==ENTRY:
+                self.matches.add(ENTRY)
+        if tag=="img" and self.href and "利用日ごとの検索" in norm(a.get("alt","")):
+            url=urllib.parse.urljoin(HOME,self.href)
+            if url==ENTRY: self.matches.add(url)
+    def handle_endtag(self,tag):
+        if tag=="a": self.href=None
+
 class Form(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -68,7 +85,7 @@ class DesktopHTTP:
         if url not in (HOME,ENTRY,RESULT) or (fields is not None)!=(url==RESULT):
             raise ValueError("Desktop public endpoint denied")
         data=None if fields is None else urllib.parse.urlencode(fields,encoding="cp932").encode("ascii")
-        req=urllib.request.Request(url,data=data,headers={"User-Agent":"Mozilla/5.0","Referer":ENTRY,"Origin":"https://www.net.city.nagoya.jp"})
+        req=urllib.request.Request(url,data=data,headers={"User-Agent":"Mozilla/5.0","Referer":HOME if url==ENTRY else ENTRY,"Origin":"https://www.net.city.nagoya.jp"})
         with self.opener.open(req,timeout=8) as r:
             if r.geturl()!=url: raise ValueError("Unexpected result URL")
             return r.read().decode("cp932",errors="strict")
@@ -78,9 +95,14 @@ class DesktopHTTP:
                 if self.form is None:
                     self.jar.clear()
                     print("DESKTOP_HTTP_HOME_REENTRY",day,attempt+1,flush=True)
-                    self.fetch(HOME)
+                    menu=HomeMenu()
+                    menu.feed(self.fetch(HOME))
+                    if len(menu.matches)!=1:
+                        raise ValueError("Official date-search menu link not verified")
+                    entry=next(iter(menu.matches))
+                    print("DESKTOP_HTTP_HOME_MENU",entry,flush=True)
                     self.form=Form()
-                    self.form.feed(self.fetch(ENTRY))
+                    self.form.feed(self.fetch(entry))
                 html=self.fetch(RESULT,self.form.payload(day,whole,pair))
                 from monitor import Parser
                 page=Parser()
