@@ -11,7 +11,7 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 14
     container:
       image: mcr.microsoft.com/playwright/python:v1.58.0-noble
     env:
@@ -79,6 +79,57 @@ jobs:
           finally:
               s.close()
           if errors: raise SystemExit(1)
+          PY
+      - name: Full range read-only desktop benchmark
+        if: always()
+        run: |
+          python - <<'PY'
+          import datetime as dt,time,json
+          from pathlib import Path
+          from desktop_date import DesktopDateSession
+          from site_calendar import query_days,all_day_monitor
+          now=dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
+          days=sorted(query_days(now))
+          started=time.monotonic()
+          deadline=started+600
+          attempted=set();confirmed={};errors=[];requests=0;pair_count=0
+          s=DesktopDateSession()
+          def query(day,whole,pair):
+              global requests,pair_count
+              requests+=1;pair_count+=int(pair)
+              attempted.add(day)
+              if pair: attempted.add(day+dt.timedelta(days=1))
+              t=time.monotonic()
+              try:
+                  result=s.query(day,whole,min(deadline,t+25),pair=pair)
+                  print("FULL_DESKTOP_QUERY",day,whole,pair,round(time.monotonic()-t,2),flush=True)
+                  return result if pair else {day:result}
+              except Exception as exc:
+                  errors.append([day.isoformat(),pair,type(exc).__name__,str(exc)[:200]])
+                  print("FULL_DESKTOP_ERROR",errors[-1],flush=True)
+                  return {}
+          try:
+              i=0
+              while i<len(days) and time.monotonic()<deadline-5:
+                  day=days[i]
+                  pair=i+1<len(days) and days[i+1]==day+dt.timedelta(days=1) and days[i+1].month==day.month and all_day_monitor(day)==all_day_monitor(days[i+1])
+                  confirmed.update(query(day,all_day_monitor(day),pair))
+                  i+=2 if pair else 1
+              for day in days:
+                  if time.monotonic()>=deadline-5: break
+                  if day not in confirmed:
+                      confirmed.update(query(day,all_day_monitor(day),False))
+          finally:
+              s.close()
+          monthly={}
+          for d in days:
+              m=monthly.setdefault(d.strftime("%Y-%m"),{"planned":0,"attempted":0,"confirmed":0})
+              m["planned"]+=1;m["attempted"]+=int(d in attempted);m["confirmed"]+=int(d in confirmed)
+          report={"planned":len(days),"attempted":len(attempted),"confirmed":len(confirmed),"requests":requests,"pair_requests":pair_count,"seconds":round(time.monotonic()-started,2),"months":monthly,"missing":[d.isoformat() for d in days if d not in confirmed],"errors":errors,"rows":{d.isoformat():v for d,v in confirmed.items()}}
+          Path("desktop-evidence").mkdir(exist_ok=True)
+          Path("desktop-evidence/full-range.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+          print("FULL_DESKTOP_SUMMARY",json.dumps({k:v for k,v in report.items() if k not in ("rows","errors")},ensure_ascii=False),flush=True)
+          if len(attempted)!=len(days) or len(confirmed)<0.98*len(days): raise SystemExit(1)
           PY
       - uses: actions/upload-artifact@v4
         if: always()
