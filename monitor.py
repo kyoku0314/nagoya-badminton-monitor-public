@@ -232,9 +232,9 @@ def monitor_result_status(page, day=None, *, now=None, offered_months=(), whole=
         header = unicodedata.normalize("NFKC", compact.split(compound, 1)[0])
         if now is not None and day is not None and whole is not None:
             slot = "全供用" if whole else "夜間"
-            expected = (f"バドミントン全地域希望日:{day:%m月%d日}"
-                        f"供用区分1:{slot}供用区分2:")
-            if (re.search(re.escape(expected) + r"[-−ー―–—]{2}$", header)
+            expected = (rf"バドミントン全地域希望日:0?{day.month}月0?{day.day}日"
+                        rf"供用区分1:{slot}供用区分2:")
+            if (re.search(expected + r"[-−ー―–—]{2}$", header)
                     and day in query_days(now) and day.month in offered_months):
                 return "confirmed"
         return "ambiguous"
@@ -803,13 +803,13 @@ def main(*, snapshot_only=False):
     wide_now=time.time()
     candidates=sorted((d for d in pending if d.isoformat() in ambiguous and not all_day_monitor(d)
                        and wide_due(d.isoformat(),old_evidence,wide_now)),
-                      key=lambda d:(d.isoformat() not in prior_dates, old_evidence.get(d.isoformat(),{}).get('wide_probe_at',0) or 0,d))
+                      key=lambda d:(d.isoformat() not in prior_dates, d != now.date(), old_evidence.get(d.isoformat(),{}).get('wide_probe_at',0) or 0,d))
     # Optional wide probes must not displace untouched dates.
     if any(d.isoformat() not in attempted for d in dates):
         print("WIDE_PROBES_DEFERRED_FOR_FULL_RANGE",flush=True)
         candidates=[]
     # Reserve a genuine desktop comparison window instead of spending it on wide mobile probes.
-    desktop_reserve = 120 if desktop_enabled and ambiguous else 35
+    desktop_reserve = 90 if desktop_enabled and ambiguous else 35
     for day in candidates[:MAX_AMBIGUOUS_PROBES]:
         if circuits_stopped or not budget_left(desktop_reserve + BROWSER_QUERY_SECONDS) or time.monotonic()<min(http_until,browser_until):
             break
