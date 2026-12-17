@@ -867,12 +867,12 @@ def main(*, snapshot_only=False):
                     print("PAIR_QUERY_HEADER", repr(header[:240]), "row_labels", [v for v in ("No.","月日","利用日","希望日") if v in page.text],flush=True)
             if pair_failures >= 3 or pair_unproductive >= 3:
                 print("PAIR_QUERY_PAUSED_UNPRODUCTIVE", pair_unproductive, flush=True)
-                pair_resume_at = time.monotonic() + 60
+                pair_resume_at = time.monotonic() + 15
                 pair_failures = pair_unproductive = 0
             if day.isoformat() in verified_dates:
                 time.sleep(0.2)
                 continue
-        if other is not None and day != now.date() and day not in deferred_pair_singles:
+        if other is not None and other.isoformat() not in verified_dates and day != now.date() and day not in deferred_pair_singles:
             deferred_pair_singles.append(day)
             scan_order.append(day)
             continue
