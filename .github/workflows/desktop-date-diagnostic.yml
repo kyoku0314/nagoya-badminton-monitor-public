@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'desktop_date.py'
+      - 'desktop_http.py'
       - '.github/workflows/desktop-date-diagnostic.yml'
   workflow_dispatch:
 permissions:
@@ -44,3 +45,28 @@ jobs:
         with:
           name: desktop-public-form
           path: desktop-public-form.json
+
+      - name: Test public desktop HTTP single and pair queries
+        run: |
+          python - <<'PY'
+          import datetime as dt,time
+          from desktop_http import DesktopHTTP
+          from site_calendar import query_days,all_day_monitor
+          from monitor import Parser
+          now=dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
+          days=query_days(now)
+          first=next(d for d in days if d+dt.timedelta(days=1) in days and d.month==(d+dt.timedelta(days=1)).month)
+          s=DesktopHTTP()
+          failures=0
+          for day,whole,pair in [(first,all_day_monitor(first),False),(first,True,False),(first,True,True)]:
+              started=time.monotonic()
+              try:
+                  html=s.query(day,whole,pair)
+                  p=Parser();p.feed(html)
+                  if "空き検索結果" not in "".join(p.text): raise ValueError("Result marker missing")
+                  print("DESKTOP_HTTP_RESPONSE",day,whole,pair,round(time.monotonic()-started,2),p.text[:180],flush=True)
+              except Exception as exc:
+                  failures+=1
+                  print("DESKTOP_HTTP_FAILED",day,whole,pair,type(exc).__name__,str(exc),flush=True)
+          if failures: raise SystemExit(1)
+          PY
