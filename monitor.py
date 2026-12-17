@@ -638,8 +638,6 @@ def main(*, snapshot_only=False):
         else:
             record(day,result)
 
-    if browser_session is not None:
-        browser_session.close()
     # Independent public desktop evidence is strictly supplemental. It cannot
     # advance full-city verification, erase seen slots, or authorize booking.
     if desktop_enabled and ambiguous and budget_left(40):
@@ -649,6 +647,14 @@ def main(*, snapshot_only=False):
                 allowed_days={day.isoformat() for day in query_days(now) if day.month in first.months})
         except Exception as exc:
             print("DESKTOP_MONITOR_PROBE_FAILED",type(exc).__name__,flush=True)
+    if (desktop_info or {}).get("slow_switch"):
+        for day in [d for d in dates if d.isoformat() not in responded][:MAX_FINAL_RETRIES]:
+            if not budget_left(30) or time.monotonic()<min(http_until,browser_until):
+                break
+            print("MOBILE_AFTER_SLOW_DESKTOP",day,flush=True)
+            record(day,query(day))
+    if browser_session is not None:
+        browser_session.close()
     from monitor_evidence import classify, counts as evidence_counts, report as evidence_report, RUN_STATE as evidence_path
     from monitor_desktop import load_state as load_desktop_state
     diagnostics=classify(attempted,responded,verified_dates,found,ambiguous,outside_range,mobile_open,
