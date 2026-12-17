@@ -493,8 +493,34 @@ def main(*, snapshot_only=False):
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     browser_session = None
     first = None
+    # Recent health is a scheduling hint only, never vacancy evidence.
     try:
-        first = fetch_initial_form(opener, jar, attempts=2)
+        health = json.loads(Path("monitor_channel_health.json").read_text())
+        age = time.time() - health.get("timestamp", 0)
+        prefer_initial_browser = (0 <= age <= 1800
+            and health.get("http_errors", 0) >= 2
+            and health.get("browser_errors") == 0
+            and health.get("browser_recovered", 0) >= 5
+            and health.get("confirmed") == health.get("planned"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        prefer_initial_browser = False
+    if prefer_initial_browser:
+        try:
+            browser_session = BrowserSession()
+            candidate = Parser()
+            candidate.feed(browser_session.initial_form(min(deadline, time.monotonic()+BROWSER_QUERY_SECONDS)))
+            if "syumoku" not in candidate.fields or not candidate.months:
+                raise RuntimeError("Browser search form missing")
+            first = candidate
+            print("CHANNEL_HEALTH_BROWSER_FIRST", flush=True)
+        except Exception as exc:
+            print("CHANNEL_HEALTH_BROWSER_FALLBACK", type(exc).__name__, flush=True)
+            if browser_session is not None:
+                browser_session.close()
+            browser_session = None
+    try:
+        if first is None:
+            first = fetch_initial_form(opener, jar, attempts=2)
     except (*NETWORK_ERRORS, RuntimeError) as exc:
         print("HTTP entry unavailable:", network_detail(exc), flush=True)
         try:
