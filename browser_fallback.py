@@ -21,15 +21,15 @@ class BrowserSession:
     def search_page(self, page, limit):
         # Direct public entry avoids the slow homepage-link navigation on every
         # recovery. If the direct form is unavailable, use the official menu.
-        try:
-            if getattr(self, "home_first", False):
-                self.home_first = False
-                raise RuntimeError("Recovery via official homepage")
-            page.goto(SEARCH, wait_until="domcontentloaded", timeout=limit(8000))
-            page.locator('form[name="user"]').wait_for(state="attached", timeout=limit(3000))
-            return
-        except Exception as exc:
-            print("Browser direct search unavailable:", type(exc).__name__, flush=True)
+        if getattr(self, "home_first", False):
+            self.home_first = False
+        else:
+            try:
+                page.goto(SEARCH, wait_until="domcontentloaded", timeout=limit(8000))
+                page.locator('form[name="user"]').wait_for(state="attached", timeout=limit(3000))
+                return
+            except Exception as exc:
+                print("Browser direct search unavailable:", type(exc).__name__, flush=True)
         print("BROWSER_HOME_REENTRY", flush=True)
         page.goto(HOME, wait_until="domcontentloaded", timeout=limit(8000))
         link = page.get_by_role("link", name="利用日ごとの検索・予約")
