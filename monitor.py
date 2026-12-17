@@ -650,6 +650,7 @@ def main(*, snapshot_only=False):
     pair_enabled = os.environ.get("MONITOR_PAIR_QUERY", "YES") == "YES" and pair_value is not None
     pair_map = {group[0]:group[1] for group in pair_query_dates(dates) if len(group)==2} if pair_enabled else {}
     pair_attempts = pair_confirmed = pair_failures = 0
+    pair_browser_attempts = 0
     print("PAIR_QUERY_ENABLED", pair_enabled, "eligible_pairs",len(pair_map),flush=True)
 
     scan_order = [d for group in pair_query_dates(dates) for d in group] if pair_enabled else dates
@@ -677,16 +678,27 @@ def main(*, snapshot_only=False):
                 break
             print("Public query circuit half-open; resuming scan", flush=True)
         other = pair_map.get(day)
+        pair_http = time.monotonic() >= http_until
+        pair_browser = not pair_http and time.monotonic() >= browser_until
         if (other is not None and other.isoformat() not in verified_dates
-                and time.monotonic() >= http_until and budget_left(60 if not http_ready else 45)):
+                and (pair_http or pair_browser) and budget_left(60 if not http_ready or pair_browser else 45)):
             pair_attempts += 1
             whole = True  # Filter each returned date independently after all-day search.
             page = Parser()
             try:
-                refresh_http(day)
+                if pair_http:
+                    refresh_http(day)
                 payload = requested(day, whole)
                 payload["joken"] = pair_value
-                html = fetch(opener, "sps04002", payload)
+                if pair_http:
+                    html = fetch(opener, "sps04002", payload)
+                else:
+                    pair_browser_attempts += 1
+                    if browser_session is None:
+                        browser_session = BrowserSession(home_first=True)
+                    print("PAIR_QUERY_BROWSER",day,other,flush=True)
+                    html = browser_session.query(day, payload,
+                        deadline=min(deadline,time.monotonic()+BROWSER_QUERY_SECONDS))
                 page = Parser()
                 page.feed(html)
                 compact_pair = unicodedata.normalize("NFKC", "".join("".join(page.text).split()))
@@ -711,18 +723,32 @@ def main(*, snapshot_only=False):
                 print("PAIR_QUERY_RESULT",day,other,"confirmed",sorted(rows),flush=True)
                 if not rows:
                     print("PAIR_QUERY_EMPTY_FALLBACK",day,other,flush=True)
-                http_streak = 0
-                http_until = 0
+                if pair_http:
+                    http_streak = 0
+                    http_until = 0
+                else:
+                    browser_streak = 0
+                    browser_until = 0
                 pair_failures = 0
-            except (*NETWORK_ERRORS, ValueError, RuntimeError) as exc:
+            except Exception as exc:
                 if isinstance(exc, ValueError):
                     pair_failures += 1
-                else:
+                elif pair_http:
+                    if not isinstance(exc, (*NETWORK_ERRORS, RuntimeError)):
+                        raise
                     http_ready = False
                     http_errors += 1
                     http_streak += 1
                     if http_streak >= 2:
                         http_until = time.monotonic() + channel_cooldown(http_streak)
+                else:
+                    browser_errors += 1
+                    browser_streak += 1
+                    if browser_streak >= 2:
+                        browser_until = time.monotonic() + channel_cooldown(browser_streak)
+                    if browser_session is not None:
+                        browser_session.close()
+                        browser_session = None
                 print("PAIR_QUERY_FALLBACK",day,other,type(exc).__name__,str(exc) if isinstance(exc, ValueError) else "transport",flush=True)
                 if isinstance(exc, ValueError):
                     # Public response metadata only; never log hidden tokens or cookies.
@@ -738,7 +764,7 @@ def main(*, snapshot_only=False):
             pending.append(day)
         time.sleep(0.2)
 
-    print('PAIR_QUERY_STATS',pair_attempts,pair_confirmed,flush=True)
+    print('PAIR_QUERY_STATS',pair_attempts,pair_confirmed,'browser',pair_browser_attempts,flush=True)
     # Retry transport failures only. Ambiguous results are not network errors;
     # repeating the identical request immediately cannot prove an empty date.
     unresolved = sorted((d for d in dates if d.isoformat() not in responded),
