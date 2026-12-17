@@ -46,76 +46,37 @@ jobs:
           name: desktop-public-form
           path: desktop-public-form.json
 
-      - name: Compare browser and HTTP public query evidence
+      - name: Validate desktop browser single and pair result evidence
         run: |
           python - <<'PY'
-          import datetime as dt,json,time
+          import datetime as dt,time,json
           from pathlib import Path
-          from urllib.parse import parse_qsl
-          from desktop_date import DesktopDateSession,HOME,ENTRY,RESULT
-          from desktop_http import DesktopHTTP
+          from desktop_date import DesktopDateSession,parse_desktop
           from site_calendar import query_days
           out=Path("desktop-evidence");out.mkdir(exist_ok=True)
           now=dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
-          day=next(d for d in query_days(now) if d>now.date())
+          days=query_days(now)
+          day=next(d for d in days if d>now.date() and d+dt.timedelta(days=1) in days and d.month==(d+dt.timedelta(days=1)).month)
           s=DesktopDateSession()
-          h=DesktopHTTP()
           errors=0
           try:
-              p=s.page
-              p.goto(HOME,wait_until="domcontentloaded",timeout=15000)
-              link=p.locator('a').filter(has=p.locator('img[alt*="利用日ごとの検索"]'))
-              if link.count()!=1:
-                  link=p.locator('a[href$="sp04001"]')
-              if link.count()!=1: raise ValueError("Homepage menu not unique")
-              link.click(timeout=8000)
-              p.wait_for_url(ENTRY,timeout=15000)
-              form=p.locator('form[name="user"]')
-              form.wait_for(state="attached",timeout=10000)
-              print("DESKTOP_FORM_READY",p.url,p.title(),flush=True)
-              print("DESKTOP_DOM_OWNERS",p.evaluate("()=>Array.from(document.querySelectorAll('select,input[name=joken],input[type=submit]')).map(e=>({name:e.name,owner:e.form?.name||null,ancestor:e.closest('form')?.name||null}))"),flush=True)
-              for k,v in {"syumoku":"024","month":day.strftime("%m"),"day":day.strftime("%d"),"kyoyo1":"07","kyoyo2":"00","chiiki":"20"}.items():
-                  el=p.locator('select[name="'+k+'"]')
-                  print("DESKTOP_SELECT_START",k,v,el.count(),flush=True)
-                  if el.count()!=1: raise ValueError("Select missing "+k)
-                  opts=el.evaluate("(e)=>Array.from(e.options).map(o=>o.value)")
-                  if v not in opts: raise ValueError("Option missing "+k+" "+str(opts))
+              for i,(whole,pair) in enumerate([(False,False),(True,False),(True,True)]):
+                  start=time.monotonic()
                   try:
-                      el.select_option(value=v,timeout=1500)
+                      result=s.query(day,whole,start+30,pair=pair,evidence=True)
+                      (out/f"result-{i}.html").write_text(result.pop("html"),encoding="utf-8")
+                      (out/f"result-{i}.json").write_text(json.dumps(result,ensure_ascii=False),encoding="utf-8")
+                      print("DESKTOP_BROWSER_EVIDENCE",day,whole,pair,round(time.monotonic()-start,2),json.dumps(result,ensure_ascii=False)[:10000],flush=True)
+                      if not pair:
+                          try:
+                              rows=parse_desktop(result["body"],result["tables"],day,whole)
+                              print("DESKTOP_PARSE_OK",len(rows),flush=True)
+                          except Exception as exc:
+                              errors+=1
+                              print("DESKTOP_PARSE_FAILED",type(exc).__name__,str(exc),flush=True)
                   except Exception as exc:
-                      print("DESKTOP_SELECT_JS_FALLBACK",k,type(exc).__name__,flush=True)
-                      el.evaluate("(e,v)=>{e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}",v)
-                  if el.input_value()!=v: raise ValueError("Select verification failed "+k)
-                  print("DESKTOP_SELECT_OK",k,v,flush=True)
-              radio=p.locator('input[name="joken"][value="1"]')
-              if radio.count()!=1: raise ValueError("Single day radio missing")
-              radio.evaluate("(e)=>{e.checked=true;e.dispatchEvent(new Event('change',{bubbles:true}));}")
-              if not radio.is_checked(): raise ValueError("Single day radio not checked")
-              if not p.evaluate("()=>!!document.user && ['syumoku','month','day','kyoyo1','kyoyo2','chiiki','joken'].every(k=>!!document.user[k]) && typeof Check==='function'"):
-                  raise ValueError("Official form JS references missing")
-              print("DESKTOP_FORM_VALUES_VERIFIED",flush=True)
-              with p.expect_request(lambda r:r.url==RESULT and r.method=="POST",timeout=15000) as req:
-                  p.locator('input[type="submit"][value="照会"]').click(timeout=5000)
-              raw=req.value.post_data_buffer or b""
-              browser=dict(parse_qsl(raw.decode("ascii"),encoding="cp932",keep_blank_values=True))
-              p.wait_for_url(RESULT,timeout=15000)
-              (out/"browser-result.html").write_text(p.content(),encoding="utf-8")
-              print("BROWSER_RESULT",p.title(),p.locator("body").inner_text()[:1500],flush=True)
-              from desktop_http import Form,HomeMenu
-              menu=HomeMenu();menu.feed(h.fetch(HOME))
-              if menu.matches!={ENTRY}: raise ValueError("HTTP homepage menu missing")
-              f=Form();f.feed(h.fetch(ENTRY))
-              fields=f.payload(day,True,False)
-              diff={k:{"browser":browser.get(k),"http":fields.get(k)} for k in sorted(browser.keys()|fields.keys()) if browser.get(k)!=fields.get(k)}
-              # Report names only; do not expose session values.
-              print("POST_FIELD_DIFF",list(diff),flush=True)
-              print("POST_FIELD_NAMES",sorted(browser),sorted(fields),flush=True)
-              html=h.fetch(RESULT,fields)
-              (out/"http-result.html").write_text(html,encoding="utf-8")
-              print("HTTP_RESULT_HTML_PREFIX",html[:1800],flush=True)
-          except Exception as exc:
-              errors+=1
-              print("DESKTOP_COMPARE_FAILED",type(exc).__name__,str(exc),flush=True)
+                      errors+=1
+                      print("DESKTOP_BROWSER_FAILED",day,whole,pair,type(exc).__name__,str(exc),flush=True)
           finally:
               s.close()
           if errors: raise SystemExit(1)
