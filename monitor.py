@@ -680,7 +680,19 @@ def main(*, snapshot_only=False):
                 html = fetch(opener, "sps04002", payload)
                 page = Parser()
                 page.feed(html)
-                rows = parse_pair_results(page, day, other, whole=whole)
+                compact_pair = unicodedata.normalize("NFKC", "".join("".join(page.text).split()))
+                if ("空き検索結果" in compact_pair
+                        and "空き施設がないか、空き照会可能期間外です" in compact_pair
+                        and "サービス時間外エラー画面" not in compact_pair
+                        and "No." not in page.text
+                        and not page.result_sports - {"024"}
+                        and not page.result_dates - {day.strftime("%Y%m%d"), other.strftime("%Y%m%d")}):
+                    # The official empty response may echo only the first date.
+                    # Neither date is confirmed; both retain single-day fallback.
+                    rows = {}
+                    print("PAIR_QUERY_COMPOUND_EMPTY",day,other,flush=True)
+                else:
+                    rows = parse_pair_results(page, day, other, whole=whole)
                 for key, slots in rows.items():
                     attempted[key] = responded[key] = int(time.time())
                     verified_dates.add(key)
