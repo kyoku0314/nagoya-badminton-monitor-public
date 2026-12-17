@@ -334,10 +334,12 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
 
         # Preserve independently verified positive desktop observations, but
         # never mix them with confirmed mobile results or count them twice.
-        if desktop_info and desktop_info.get("state")=="EVIDENCE":
-            desktop_name = desktop_info["venue"]
+        for probe in (desktop_info or {}).get("probes", [desktop_info] if desktop_info else []):
+            if probe.get("state")!="EVIDENCE":
+                continue
+            desktop_name = probe["venue"]
             label = venue({"area":TARGETS.get(desktop_name,""),"venue":desktop_name})
-            for day, times in sorted(desktop_info.get("dates",{}).items()):
+            for day, times in sorted(probe.get("dates",{}).items()):
                 if day[:7]!=month:
                     continue
                 for hours, cell in sorted(times.items()):
