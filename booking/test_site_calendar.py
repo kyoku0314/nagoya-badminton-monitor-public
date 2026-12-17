@@ -28,6 +28,26 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual(status(header.replace("01月24日","03月01日"),target=date(2027,3,1),months=(3,)),"ambiguous")
         self.assertEqual(status(""),"ambiguous")
 
+    def test_pair_results_date_assignment(self):
+        import monitor
+        first, second = date(2027,2,1), date(2027,2,2)
+        page = monitor.Parser()
+        page.text = ["空き検索結果","バドミントン 全地域 希望日：02月01日とその翌日 供用区分1：全供用 供用区分2：－－"]
+        for day, venue, slot in [(1,"NGKスポーツ第2競技場","15:00-18:00"),(2,"天白SC第1競技場","18:00-21:00")]:
+            page.text.extend(["No.","地域","天白区","施設",venue,"月日",f"2月{day}日","供用区分",slot])
+        result = monitor.parse_pair_results(page,first,second,whole=True)
+        self.assertEqual(result[first.isoformat()],[])
+        self.assertEqual(result[second.isoformat()][0]["venue"],"天白SC第1競技場")
+        self.assertEqual(result[second.isoformat()][0]["date"],second.isoformat())
+        page.text[-3] = "2月3日"
+        with self.assertRaises(ValueError):
+            monitor.parse_pair_results(page,first,second,whole=True)
+        page.text = ["空き検索結果","バドミントン 全地域 希望日：02月01日 供用区分1：夜間 供用区分2：－－","空き施設がないか、空き照会可能期間外です。"]
+        with self.assertRaises(ValueError):
+            monitor.parse_pair_results(page,first,second,whole=False)
+        self.assertEqual(monitor.pair_query_dates([first,second,date(2027,2,28),date(2027,3,1)]),[(first,second),(date(2027,2,28),),(date(2027,3,1),)])
+
+
     def test_booking_script_imports(self):
         # Match Python's script startup: booking/ is first, and booking.py is
         # a module, so importing booking.site_calendar fails in this layout.
