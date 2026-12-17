@@ -8,6 +8,7 @@ SEARCH = "https://www.net.city.nagoya.jp/cgi-bin/sp/sps04001"
 class BrowserSession:
     def __init__(self, *, home_first=False):
         self.home_first = home_first
+        self.query_page = None
         self.playwright = sync_playwright().start()
         self.browser = self.playwright.chromium.launch(headless=True)
         self.context = self.browser.new_context(locale="ja-JP", timezone_id="Asia/Tokyo",
@@ -61,7 +62,12 @@ class BrowserSession:
                 raise TimeoutError("Monitor scan budget reached")
             return min(milliseconds, remaining)
         limit(1000)
-        page = self.context.new_page()
+        page = getattr(self, 'query_page', None)
+        if page is None or page.is_closed():
+            page = self.context.new_page()
+            self.query_page = page
+        else:
+            print('BROWSER_PAGE_REUSE', flush=True)
         try:
             page.set_default_timeout(limit(20000))
             self.search_page(page, limit)
@@ -122,6 +128,7 @@ class BrowserSession:
             # Screenshots on failed navigation consumed another five seconds
             # and were not published. Log a short safe diagnostic instead.
             print("Browser query failed:", type(exc).__name__, flush=True)
-            raise
-        finally:
+            self.home_first = True
+            self.query_page = None
             page.close()
+            raise
