@@ -48,17 +48,19 @@ def _desktop_by_day(days,state,info,today,now):
             for slot,item in calendar.get(day,{}).items():
                 if slot in relevant_slots(dt.date.fromisoformat(day)) and 0<=now-item["at"]<=CACHE_TTL_SECONDS:
                     evidence[day].append(("desktop_cache",item["status"],item["at"],venue,slot))
-    if isinstance(info,dict) and info.get("state")=="EVIDENCE" and info.get("venue") in TARGETS and _stamp(info.get("at"),now):
-        venue=info["venue"]
-        for day,slots in info.get("dates",{}).items():
-            if day not in evidence:
-                continue
-            for slot,item in slots.items():
-                if slot not in relevant_slots(dt.date.fromisoformat(day)) or not _valid_cell(item):
+    probes=info.get("probes",[info]) if isinstance(info,dict) else []
+    for info in probes:
+        if isinstance(info,dict) and info.get("state")=="EVIDENCE" and info.get("venue") in TARGETS and _stamp(info.get("at"),now):
+            venue=info["venue"]
+            for day,slots in info.get("dates",{}).items():
+                if day not in evidence:
                     continue
-                # The current observation replaces cache of this exact venue/slot.
-                evidence[day]=[r for r in evidence[day] if (r[3],r[4])!=(venue,slot)]
-                evidence[day].append(("desktop_current",item["status"],info["at"],venue,slot))
+                for slot,item in slots.items():
+                    if slot not in relevant_slots(dt.date.fromisoformat(day)) or not _valid_cell(item):
+                        continue
+                    # The current observation replaces cache of this exact venue/slot.
+                    evidence[day]=[r for r in evidence[day] if (r[3],r[4])!=(venue,slot)]
+                    evidence[day].append(("desktop_current",item["status"],info["at"],venue,slot))
     return evidence
 
 def classify(attempted,responded,verified,found,ambiguous,outside,mobile_open,
