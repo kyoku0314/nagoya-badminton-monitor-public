@@ -90,6 +90,8 @@ class Parser(HTMLParser):
 def fetch(opener, path, fields=None):
     data = urllib.parse.urlencode(fields, encoding="shift_jis").encode("ascii") if fields else None
     req = urllib.request.Request(path if path == 'https://www.net.city.nagoya.jp/sporec/index.html' else BASE + path, data=data, headers=HEADERS)
+    if path == "sps04002" and data is not None:
+        print("MOBILE_HTTP_QUERY_SUBMIT_ATTEMPT", flush=True)
     with opener.open(req, timeout=8) as response:
         return response.read().decode("cp932", errors="strict")
 
