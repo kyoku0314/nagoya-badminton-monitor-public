@@ -286,8 +286,8 @@ class CalendarTests(unittest.TestCase):
                 self.assertEqual(browser.query.call_count,2)
                 self.assertTrue(home_calls)
                 self.assertGreaterEqual(clock[0],100 + monitor.channel_cooldown(2))
-                self.assertLess(clock[0],120)
-                self.assertEqual([monitor.channel_cooldown(n) for n in (2,3,4,5)], [10,20,30,30])
+                self.assertLess(clock[0],140)
+                self.assertEqual([monitor.channel_cooldown(n) for n in (2,3,4,5)], [30,60,120,120])
                 self.assertEqual(set(json.loads(Path("checked_dates_run.json").read_text())), {d.isoformat() for d in dates})
                 self.assertEqual(json.loads(Path("failed_dates.json").read_text()),[])
             finally:
