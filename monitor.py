@@ -179,7 +179,7 @@ def parse_pair_results(page, first, second, *, whole):
         raise ValueError("Pair sport mismatch")
     if page.result_dates - {first.strftime("%Y%m%d"), second.strftime("%Y%m%d")}:
         raise ValueError("Pair hidden date mismatch")
-    expected = rf"バドミントン全地域希望日:0?{first.month}月0?{first.day}日(?:とその翌日|及びその翌日)供用区分1:{slot}供用区分2:[−ー–—-]{2}"
+    expected = rf"バドミントン全地域希望日:0?{first.month}月0?{first.day}日(?:とその翌日|及びその翌日)供用区分1:{slot}供用区分2:[−ー–—-]{{2}}"
     if not re.search(expected, compact):
         raise ValueError("Pair header does not echo both dates and requested slots")
     if not whole and (all_day_monitor(first) or all_day_monitor(second)):
