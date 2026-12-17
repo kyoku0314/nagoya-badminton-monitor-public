@@ -22,7 +22,7 @@ class BrowserSession:
         # Direct public entry avoids the slow homepage-link navigation on every
         # recovery. If the direct form is unavailable, use the official menu.
         try:
-            if self.home_first:
+            if getattr(self, "home_first", False):
                 self.home_first = False
                 raise RuntimeError("Recovery via official homepage")
             page.goto(SEARCH, wait_until="domcontentloaded", timeout=limit(8000))
@@ -127,7 +127,7 @@ class BrowserSession:
         except Exception as exc:
             # Screenshots on failed navigation consumed another five seconds
             # and were not published. Log a short safe diagnostic instead.
-            print("Browser query failed:", type(exc).__name__, flush=True)
+            print("Browser query failed:", type(exc).__name__, str(exc).splitlines()[0][:180] if isinstance(exc, RuntimeError) else "", flush=True)
             self.home_first = True
             self.query_page = None
             page.close()
