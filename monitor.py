@@ -19,11 +19,11 @@ from pathlib import Path
 JST = dt.timezone(dt.timedelta(hours=9))
 SCAN_BUDGET_SECONDS = 660  # 11 minutes; leave time for reporting/state before next 15-minute run
 BROWSER_QUERY_SECONDS = 25
-CHANNEL_COOLDOWN_SECONDS = 15
+CHANNEL_COOLDOWN_SECONDS = 60
 
 def channel_cooldown(streak):
     # Short first recovery, back off on persistent failures; no parallel requests.
-    return min(30, 10 * (2 ** min(2, max(0, streak-2))))
+    return min(120, 30 * (2 ** min(2, max(0, streak-2))))
 
 MAX_CIRCUIT_RECOVERY_PAUSES = 32
 MAX_RECOVERY_WAIT_SECONDS = 60  # soft target; full-range coverage takes precedence
@@ -659,6 +659,7 @@ def main(*, snapshot_only=False):
     pair_attempts = pair_confirmed = pair_failures = 0
     pair_browser_attempts = 0
     pair_unproductive = 0
+    pair_resume_at = 0
     early_desktop_done = False
     print("PAIR_QUERY_ENABLED", pair_enabled, "eligible_pairs",len(pair_map),flush=True)
 
@@ -707,7 +708,7 @@ def main(*, snapshot_only=False):
         other = pair_map.get(day)
         pair_http = time.monotonic() >= http_until
         pair_browser = not pair_http and time.monotonic() >= browser_until
-        if (other is not None and other.isoformat() not in verified_dates
+        if (time.monotonic() >= pair_resume_at and other is not None and other.isoformat() not in verified_dates
                 and (pair_http or pair_browser) and budget_left(60 if not http_ready or pair_browser else 45)):
             pair_attempts += 1
             whole = True  # Filter each returned date independently after all-day search.
@@ -790,8 +791,9 @@ def main(*, snapshot_only=False):
                     header = next((v for v in page.text if "希望日" in v), "")
                     print("PAIR_QUERY_HEADER", repr(header[:240]), "row_labels", [v for v in ("No.","月日","利用日","希望日") if v in page.text],flush=True)
             if pair_failures >= 3 or pair_unproductive >= 3:
-                print("PAIR_QUERY_DISABLED_UNPRODUCTIVE", pair_unproductive, flush=True)
-                pair_map.clear()
+                print("PAIR_QUERY_PAUSED_UNPRODUCTIVE", pair_unproductive, flush=True)
+                pair_resume_at = time.monotonic() + 120
+                pair_failures = pair_unproductive = 0
             if day.isoformat() in verified_dates:
                 time.sleep(0.2)
                 continue
