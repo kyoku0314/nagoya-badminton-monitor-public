@@ -280,7 +280,14 @@ def persist_scan(attempted, verified, failed, responded):
 def log_unverified(page, day, source):
     # Record only short visible text to diagnose changing empty-result formats.
     excerpt = " ".join(page.text)[:350]
-    print(f"Unverified {source} response for {day}", flush=True)
+    normalized = unicodedata.normalize("NFKC", "".join("".join(page.text).split()))
+    print(f"Unverified {source} response for {day}: "
+          f"result_marker={'空き検索結果' in normalized} "
+          f"closed_marker={'サービス時間外エラー画面' in normalized} "
+          f"compound_empty={'空き施設がないか、空き照会可能期間外です' in normalized} "
+          f"row_marker={'No.' in page.text} "
+          f"date_match={page.result_dates == {day.strftime('%Y%m%d')}} "
+          f"sport_match={page.result_sports == {'024'}}", flush=True)
 
 def send_discord(message, label):
     webhook = os.environ.get("DISCORD_WEBHOOK_URL", "")
