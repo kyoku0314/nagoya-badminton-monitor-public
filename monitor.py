@@ -25,7 +25,7 @@ def channel_cooldown(streak):
     # Short first recovery, back off on persistent failures; no parallel requests.
     return min(120, 30 * (2 ** min(2, max(0, streak-2))))
 
-MAX_CIRCUIT_RECOVERY_PAUSES = 4  # bounded by the existing scan deadline
+MAX_CIRCUIT_RECOVERY_PAUSES = 12  # also bounded by the existing scan deadline
 MAX_FINAL_RETRIES = 4
 MAX_AMBIGUOUS_PROBES = 12  # bounded by remaining scan budget and persistent cooldown
 BASE = "https://www.net.city.nagoya.jp/cgi-bin/sp/"
@@ -665,10 +665,11 @@ def main(*, snapshot_only=False):
 
     # Independent public desktop evidence is strictly supplemental. It cannot
     # advance full-city verification, erase seen slots, or authorize booking.
-    if desktop_enabled and ambiguous and budget_left(75 if any(d.isoformat() not in responded for d in dates) else 40):
+    desktop_targets = set(ambiguous) | {d.isoformat() for d in dates if d.isoformat() not in responded}
+    if desktop_enabled and desktop_targets and budget_left(75 if any(d.isoformat() not in responded for d in dates) else 40):
         try:
             from monitor_desktop import run as desktop_probe
-            desktop_info = desktop_probe(ambiguous, previous, now.date(), deadline-(45 if any(d.isoformat() not in responded for d in dates) else 10),
+            desktop_info = desktop_probe(desktop_targets, previous, now.date(), deadline-(45 if any(d.isoformat() not in responded for d in dates) else 10),
                 allowed_days={day.isoformat() for day in query_days(now) if day.month in first.months})
         except Exception as exc:
             print("DESKTOP_MONITOR_PROBE_FAILED",type(exc).__name__,flush=True)
@@ -825,6 +826,8 @@ def main(*, snapshot_only=False):
               f"responses {len(responded)}, ambiguous {len(ambiguous)}, explicit outside range {len(outside_range)}, transport failed {transport_failed}, deferred {deferred}", flush=True)
     if checked == 0:
         raise RuntimeError("No confirmed monitor result; marking workflow unsuccessful")
+    if deferred:
+        raise RuntimeError(f"Incomplete full-range scan: {deferred} untouched dates; marking workflow unsuccessful")
 
 if __name__ == "__main__":
     main()
