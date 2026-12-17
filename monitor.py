@@ -85,7 +85,7 @@ class Parser(HTMLParser):
 
 def fetch(opener, path, fields=None):
     data = urllib.parse.urlencode(fields, encoding="shift_jis").encode("ascii") if fields else None
-    req = urllib.request.Request(BASE + path, data=data, headers=HEADERS)
+    req = urllib.request.Request(path if path == 'https://www.net.city.nagoya.jp/sporec/index.html' else BASE + path, data=data, headers=HEADERS)
     with opener.open(req, timeout=8) as response:
         return response.read().decode("cp932", errors="strict")
 
@@ -495,8 +495,7 @@ def main(*, snapshot_only=False):
                     jar.clear()
                     try:
                         print("HTTP_HOME_REENTRY",day,flush=True)
-                        with opener.open(urllib.request.Request("https://www.net.city.nagoya.jp/sporec/index.html", headers=HEADERS), timeout=8) as home:
-                            home.read()
+                        fetch(opener, "https://www.net.city.nagoya.jp/sporec/index.html")
                         fresh = fetch_initial_form(opener, jar, attempts=1)
                     except (*NETWORK_ERRORS, RuntimeError):
                         refresh_errors += 1
