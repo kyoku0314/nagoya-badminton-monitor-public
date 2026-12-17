@@ -695,10 +695,11 @@ def main(*, snapshot_only=False):
     print("PAIR_QUERY_ENABLED", pair_enabled, "eligible_pairs",len(pair_map),flush=True)
 
     # Today's availability must not be displaced by historical gap priority.
-    scan_order = [d for group in pair_query_dates(dates) for d in group] if pair_enabled else list(dates)
+    scan_order = ([group[0] for group in pair_query_dates(dates)] + [group[1] for group in pair_query_dates(dates) if len(group)==2]) if pair_enabled else list(dates)
     if now.date() in scan_order:
         scan_order.remove(now.date())
         scan_order.insert(0, now.date())
+    deferred_pair_singles = []
     for day in scan_order:
         if day.isoformat() in verified_dates:
             continue
@@ -736,7 +737,7 @@ def main(*, snapshot_only=False):
                 circuits_stopped = True
                 break
             print("Public query circuit half-open; resuming scan", flush=True)
-        other = pair_map.get(day)
+        other = pair_map.get(day) if day not in deferred_pair_singles else None
         pair_http = time.monotonic() >= http_until
         pair_browser = not pair_http and time.monotonic() >= browser_until
         if (time.monotonic() >= pair_resume_at and other is not None and other.isoformat() not in verified_dates
@@ -750,6 +751,8 @@ def main(*, snapshot_only=False):
                 payload = requested(day, whole)
                 payload["joken"] = pair_value
                 if pair_http:
+                    for target in (day, other):
+                        attempted[target.isoformat()] = int(time.time())
                     html = fetch(opener, "sps04002", payload)
                 else:
                     pair_browser_attempts += 1
@@ -759,6 +762,8 @@ def main(*, snapshot_only=False):
                     if browser_session is None:
                         browser_session = BrowserSession(home_first=True)
                     print("PAIR_QUERY_BROWSER",day,other,flush=True)
+                    for target in (day, other):
+                        attempted[target.isoformat()] = int(time.time())
                     html = browser_session.query(day, payload,
                         deadline=min(deadline,time.monotonic()+BROWSER_QUERY_SECONDS))
                 page = Parser()
@@ -831,6 +836,10 @@ def main(*, snapshot_only=False):
             if day.isoformat() in verified_dates:
                 time.sleep(0.2)
                 continue
+        if other is not None and day != now.date() and day not in deferred_pair_singles:
+            deferred_pair_singles.append(day)
+            scan_order.append(day)
+            continue
         result = query(day)
         if not record(day, result) and day.isoformat() in attempted:
             pending.append(day)
