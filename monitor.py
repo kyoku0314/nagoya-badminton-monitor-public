@@ -145,6 +145,56 @@ def parse_results(lines, day):
     return results
 
 
+def pair_query_dates(days):
+    """Pair only consecutive eligible dates within the same month."""
+    remaining = set(days)
+    pairs = []
+    for day in days:
+        if day not in remaining:
+            continue
+        remaining.remove(day)
+        following = day + dt.timedelta(days=1)
+        if following in remaining and following.month == day.month:
+            remaining.remove(following)
+            pairs.append((day, following))
+        else:
+            pairs.append((day,))
+    return pairs
+
+
+def parse_pair_results(page, first, second, *, whole):
+    """Return dated rows only for an explicitly echoed two-day query.
+    Missing dates require independent verification; compound empty is not proof.
+    """
+    if second != first + dt.timedelta(days=1) or first.month != second.month:
+        raise ValueError("Invalid date pair")
+    compact = unicodedata.normalize("NFKC", "".join("".join(page.text).split()))
+    slot = "全供用" if whole else "夜間"
+    expected = f"バドミントン全地域希望日:{first:%m月%d日}とその翌日供用区分1:{slot}供用区分2:"
+    if ("空き検索結果" not in compact or expected not in compact
+            or "サービス時間外エラー画面" in compact or page.result_sports - {"024"}
+            or page.result_dates - {first.strftime("%Y%m%d"), second.strftime("%Y%m%d")}):
+        raise ValueError("Unverified pair response")
+    if not whole and (all_day_monitor(first) or all_day_monitor(second)):
+        raise ValueError("Pair requires all-day query")
+    indexes = [i for i, value in enumerate(page.text) if value == "No."]
+    result = {}
+    for start, end in zip(indexes, indexes[1:] + [len(page.text)]):
+        section = page.text[start:end]
+        try:
+            label = unicodedata.normalize("NFKC", section[section.index("月日")+1])
+        except (ValueError, IndexError):
+            raise ValueError("Missing row date")
+        match = re.fullmatch(r"\s*(\d{1,2})月\s*(\d{1,2})日\s*", label)
+        if not match:
+            raise ValueError("Invalid row date")
+        day = next((d for d in (first, second) if (d.month,d.day)==tuple(map(int,match.groups()))),None)
+        if day is None:
+            raise ValueError("Unexpected row date")
+        result.setdefault(day.isoformat(), []).extend(parse_results(section, day))
+    return result
+
+
 def valid_results(page):
     """Never treat an unknown response as an empty search result."""
     text = " ".join(page.text)
