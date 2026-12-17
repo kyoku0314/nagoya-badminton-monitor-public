@@ -545,6 +545,10 @@ def main(*, snapshot_only=False):
     circuit_wait_seconds = 0
     desktop_enabled = not snapshot_only and os.environ.get('PUBLIC_DESKTOP_MONITOR') == 'YES'
     desktop_info = None
+    desktop_date_enabled = desktop_enabled and os.environ.get('PUBLIC_DESKTOP_DATE') == 'YES'
+    desktop_date_session = None
+    desktop_date_until = 0 if desktop_date_enabled else float('inf')
+    desktop_date_streak = 0
 
     def requested(day, all_day=False):
         whole = all_day or all_day_monitor(day)
@@ -582,6 +586,7 @@ def main(*, snapshot_only=False):
     def query(day, *, all_day=False):
         nonlocal fields, http_ready, http_errors, refresh_errors, http_streak, http_until
         nonlocal browser_session, browser_recovered, browser_streak, browser_until, browser_errors
+        nonlocal desktop_date_session, desktop_date_until, desktop_date_streak
         if time.monotonic() >= http_until and budget_left(20):
             try:
                 refresh_http(day)
@@ -598,8 +603,34 @@ def main(*, snapshot_only=False):
                     http_until = time.monotonic()+channel_cooldown(http_streak)
                     print("HTTP channel cooling down", channel_cooldown(http_streak), "seconds", flush=True)
                 print(f"HTTP query failed for {day}: {network_detail(exc)}", flush=True)
+        if desktop_date_enabled and time.monotonic() >= desktop_date_until and budget_left(30):
+            try:
+                if browser_session is not None:
+                    browser_session.close()
+                    browser_session = None
+                if desktop_date_session is None:
+                    from desktop_date import DesktopDateSession
+                    desktop_date_session = DesktopDateSession()
+                attempted[day.isoformat()] = int(time.time())
+                rows = desktop_date_session.query(day, all_day or all_day_monitor(day), min(deadline,time.monotonic()+25))
+                candidate = Parser()
+                candidate.text = rows
+                desktop_date_streak = 0
+                desktop_date_until = 0
+                print('DESKTOP_DATE_CONFIRMED',day,len(rows)//7,flush=True)
+                return 'confirmed',candidate,''
+            except Exception as exc:
+                desktop_date_streak += 1
+                desktop_date_until = time.monotonic()+channel_cooldown(desktop_date_streak+1)
+                print('DESKTOP_DATE_FAILED',day,type(exc).__name__,str(exc).splitlines()[0][:160] if str(exc) else '',flush=True)
+                if desktop_date_session is not None:
+                    desktop_date_session.close()
+                    desktop_date_session = None
         if time.monotonic() >= browser_until and budget_left(BROWSER_QUERY_SECONDS):
             try:
+                if desktop_date_session is not None:
+                    desktop_date_session.close()
+                    desktop_date_session = None
                 if browser_session is None:
                     browser_session = BrowserSession(home_first=bool(http_errors or browser_errors))
                 attempted[day.isoformat()] = int(time.time())
@@ -644,7 +675,7 @@ def main(*, snapshot_only=False):
         for row in rows:
             found["|".join(row.values())] = row
         verified_dates.add(key)
-        if os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES":
+        if html and os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES":
             identity_html[key] = html
         print(day, "matching slots:", len(rows), flush=True)
         return True
@@ -674,7 +705,7 @@ def main(*, snapshot_only=False):
         if not budget_left(25):
             print("Scan budget reached; deferring untouched dates", flush=True)
             break
-        pause = max(0, min(http_until, browser_until)-time.monotonic())
+        pause = max(0, min(http_until, browser_until, desktop_date_until)-time.monotonic())
         if pause and desktop_enabled and not early_desktop_done and circuit_pauses >= 2 and budget_left(100):
             early_desktop_done = True
             try:
@@ -684,7 +715,7 @@ def main(*, snapshot_only=False):
                     allowed_days={d.isoformat() for d in query_days(now) if d.month in first.months})
             except Exception as exc:
                 print("EARLY_DESKTOP_FAILED", type(exc).__name__, flush=True)
-            pause = max(0, min(http_until, browser_until)-time.monotonic())
+            pause = max(0, min(http_until, browser_until, desktop_date_until)-time.monotonic())
         if pause:
             # Wait for the earliest half-open channel instead of abandoning the
             # scan on a short outage. Bound total pauses and keep query/report time.
@@ -700,7 +731,7 @@ def main(*, snapshot_only=False):
             circuit_wait_seconds += int(pause+1.05)
             print(f"Both public query channels cooling down; recovery probe in {pause:.1f}s", flush=True)
             time.sleep(pause+0.05)
-            if time.monotonic() < min(http_until, browser_until):
+            if time.monotonic() < min(http_until, browser_until, desktop_date_until):
                 print("Recovery clock did not reach cooldown expiry; deferring untouched dates", flush=True)
                 circuits_stopped = True
                 break
@@ -722,6 +753,9 @@ def main(*, snapshot_only=False):
                     html = fetch(opener, "sps04002", payload)
                 else:
                     pair_browser_attempts += 1
+                    if desktop_date_session is not None:
+                        desktop_date_session.close()
+                        desktop_date_session = None
                     if browser_session is None:
                         browser_session = BrowserSession(home_first=True)
                     print("PAIR_QUERY_BROWSER",day,other,flush=True)
@@ -813,7 +847,7 @@ def main(*, snapshot_only=False):
     for day in unresolved[:untouched_count + MAX_FINAL_RETRIES]:
         if not budget_left(35):
             break
-        pause = max(0, min(http_until, browser_until)-time.monotonic())
+        pause = max(0, min(http_until, browser_until, desktop_date_until)-time.monotonic())
         if pause:
             if (day.isoformat() in attempted or circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES
                     or not budget_left(pause+BROWSER_QUERY_SECONDS+10)):
@@ -823,7 +857,7 @@ def main(*, snapshot_only=False):
             circuit_wait_seconds += int(pause+1.05)
             print("FINAL_UNTOUCHED_RECOVERY_WAIT",day,round(pause,1),flush=True)
             time.sleep(pause+0.05)
-            if time.monotonic() < min(http_until, browser_until):
+            if time.monotonic() < min(http_until, browser_until, desktop_date_until):
                 break
         retried += 1
         result = query(day)
@@ -891,6 +925,8 @@ def main(*, snapshot_only=False):
                 break
             print("MOBILE_AFTER_SLOW_DESKTOP" if (desktop_info or {}).get("slow_switch") else "MOBILE_FINAL_RESPONSE_RETRY",day,flush=True)
             record(day,query(day))
+    if desktop_date_session is not None:
+        desktop_date_session.close()
     if browser_session is not None:
         browser_session.close()
     from monitor_evidence import classify, counts as evidence_counts, report as evidence_report, RUN_STATE as evidence_path
