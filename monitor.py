@@ -624,8 +624,10 @@ def main(*, snapshot_only=False):
     if any(d.isoformat() not in attempted for d in dates):
         print("WIDE_PROBES_DEFERRED_FOR_FULL_RANGE",flush=True)
         candidates=[]
+    # Reserve a genuine desktop comparison window instead of spending it on wide mobile probes.
+    desktop_reserve = 120 if desktop_enabled and ambiguous else 35
     for day in candidates[:MAX_AMBIGUOUS_PROBES]:
-        if circuits_stopped or not budget_left(65 if desktop_enabled and len(ambiguous)>=3 else 35) or time.monotonic()<min(http_until,browser_until):
+        if circuits_stopped or not budget_left(desktop_reserve + BROWSER_QUERY_SECONDS) or time.monotonic()<min(http_until,browser_until):
             break
         probes+=1
         key=day.isoformat()
@@ -659,12 +661,12 @@ def main(*, snapshot_only=False):
                 allowed_days={day.isoformat() for day in query_days(now) if day.month in first.months})
         except Exception as exc:
             print("DESKTOP_MONITOR_PROBE_FAILED",type(exc).__name__,flush=True)
-    if (desktop_info or {}).get("slow_switch"):
+    if (desktop_info or {}).get("slow_switch") or (desktop_enabled and any(d.isoformat() not in responded for d in dates)):
         for day in sorted((d for d in dates if d.isoformat() not in responded),
                           key=lambda d:(d.isoformat() in attempted,d))[:MAX_FINAL_RETRIES]:
             if not budget_left(30) or time.monotonic()<min(http_until,browser_until):
                 break
-            print("MOBILE_AFTER_SLOW_DESKTOP",day,flush=True)
+            print("MOBILE_AFTER_SLOW_DESKTOP" if (desktop_info or {}).get("slow_switch") else "MOBILE_FINAL_RESPONSE_RETRY",day,flush=True)
             record(day,query(day))
     if browser_session is not None:
         browser_session.close()
