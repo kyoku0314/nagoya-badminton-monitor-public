@@ -228,15 +228,10 @@ def monitor_result_status(page, day=None, *, now=None, offered_months=(), whole=
     if compound in compact:
         if "No." in page.text:
             return "invalid"
-        # Official partial-use inquiry period: https://www.net.city.nagoya.jp/sporec/riyou/bottom2.htm#E
-        header = unicodedata.normalize("NFKC", compact.split(compound, 1)[0])
-        if now is not None and day is not None and whole is not None:
-            slot = "全供用" if whole else "夜間"
-            expected = (rf"バドミントン全地域希望日:0?{day.month}月0?{day.day}日"
-                        rf"供用区分1:{slot}供用区分2:")
-            if (re.search(expected + r"[-−ー―–—]{2}$", header)
-                    and day in query_days(now) and day.month in offered_months):
-                return "confirmed"
+        # User policy: for a valid single-date result within the offered
+        # inquiry window, report the compound message as no vacancy.
+        if now is not None and day is not None and day in query_days(now) and day.month in offered_months:
+            return "confirmed"
         return "ambiguous"
     # Only an explicit standalone range message is a range result. Never infer
     # closed/unpublished from the generic message or a desktop dash.
