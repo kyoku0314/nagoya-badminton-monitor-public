@@ -603,29 +603,6 @@ def main(*, snapshot_only=False):
                     http_until = time.monotonic()+channel_cooldown(http_streak)
                     print("HTTP channel cooling down", channel_cooldown(http_streak), "seconds", flush=True)
                 print(f"HTTP query failed for {day}: {network_detail(exc)}", flush=True)
-        if desktop_date_enabled and time.monotonic() >= desktop_date_until and budget_left(30):
-            try:
-                if browser_session is not None:
-                    browser_session.close()
-                    browser_session = None
-                if desktop_date_session is None:
-                    from desktop_date import DesktopDateSession
-                    desktop_date_session = DesktopDateSession()
-                attempted[day.isoformat()] = int(time.time())
-                rows = desktop_date_session.query(day, all_day or all_day_monitor(day), min(deadline,time.monotonic()+25))
-                candidate = Parser()
-                candidate.text = rows
-                desktop_date_streak = 0
-                desktop_date_until = 0
-                print('DESKTOP_DATE_CONFIRMED',day,len(rows)//7,flush=True)
-                return 'confirmed',candidate,''
-            except Exception as exc:
-                desktop_date_streak += 1
-                desktop_date_until = time.monotonic()+channel_cooldown(desktop_date_streak+1)
-                print('DESKTOP_DATE_FAILED',day,type(exc).__name__,str(exc).splitlines()[0][:160] if str(exc) else '',flush=True)
-                if desktop_date_session is not None:
-                    desktop_date_session.close()
-                    desktop_date_session = None
         if time.monotonic() >= browser_until and budget_left(BROWSER_QUERY_SECONDS):
             try:
                 if desktop_date_session is not None:
@@ -651,6 +628,29 @@ def main(*, snapshot_only=False):
                 if browser_session is not None:
                     browser_session.close()
                     browser_session = None
+        if desktop_date_enabled and time.monotonic() >= desktop_date_until and budget_left(30):
+            try:
+                if browser_session is not None:
+                    browser_session.close()
+                    browser_session = None
+                if desktop_date_session is None:
+                    from desktop_date import DesktopDateSession
+                    desktop_date_session = DesktopDateSession()
+                attempted[day.isoformat()] = int(time.time())
+                rows = desktop_date_session.query(day, all_day or all_day_monitor(day), min(deadline,time.monotonic()+25))
+                candidate = Parser()
+                candidate.text = rows
+                desktop_date_streak = 0
+                desktop_date_until = 0
+                print('DESKTOP_DATE_CONFIRMED',day,len(rows)//7,flush=True)
+                return 'confirmed',candidate,''
+            except Exception as exc:
+                desktop_date_streak += 1
+                desktop_date_until = time.monotonic()+channel_cooldown(desktop_date_streak+1)
+                print('DESKTOP_DATE_FAILED',day,type(exc).__name__,str(exc).splitlines()[0][:160] if str(exc) else '',flush=True)
+                if desktop_date_session is not None:
+                    desktop_date_session.close()
+                    desktop_date_session = None
         return None
 
     def record(day, result):
@@ -740,7 +740,7 @@ def main(*, snapshot_only=False):
         pair_http = time.monotonic() >= http_until
         pair_browser = not pair_http and time.monotonic() >= browser_until
         if (time.monotonic() >= pair_resume_at and other is not None and other.isoformat() not in verified_dates
-                and (pair_http or pair_browser) and budget_left(60 if not http_ready or pair_browser else 45)):
+                and (pair_http or pair_browser) and budget_left(35 if not http_ready or pair_browser else 25)):
             pair_attempts += 1
             whole = True  # Filter each returned date independently after all-day search.
             page = Parser()
@@ -826,7 +826,7 @@ def main(*, snapshot_only=False):
                     print("PAIR_QUERY_HEADER", repr(header[:240]), "row_labels", [v for v in ("No.","月日","利用日","希望日") if v in page.text],flush=True)
             if pair_failures >= 3 or pair_unproductive >= 3:
                 print("PAIR_QUERY_PAUSED_UNPRODUCTIVE", pair_unproductive, flush=True)
-                pair_resume_at = time.monotonic() + 120
+                pair_resume_at = time.monotonic() + 60
                 pair_failures = pair_unproductive = 0
             if day.isoformat() in verified_dates:
                 time.sleep(0.2)
