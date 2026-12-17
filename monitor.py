@@ -230,6 +230,17 @@ def monitor_result_status(page, day=None, *, now=None, offered_months=(), whole=
             return "invalid"
         # User policy: for a valid single-date result within the offered
         # inquiry window, report the compound message as no vacancy.
+        header = unicodedata.normalize("NFKC", compact.split(compound, 1)[0])
+        if day is not None:
+            dates = re.findall(r"希望日:([0-9]{1,2})月([0-9]{1,2})日", header)
+            if any((int(m), int(d)) != (day.month, day.day) for m, d in dates):
+                return "invalid"
+        if "希望日:" in header and "バドミントン" not in header:
+            return "invalid"
+        if whole is not None:
+            slots = re.findall(r"供用区分1:([^:]*?)供用区分2:", header)
+            if any(s != ("全供用" if whole else "夜間") for s in slots):
+                return "invalid"
         if now is not None and day is not None and day in query_days(now) and day.month in offered_months:
             return "confirmed"
         return "ambiguous"
