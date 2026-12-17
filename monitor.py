@@ -797,6 +797,14 @@ def main(*, snapshot_only=False):
                     if (re.search(expected, compact_pair) and day.month in first.months
                             and day in dates and other in dates):
                         rows = {day.isoformat(): [], other.isoformat(): []}
+                    # A first-date-only scope proves only that date under the
+                    # existing single-date compound-empty policy, never the next.
+                    single_scope = rf"バドミントン全地域希望日:0?{day.month}月0?{day.day}日供用区分1:全供用供用区分2:[−ー–—-]{{2}}"
+                    if (not rows and re.search(single_scope, compact_pair)
+                            and monitor_result_status(page, day, now=now,
+                                offered_months=first.months, whole=True) == "confirmed"):
+                        rows = {day.isoformat(): []}
+                        print("PAIR_EMPTY_FIRST_ONLY", day, other, flush=True)
                     print("PAIR_QUERY_COMPOUND_EMPTY",day,other,"confirmed",sorted(rows),flush=True)
                     # Capture only public scope text, not raw HTML or tokens.
                     scope = re.search(r"バドミントン全地域希望日:.*?供用区分2:[−ー–—-]{2}", compact_pair)
