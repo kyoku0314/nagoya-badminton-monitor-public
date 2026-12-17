@@ -1,6 +1,6 @@
 {
   "NGKスポーツ第2競技場": {
-    "at": 1797483357,
+    "at": 1797488250,
     "calendar": {
       "2027-01-06": {
         "09:00-12:00": {
@@ -598,7 +598,7 @@
       }
     },
     "error": "Error",
-    "failures": 2,
+    "failures": 3,
     "start": "2027-02-10",
     "state": "QUERY_FAILED"
   },
@@ -5890,7 +5890,7 @@
     "state": "QUERY_FAILED"
   },
   "天白SC第1競技場": {
-    "at": 1797487670,
+    "at": 1797488250,
     "calendar": {
       "2026-12-18": {
         "09:00-12:00": {
@@ -7037,9 +7037,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-02-03",
-    "state": "EVIDENCE"
+    "error": "Error",
+    "failures": 3,
+    "start": "2027-02-10",
+    "state": "QUERY_FAILED"
   },
   "天白SC第2競技場": {
     "at": 1797421508,
@@ -18740,7 +18741,7 @@
     "state": "EVIDENCE"
   },
   "緑SC第1競技場": {
-    "at": 1797483357,
+    "at": 1797488250,
     "calendar": {
       "2027-01-06": {
         "09:00-12:00": {
@@ -19360,8 +19361,8 @@
       }
     },
     "error": "Error",
-    "failures": 1,
-    "start": "2027-02-16",
+    "failures": 2,
+    "start": "2027-02-15",
     "state": "QUERY_FAILED"
   },
   "露橋SC競技場": {
