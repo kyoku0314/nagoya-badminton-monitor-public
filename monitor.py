@@ -723,16 +723,25 @@ def main(*, snapshot_only=False):
     pair_value = next(iter(alternatives)) if "1" in first.joken_values and len(alternatives)==1 else None
     pair_enabled = os.environ.get("MONITOR_PAIR_QUERY", "YES") == "YES" and pair_value is not None
     groups = pair_query_dates(dates)
+    history = {}
     # Historical efficiency changes scheduling only, not confirmation.
     try:
         history = json.loads(Path("monitor_channel_health.json").read_text()).get("pair_efficiency", {})
+        if not isinstance(history, dict):
+            history = {}
+        def pair_gain(item):
+            if not 0 <= time.time() - item.get("timestamp", 0) <= 86400:
+                return 1
+            samples = item.get("samples", [item.get("confirmed_days", 1)])
+            if not isinstance(samples, list) or not samples or any(v not in (0, 1, 2) for v in samples):
+                return 1
+            return sum({2: 4, 1: 0, 0: -2}[v] for v in samples) / len(samples)
         def pair_rank(group):
             if len(group) != 2:
                 return 1
             item = history.get(group[0].isoformat() + "/" + group[1].isoformat(), {})
-            if not 0 <= time.time() - item.get("timestamp", 0) <= 1800:
-                return 1
-            return {2: 0, 1: 1, 0: 2}.get(item.get("confirmed_days"), 1)
+            gain = pair_gain(item)
+            return 0 if gain > 1 else (2 if gain < 0 else 1)
         # Maximum expected savings over non-overlapping adjacent pairs.
         # Unknown pairs are exploratory; known one-day pairs save no request.
         ordered = sorted(set(dates))
@@ -745,8 +754,7 @@ def main(*, snapshot_only=False):
                 other = ordered[i+1]
                 if other == day + dt.timedelta(days=1) and other.month == day.month:
                     item = history.get(day.isoformat()+"/"+other.isoformat(), {})
-                    fresh = 0 <= time.time()-item.get("timestamp", 0) <= 1800
-                    gain = {2: 4, 1: 0, 0: -2}.get(item.get("confirmed_days"), 1) if fresh else 1
+                    gain = pair_gain(item)
                     score, tail = best[i+2]
                     if score+gain >= best[i][0]:
                         best[i] = (score+gain, [(day, other)] + tail)
@@ -758,7 +766,8 @@ def main(*, snapshot_only=False):
         groups = pair_query_dates(dates)
     pair_map = {group[0]:group[1] for group in groups if len(group)==2} if pair_enabled else {}
     # Record pair efficiency only; never reuse historical vacancy results.
-    pair_efficiency = {}
+    eligible_keys = {d.isoformat()+"/"+(d+dt.timedelta(days=1)).isoformat() for d in dates if d+dt.timedelta(days=1) in dates and d.month == (d+dt.timedelta(days=1)).month}
+    pair_efficiency = {k:v for k,v in history.items() if k in eligible_keys and isinstance(v, dict) and isinstance(v.get("timestamp"), (int, float)) and 0 <= time.time()-v["timestamp"] <= 86400} if isinstance(history, dict) else {}
     pair_attempts = pair_confirmed = pair_failures = 0
     pair_browser_attempts = 0
     pair_unproductive = 0
@@ -892,8 +901,15 @@ def main(*, snapshot_only=False):
                               "row_count", page.text.count("No."),
                               "pagination_marker", any(v in compact_pair for v in ("次ページ", "次のページ", "次へ")),
                               "hidden_dates", sorted(page.result_dates), flush=True)
-                pair_efficiency[day.isoformat() + "/" + other.isoformat()] = {
-                    "confirmed_days": len(rows), "timestamp": int(time.time())}
+                pair_key = day.isoformat() + "/" + other.isoformat()
+                prior = pair_efficiency.get(pair_key, {})
+                samples = prior.get("samples", [prior["confirmed_days"]] if "confirmed_days" in prior else [])
+                if not isinstance(samples, list):
+                    samples = []
+                samples = [v for v in samples if v in (0, 1, 2)]
+                pair_efficiency[pair_key] = {
+                    "confirmed_days": len(rows), "timestamp": int(time.time()),
+                    "samples": (samples + [len(rows)])[-8:]}
                 for key, slots in rows.items():
                     attempted[key] = responded[key] = int(time.time())
                     verified_dates.add(key)
