@@ -723,6 +723,8 @@ def main(*, snapshot_only=False):
     pair_value = next(iter(alternatives)) if "1" in first.joken_values and len(alternatives)==1 else None
     pair_enabled = os.environ.get("MONITOR_PAIR_QUERY", "YES") == "YES" and pair_value is not None
     pair_map = {group[0]:group[1] for group in pair_query_dates(dates) if len(group)==2} if pair_enabled else {}
+    # Record pair efficiency only; never reuse historical vacancy results.
+    pair_efficiency = {}
     pair_attempts = pair_confirmed = pair_failures = 0
     pair_browser_attempts = 0
     pair_unproductive = 0
@@ -856,6 +858,8 @@ def main(*, snapshot_only=False):
                               "row_count", page.text.count("No."),
                               "pagination_marker", any(v in compact_pair for v in ("次ページ", "次のページ", "次へ")),
                               "hidden_dates", sorted(page.result_dates), flush=True)
+                pair_efficiency[day.isoformat() + "/" + other.isoformat()] = {
+                    "confirmed_days": len(rows), "timestamp": int(time.time())}
                 for key, slots in rows.items():
                     attempted[key] = responded[key] = int(time.time())
                     verified_dates.add(key)
@@ -1111,6 +1115,7 @@ def main(*, snapshot_only=False):
             "timestamp": int(time.time()), "http_errors": http_errors,
             "browser_errors": browser_errors, "browser_recovered": browser_recovered,
             "pair_browser_attempts": pair_browser_attempts,
+            "pair_efficiency": pair_efficiency,
             "confirmed": len(verified_dates), "planned": len(dates),
             "elapsed_seconds": elapsed}, sort_keys=True) + "\n")
     print("MONITOR_DIAGNOSTICS", json.dumps({
