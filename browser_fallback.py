@@ -117,6 +117,7 @@ class BrowserSession:
                 raise RuntimeError("Visible public query submit missing")
             # Use the actual submit control so the site's validation and
             # hidden label population execute before the POST.
+            print("MOBILE_BROWSER_QUERY_SUBMIT_ATTEMPT", flush=True)
             with page.expect_response(lambda response: response.request.method == "POST"
                     and response.url.split("?")[0].endswith("/sps04002"), timeout=limit(15000)) as pending:
                 submit.first.click(timeout=limit(12000))
