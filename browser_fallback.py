@@ -103,7 +103,7 @@ class BrowserSession:
                 })
             )""")
             print(f"Browser form selections: {selected}", flush=True)
-            for name in ("syumoku", "month", "day", "kyoyo1", "chiiki"):
+            for name in ("syumoku", "month", "day", "joken", "kyoyo1", "chiiki"):
                 if selected.get(name) != fields.get(name):
                     raise RuntimeError(f"Selection mismatch: {name}={selected.get(name)} expected {fields.get(name)}")
             submit = page.locator('form[name="user"] input[name="button"]')
