@@ -48,6 +48,24 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual(monitor.pair_query_dates([first,second,date(2027,2,28),date(2027,3,1)]),[(first,second),(date(2027,2,28),),(date(2027,3,1),)])
 
 
+    def test_pair_priority_and_missing_date(self):
+        import monitor
+        days = [date(2027,2,d) for d in (4,2,1,3,6,5)]
+        groups = monitor.pair_query_dates(days)
+        self.assertEqual(groups, [(date(2027,2,3),date(2027,2,4)),
+                                  (date(2027,2,1),date(2027,2,2)),
+                                  (date(2027,2,5),date(2027,2,6))])
+        page = monitor.Parser()
+        page.text = ["空き検索結果","バドミントン 全地域 希望日：02月05日とその翌日 供用区分1：全供用 供用区分2：－－",
+                     "No.","地域","天白区","施設","天白SC第1競技場","月日","2月5日","供用区分","18:00-21:00"]
+        rows = monitor.parse_pair_results(page,date(2027,2,5),date(2027,2,6),whole=True)
+        self.assertEqual(set(rows), {"2027-02-05"})
+        self.assertNotIn("2027-02-06", rows)
+        page.text[9] = "2月6日"
+        page.text[-1] = "09:00-12:00"
+        rows = monitor.parse_pair_results(page,date(2027,2,5),date(2027,2,6),whole=True)
+        self.assertEqual(rows["2027-02-06"][0]["time"],"09:00-12:00")
+
     def test_booking_script_imports(self):
         # Match Python's script startup: booking/ is first, and booking.py is
         # a module, so importing booking.site_calendar fails in this layout.
