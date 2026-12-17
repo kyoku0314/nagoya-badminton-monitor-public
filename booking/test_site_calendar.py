@@ -182,17 +182,17 @@ class CalendarTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             try:
                 os.chdir(tmp)
-                old = {"old": {"date":"2027-02-02","area":"東区","venue":"東SC","time":"18:00-21:00"}}
+                old = {"old": {"date":"2027-02-01","area":"東区","venue":"東SC","time":"18:00-21:00"}}
                 Path("seen.json").write_text(json.dumps(old))
                 with patch("socket.socket", side_effect=AssertionError("network prohibited")), patch.object(monitor,"BrowserSession",side_effect=AssertionError("browser prohibited")), patch.object(monitor.dt, "datetime", Clock), patch.object(monitor.time,"time", return_value=t), patch.object(monitor.time,"monotonic",side_effect=lambda: monitor.SCAN_BUDGET_SECONDS+1 if len(calls)>=2 else 0), patch.object(monitor.time,"sleep"), patch.object(monitor,"fetch",side_effect=fake_fetch), patch.object(monitor,"send_discord",return_value=True), patch.dict(os.environ,{"DISCORD_WEBHOOK_URL":"test","PUBLIC_VACANCY_EXPORT":"NO","BOOKING_SHARED_TEST":"NO"}):
                     with self.assertRaisesRegex(RuntimeError, "Incomplete full-range scan"):
                         monitor.main()
-                self.assertEqual(calls,[("02","01"),("02","02")])
-                self.assertEqual(set(json.loads(Path("monitor_attempts_run.json").read_text())),{"2027-02-01","2027-02-02"})
-                self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),["2027-02-01"])
+                self.assertEqual(calls,[("12","16"),("02","01")])
+                self.assertEqual(set(json.loads(Path("monitor_attempts_run.json").read_text())),{"2026-12-16","2027-02-01"})
+                self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),["2026-12-16"])
                 self.assertEqual(set(json.loads(Path("monitor_responses_run.json").read_text())),
-                                 {"2027-02-01","2027-02-02"})
-                self.assertEqual(json.loads(Path("failed_dates.json").read_text()),["2027-02-02"])
+                                 {"2026-12-16","2027-02-01"})
+                self.assertEqual(json.loads(Path("failed_dates.json").read_text()),["2027-02-01"])
                 self.assertEqual(json.loads(Path("seen.json").read_text()),old)
             finally:
                 os.chdir(original)
@@ -242,10 +242,10 @@ class CalendarTests(unittest.TestCase):
                 with patch("socket.socket",side_effect=AssertionError("network prohibited")), patch.object(monitor,"BrowserSession",return_value=browser), patch.object(monitor.dt,"datetime",Clock), patch.object(monitor.time,"time",return_value=t), patch.object(monitor.time,"monotonic",return_value=100), patch.object(monitor.time,"sleep"), patch.object(monitor,"fetch",side_effect=fake_fetch), patch.object(monitor,"send_discord",return_value=True), patch.dict(os.environ,{"DISCORD_WEBHOOK_URL":"test","PUBLIC_VACANCY_EXPORT":"NO","BOOKING_SHARED_TEST":"NO"}):
                     with self.assertRaisesRegex(RuntimeError,"No confirmed"):
                         monitor.main()
-                self.assertEqual(calls,[("02","01"),("02","02")])
+                self.assertEqual(calls,[("12","16"),("02","01")])
                 self.assertEqual(browser.query.call_count,2)
                 self.assertTrue(home_calls)
-                self.assertEqual(set(json.loads(Path("monitor_attempts_run.json").read_text())),{"2027-02-01","2027-02-02"})
+                self.assertEqual(set(json.loads(Path("monitor_attempts_run.json").read_text())),{"2026-12-16","2027-02-01"})
                 self.assertEqual(json.loads(Path("monitor_responses_run.json").read_text()),{})
                 self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),[])
             finally:
