@@ -17589,7 +17589,7 @@
     "state": "QUERY_FAILED"
   },
   "昭和SC第1競技場": {
-    "at": 1797500909,
+    "at": 1797513374,
     "calendar": {
       "2026-12-18": {
         "09:00-12:00": {
@@ -18846,9 +18846,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-01-11",
-    "state": "EVIDENCE"
+    "error": "TimeoutError",
+    "failures": 1,
+    "start": "2026-12-18",
+    "state": "QUERY_FAILED"
   },
   "昭和SC第2競技場": {
     "at": 1797507489,
