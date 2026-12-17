@@ -67,7 +67,7 @@ def classify(attempted,responded,verified,found,ambiguous,outside,mobile_open,
              wide_attempted,desktop_state,desktop_info,today,now):
     """Produce exactly one reason per attempted date; never change verified."""
     matching={v.get("date") for v in found.values()}
-    desk=_desktop_by_day(ambiguous,desktop_state,desktop_info,today,now)
+    desk=_desktop_by_day(set(attempted)-set(verified)-set(outside),desktop_state,desktop_info,today,now)
     output={}
     rank={"AVAILABLE":0,"NO_VACANCY":1,"UNPUBLISHED":2,"UNAVAILABLE_MARK":3}
     for day,stamp in sorted(attempted.items()):
@@ -77,7 +77,7 @@ def classify(attempted,responded,verified,found,ambiguous,outside,mobile_open,
             reason="confirmed_matching" if day in matching else "confirmed_empty"
         elif day in outside:
             reason="outside_range"
-        elif day in ambiguous:
+        elif day in ambiguous or desk.get(day):
             current=sorted((r for r in desk.get(day,[]) if r[0]=="desktop_current"),key=lambda r:rank[r[1]])
             cached=sorted((r for r in desk.get(day,[]) if r[0]=="desktop_cache"),key=lambda r:rank[r[1]])
             if current and current[0][1]=="AVAILABLE":
