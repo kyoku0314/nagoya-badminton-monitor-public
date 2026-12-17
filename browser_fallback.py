@@ -112,11 +112,18 @@ class BrowserSession:
             for name in ("syumoku", "month", "day", "joken", "kyoyo1", "chiiki"):
                 if selected.get(name) != fields.get(name):
                     raise RuntimeError(f"Selection mismatch: {name}={selected.get(name)} expected {fields.get(name)}")
-            submit = page.locator('form[name="user"] input[name="button"]')
-            if submit.count():
+            submit = page.locator('input[name="button"], button[name="button"]').filter(visible=True)
+            if not submit.count():
+                raise RuntimeError("Visible public query submit missing")
+            # Use the actual submit control so the site's validation and
+            # hidden label population execute before the POST.
+            with page.expect_response(lambda response: response.request.method == "POST"
+                    and response.url.split("?")[0].endswith("/sps04002"), timeout=limit(15000)) as pending:
                 submit.first.click(timeout=limit(12000))
-            else:
-                page.evaluate("""() => document.forms['user'].submit()""")
+            response = pending.value
+            print("BROWSER_QUERY_RESPONSE", response.status, flush=True)
+            if response.status != 200:
+                raise RuntimeError(f"Public query HTTP {response.status}")
             # A click can trigger a delayed navigation. Wait for the actual
             # results marker, not merely the previous page's load state.
             page.get_by_text("空き検索結果", exact=False).first.wait_for(
