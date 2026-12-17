@@ -61,7 +61,7 @@ class CalendarTests(unittest.TestCase):
         rows = monitor.parse_pair_results(page,date(2027,2,5),date(2027,2,6),whole=True)
         self.assertEqual(set(rows), {"2027-02-05"})
         self.assertNotIn("2027-02-06", rows)
-        page.text[9] = "2月6日"
+        page.text[page.text.index("月日") + 1] = "2月6日"
         page.text[-1] = "09:00-12:00"
         rows = monitor.parse_pair_results(page,date(2027,2,5),date(2027,2,6),whole=True)
         self.assertEqual(rows["2027-02-06"][0]["time"],"09:00-12:00")
