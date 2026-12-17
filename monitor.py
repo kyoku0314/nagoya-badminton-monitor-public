@@ -747,7 +747,10 @@ def main(*, snapshot_only=False):
                 break
             print("Public query circuit half-open; resuming scan", flush=True)
         other = pair_map.get(day) if day not in deferred_pair_singles else None
-        pair_http = time.monotonic() >= http_until
+        # Reuse a proven browser session rather than reopening HTTP during
+        # its recovery window. HTTP remains available when browser cools down.
+        prefer_browser = browser_session is not None and browser_streak == 0 and pair_browser_attempts > 0
+        pair_http = time.monotonic() >= http_until and not (prefer_browser and time.monotonic() >= browser_until)
         pair_browser = not pair_http and time.monotonic() >= browser_until
         if (time.monotonic() >= pair_resume_at and other is not None and other.isoformat() not in verified_dates
                 and (pair_http or pair_browser) and budget_left(35 if not http_ready or pair_browser else 25)):
@@ -787,7 +790,13 @@ def main(*, snapshot_only=False):
                     # The official empty response may echo only the first date.
                     # Neither date is confirmed; both retain single-day fallback.
                     rows = {}
-                    print("PAIR_QUERY_COMPOUND_EMPTY",day,other,flush=True)
+                    # Only an explicit two-day scope, with both dates offered,
+                    # qualifies for the user's compound-empty policy.
+                    expected = rf"バドミントン全地域希望日:0?{day.month}月0?{day.day}日(?:とその翌日|及びその翌日)供用区分1:全供用供用区分2:[−ー–—-]{{2}}"
+                    if (re.search(expected, compact_pair) and day.month in first.months
+                            and day in dates and other in dates):
+                        rows = {day.isoformat(): [], other.isoformat(): []}
+                    print("PAIR_QUERY_COMPOUND_EMPTY",day,other,"confirmed",sorted(rows),flush=True)
                 else:
                     rows = parse_pair_results(page, day, other, whole=whole)
                 for key, slots in rows.items():
