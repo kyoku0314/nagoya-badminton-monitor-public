@@ -152,7 +152,8 @@ def pair_query_dates(days):
     """Pair only consecutive eligible dates within the same month."""
     remaining = set(days)
     pairs = []
-    for day in days:
+    priority = {day: i for i, day in enumerate(days)}
+    for day in sorted(remaining):
         if day not in remaining:
             continue
         remaining.remove(day)
@@ -162,7 +163,7 @@ def pair_query_dates(days):
             pairs.append((day, following))
         else:
             pairs.append((day,))
-    return pairs
+    return sorted(pairs, key=lambda group: min(priority[d] for d in group))
 
 
 def parse_pair_results(page, first, second, *, whole):
@@ -646,7 +647,8 @@ def main(*, snapshot_only=False):
     pair_attempts = pair_confirmed = pair_failures = 0
     print("PAIR_QUERY_ENABLED", pair_enabled, "eligible_pairs",len(pair_map),flush=True)
 
-    for day in dates:
+    scan_order = [d for group in pair_query_dates(dates) for d in group] if pair_enabled else dates
+    for day in scan_order:
         if day.isoformat() in verified_dates:
             continue
         if not budget_left(25):
@@ -673,7 +675,8 @@ def main(*, snapshot_only=False):
         if (other is not None and other.isoformat() not in verified_dates and http_ready
                 and time.monotonic() >= http_until and budget_left(45)):
             pair_attempts += 1
-            whole = all_day_monitor(day) or all_day_monitor(other)
+            whole = True  # Filter each returned date independently after all-day search.
+            page = Parser()
             try:
                 payload = requested(day, whole)
                 payload["joken"] = pair_value
@@ -704,10 +707,16 @@ def main(*, snapshot_only=False):
                     print("PAIR_QUERY_EMPTY_FALLBACK",day,other,flush=True)
                 http_streak = 0
                 http_until = 0
+                pair_failures = 0
             except (*NETWORK_ERRORS, ValueError, RuntimeError) as exc:
-                pair_failures += 1
-                if not isinstance(exc, ValueError):
+                if isinstance(exc, ValueError):
+                    pair_failures += 1
+                else:
                     http_ready = False
+                    http_errors += 1
+                    http_streak += 1
+                    if http_streak >= 2:
+                        http_until = time.monotonic() + channel_cooldown(http_streak)
                 print("PAIR_QUERY_FALLBACK",day,other,type(exc).__name__,str(exc) if isinstance(exc, ValueError) else "transport",flush=True)
                 if isinstance(exc, ValueError):
                     # Public response metadata only; never log hidden tokens or cookies.
