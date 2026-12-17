@@ -2621,7 +2621,7 @@
     "state": "EVIDENCE"
   },
   "北SC第1競技場": {
-    "at": 1797475635,
+    "at": 1797483865,
     "calendar": {
       "2027-01-06": {
         "09:00-12:00": {
@@ -3240,9 +3240,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-02-10",
-    "state": "EVIDENCE"
+    "error": "Error",
+    "failures": 1,
+    "start": "2027-01-20",
+    "state": "QUERY_FAILED"
   },
   "千種SC第1競技場": {
     "at": 1797471372,
@@ -5263,7 +5264,7 @@
     "state": "EVIDENCE"
   },
   "名東SC第2競技場": {
-    "at": 1797474472,
+    "at": 1797483865,
     "calendar": {
       "2027-01-09": {
         "09:00-12:00": {
@@ -5882,9 +5883,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-02-10",
-    "state": "EVIDENCE"
+    "error": "Error",
+    "failures": 1,
+    "start": "2027-01-23",
+    "state": "QUERY_FAILED"
   },
   "天白SC第1競技場": {
     "at": 1797483357,
@@ -13086,7 +13088,7 @@
     "state": "EVIDENCE"
   },
   "昭和SC第2競技場": {
-    "at": 1797402426,
+    "at": 1797483864,
     "calendar": {
       "2026-12-19": {
         "09:00-12:00": {
@@ -14321,9 +14323,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-02-10",
-    "state": "EVIDENCE"
+    "error": "Error",
+    "failures": 1,
+    "start": "2027-01-06",
+    "state": "QUERY_FAILED"
   },
   "東SC第1競技場": {
     "at": 1797480319,
