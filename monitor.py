@@ -653,7 +653,11 @@ def main(*, snapshot_only=False):
     pair_browser_attempts = 0
     print("PAIR_QUERY_ENABLED", pair_enabled, "eligible_pairs",len(pair_map),flush=True)
 
-    scan_order = [d for group in pair_query_dates(dates) for d in group] if pair_enabled else dates
+    # Today's availability must not be displaced by historical gap priority.
+    scan_order = [d for group in pair_query_dates(dates) for d in group] if pair_enabled else list(dates)
+    if now.date() in scan_order:
+        scan_order.remove(now.date())
+        scan_order.insert(0, now.date())
     for day in scan_order:
         if day.isoformat() in verified_dates:
             continue
@@ -771,9 +775,18 @@ def main(*, snapshot_only=False):
                         key=lambda d:(d.isoformat() in attempted,d))
     retried = 0
     retry_success = 0
-    for day in unresolved[:MAX_FINAL_RETRIES]:
-        if not budget_left(35) or time.monotonic() < min(http_until, browser_until):
+    untouched_count = sum(d.isoformat() not in attempted for d in unresolved)
+    for day in unresolved[:untouched_count + MAX_FINAL_RETRIES]:
+        if not budget_left(35):
             break
+        pause = max(0, min(http_until, browser_until)-time.monotonic())
+        if pause:
+            if day.isoformat() in attempted or not budget_left(pause+BROWSER_QUERY_SECONDS+10):
+                break
+            print("FINAL_UNTOUCHED_RECOVERY_WAIT",day,round(pause,1),flush=True)
+            time.sleep(pause+0.05)
+            if time.monotonic() < min(http_until, browser_until):
+                break
         retried += 1
         result = query(day)
         record(day, result)
@@ -826,7 +839,7 @@ def main(*, snapshot_only=False):
     # Independent public desktop evidence is strictly supplemental. It cannot
     # advance full-city verification, erase seen slots, or authorize booking.
     desktop_targets = set(ambiguous) | {d.isoformat() for d in dates if d.isoformat() not in responded}
-    if desktop_enabled and desktop_targets and budget_left(75 if any(d.isoformat() not in responded for d in dates) else 40):
+    if desktop_enabled and desktop_targets and all(d.isoformat() in attempted for d in dates) and budget_left(75 if any(d.isoformat() not in responded for d in dates) else 40):
         try:
             from monitor_desktop import run as desktop_probe
             desktop_info = desktop_probe(desktop_targets, previous, now.date(), deadline-(45 if any(d.isoformat() not in responded for d in dates) else 10),
