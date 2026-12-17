@@ -5,7 +5,7 @@ import subprocess
 import time
 from pathlib import Path
 
-FILES = ("seen.json", "failed_dates.json", "monitor_date_progress.json", "monitor_date_success.json", "monitor_date_response.json", "monitor_desktop_probe.json", "monitor_date_evidence.json")
+FILES = ("seen.json", "failed_dates.json", "monitor_date_progress.json", "monitor_date_success.json", "monitor_date_response.json", "monitor_desktop_probe.json", "monitor_date_evidence.json", "monitor_channel_health.json")
 
 def git(*args, check=True):
     return subprocess.run(["git", *args], check=check, text=True, capture_output=True)
@@ -30,6 +30,8 @@ def main():
         print("No completed scan to persist")
         return
     attempted = json.loads(attempt_file.read_text())
+    health_path = Path("monitor_channel_health_run.json")
+    health_run = json.loads(health_path.read_text()) if health_path.exists() else {}
     response_file = Path("monitor_responses_run.json")
     responses = json.loads(response_file.read_text()) if response_file.exists() else {}
     if not isinstance(responses, dict):
@@ -78,7 +80,11 @@ def main():
         merged_failed = sorted(((set(remote_failed) | (set(local_failed) & current)) - verified) & allowed)
         progress.update({day: attempted[day] for day in current})
         progress = {day: stamp for day, stamp in progress.items() if day in allowed}
+        health = read_remote("monitor_channel_health.json")
+        if health_run.get("timestamp", 0) > health.get("timestamp", 0):
+            health = health_run
         git("reset", "--hard", "origin/main")
+        Path("monitor_channel_health.json").write_text(json.dumps(health, sort_keys=True, indent=2) + "\n")
         Path("seen.json").write_text(json.dumps(merged_seen, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         Path("failed_dates.json").write_text(json.dumps(merged_failed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         Path("monitor_date_progress.json").write_text(json.dumps(progress, sort_keys=True, indent=2) + "\n")
