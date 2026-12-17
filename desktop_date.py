@@ -80,7 +80,11 @@ class DesktopDateSession:
             for name,label in (("syumoku","バドミントン"),("kyoyo1","全供用" if whole else "夜間"),("chiiki","全地域")):
                 el=p.locator(f'select[name="{name}"]').filter(visible=True)
                 if el.count()!=1: raise ValueError("Desktop select missing "+name)
-                el.select_option(label=label,timeout=limit(3000))
+                options=el.locator("option").evaluate_all("(es)=>es.map(e=>({v:e.value,t:e.textContent}))")
+                matches=[o["v"] for o in options if norm(o["t"])==label]
+                print("DESKTOP_DATE_OPTIONS",name,options,flush=True)
+                if len(matches)!=1: raise ValueError("Desktop option not uniquely verified: "+name+" "+label)
+                el.select_option(value=matches[0],timeout=limit(3000))
             for name,value in (("month",day.month),("day",day.day)):
                 el=p.locator(f'select[name="{name}"]').filter(visible=True)
                 options=el.locator("option").evaluate_all("(es)=>es.map(e=>e.value)")
