@@ -12,40 +12,55 @@ RESULT="https://www.net.city.nagoya.jp/cgi-bin/sp04002"
 def norm(s):
     return "".join(unicodedata.normalize("NFKC",s).split())
 
-def parse_desktop(body, tables, day, whole):
+def parse_desktop_dates(body,tables,day,whole,*,pair=False):
+    import datetime as dt
     compact=norm(body)
     slot="全供用" if whole else "夜間"
+    expected=[day,day+dt.timedelta(days=1)] if pair else [day]
     if "空き検索結果" not in compact or "サービス時間外" in compact:
         raise ValueError("Desktop result marker missing")
-    if not re.search(r"希望日[:：]?0?"+str(day.month)+r"月0?"+str(day.day)+r"日",compact):
-        raise ValueError("Desktop date not echoed")
-    if "バドミントン" not in compact or "全地域" not in compact or not re.search("供用区分1[:：]?"+slot,compact):
+    header=r"希望日[:：]?0?"+str(day.month)+r"月0?"+str(day.day)+r"日"+("とその翌日" if pair else "(?!とその翌日)")
+    if not re.search(header,compact) or "バドミントン全地域" not in compact or not re.search("供用区分1[:：]?"+slot,compact):
         raise ValueError("Desktop query scope not echoed")
-    if re.search(r"翌日|次ページ|次へ|次のページ",compact):
-        raise ValueError("Desktop result may span dates or pages")
-    if "空き施設がないか、空き照会可能期間外です" in compact:
-        return []
-    rows=[]
+    if re.search(r"次ページ|次へ|次のページ",compact):
+        raise ValueError("Desktop result may span pages")
+    result={d:[] for d in expected}
+    empty="空き施設がないか、空き照会可能期間外です" in compact
+    found_table=False
     for table in tables:
         header=None
         for row in table:
             cells=[norm(x) for x in row]
-            if all(any(label in x for x in cells) for label in ("施設","地域","供用区分")):
-                header=[next(i for i,x in enumerate(cells) if label in x) for label in ("施設","地域","供用区分")]
+            labels=("No.","地域","施設","月日","供用区分")
+            if all(x in cells for x in labels):
+                if found_table: raise ValueError("Multiple desktop result tables")
+                found_table=True
+                header=[cells.index(x) for x in labels]
                 continue
-            if header is None or len(cells)<=max(header):
-                continue
-            venue,area,period=[cells[i] for i in header]
-            m=re.search(r"(\d{1,2}):(\d{2})[-−ー~～〜–—](\d{1,2}):(\d{2})",period)
-            if not m or not venue or not area:
-                raise ValueError("Desktop incomplete row")
-            h,mi,j,n=map(int,m.groups())
+            if header is None: continue
+            if not any(cells): continue
+            if len(cells)<=max(header): raise ValueError("Incomplete desktop row")
+            number,area,venue,date,period=[cells[i] for i in header]
+            m=re.fullmatch(r"(\d{1,2})月(\d{1,2})日",date)
+            matches=[d for d in expected if m and (d.month,d.day)==tuple(map(int,m.groups()))]
+            t=re.search(r"(\d{1,2}):(\d{2})[-−ー~～〜–—](\d{1,2}):(\d{2})",period)
+            if len(matches)!=1 or not number.isdigit() or not area or not venue or not t:
+                raise ValueError("Desktop row date or fields invalid")
+            h,mi,j,n=map(int,t.groups())
             if not (0<=h<24 and 0<=j<=24 and 0<=mi<60 and 0<=n<60 and h*60+mi<j*60+n and (j<24 or n==0)):
                 raise ValueError("Desktop invalid time")
-            rows.extend(["No.","施設",venue,"地域",area,"供用区分",f"{h:02}:{mi:02}-{j:02}:{n:02}"])
-    if not rows:
+            result[matches[0]].extend(["No.","施設",venue,"地域",area,"供用区分",f"{h:02}:{mi:02}-{j:02}:{n:02}"])
+    if empty:
+        if found_table: raise ValueError("Conflicting desktop empty and table")
+        # A compound empty response does not establish both dates independently.
+        return {} if pair else result
+    if not found_table or not any(result.values()):
         raise ValueError("Desktop result table unrecognized")
-    return rows
+    # Dates absent from a pair response require independent confirmation.
+    return {d:rows for d,rows in result.items() if rows}
+
+def parse_desktop(body,tables,day,whole):
+    return parse_desktop_dates(body,tables,day,whole)[day]
 
 class DesktopDateSession:
     def __init__(self):
@@ -115,8 +130,7 @@ class DesktopDateSession:
             if evidence:
                 self.home_first=False
                 return {"body":body,"tables":tables,"html":p.content(),"pair":pair}
-            if pair: raise ValueError("Pair result parser not yet verified")
-            rows=parse_desktop(body,tables,day,whole)
+            rows=parse_desktop_dates(body,tables,day,whole,pair=True) if pair else parse_desktop(body,tables,day,whole)
             self.home_first=False
             return rows
         except Exception:
