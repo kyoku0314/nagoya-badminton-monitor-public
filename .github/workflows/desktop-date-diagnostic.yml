@@ -71,9 +71,26 @@ jobs:
               link.click(timeout=8000)
               p.wait_for_url(ENTRY,timeout=15000)
               form=p.locator('form[name="user"]')
+              form.wait_for(state="attached",timeout=10000)
+              print("DESKTOP_FORM_READY",p.url,p.title(),flush=True)
               for k,v in {"syumoku":"024","month":day.strftime("%m"),"day":day.strftime("%d"),"kyoyo1":"07","kyoyo2":"00","chiiki":"20"}.items():
-                  form.locator('select[name="'+k+'"]').select_option(value=v,timeout=3000)
-              form.locator('input[name="joken"][value="1"]').check(timeout=3000)
+                  el=form.locator('select[name="'+k+'"]')
+                  print("DESKTOP_SELECT_START",k,v,el.count(),flush=True)
+                  if el.count()!=1: raise ValueError("Select missing "+k)
+                  opts=el.evaluate("(e)=>Array.from(e.options).map(o=>o.value)")
+                  if v not in opts: raise ValueError("Option missing "+k+" "+str(opts))
+                  try:
+                      el.select_option(value=v,timeout=1500)
+                  except Exception as exc:
+                      print("DESKTOP_SELECT_JS_FALLBACK",k,type(exc).__name__,flush=True)
+                      el.evaluate("(e,v)=>{e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}",v)
+                  if el.input_value()!=v: raise ValueError("Select verification failed "+k)
+                  print("DESKTOP_SELECT_OK",k,v,flush=True)
+              radio=form.locator('input[name="joken"][value="1"]')
+              if radio.count()!=1: raise ValueError("Single day radio missing")
+              radio.evaluate("(e)=>{e.checked=true;e.dispatchEvent(new Event('change',{bubbles:true}));}")
+              if not radio.is_checked(): raise ValueError("Single day radio not checked")
+              print("DESKTOP_FORM_VALUES_VERIFIED",flush=True)
               with p.expect_request(lambda r:r.url==RESULT and r.method=="POST",timeout=15000) as req:
                   form.locator('input[type="submit"][value="照会"]').click(timeout=5000)
               raw=req.value.post_data_buffer or b""
