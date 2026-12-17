@@ -311,40 +311,52 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None):
     targets=set(ambiguous)&allowed
     state=load_state()
     reused=cache_stats(targets,state,today,now)
-    target = plan(targets,previous,state,today,now)
-    if not target:
+    attempts = {}
+    results = []
+    for index in range(3):
+        if index and deadline-time.monotonic()<PROBE_SECONDS+5:
+            break
+        now=int(time.time())
+        target=plan(targets,previous,state,today,now)
+        if not target:
+            break
+        venue,start,window = target
+        # Cache all verified cells returned within the actual policy-approved 14-day
+        # window, not just the subset that happened to be ambiguous this run.
+        full_window={d for d in allowed if _date_key(d) and start<=dt.date.fromisoformat(d)<start+dt.timedelta(days=14)}
+        prior = state.get(venue,{})
+        failures = prior.get("failures",0)
+        failures = failures if type(failures) is int and failures >= 0 else 0
+        info = {"at":now,"start":start.isoformat(),"state":"QUERY_FAILED","dates":{},
+                "failures":min(1000,failures+1)}
+        attempts[venue] = info
+        def write():
+            RUN_STATE.write_text(json.dumps(attempts,ensure_ascii=False,indent=2)+"\n")
+        # Persist the attempt before networking for safe cross-run cooldown.
+        write()
+        try:
+            selected,cells = query_calendar(venue,start,min(deadline,time.monotonic()+PROBE_SECONDS))
+            info["dates"] = summarize(cells,selected,full_window)
+            info["state"] = "EVIDENCE" if info["dates"] else "NO_EXACT_EVIDENCE"
+            if info["dates"]:
+                info["failures"] = 0
+        except Exception as exc:
+            info["error"] = type(exc).__name__
+        write()
+        target_dates={d:slots for d,slots in info["dates"].items() if d in targets}
+        print("DESKTOP_MONITOR_PROBE",json.dumps({"venue":venue,**info,"reused":reused,
+                "target_dates":len(target_dates),"extra_cached_dates":len(info["dates"])-len(target_dates)},ensure_ascii=False),flush=True)
+        # Only current target dates appear as supplemental vacancy alerts, to avoid
+        # duplicating the normal mobile report. Extra dates remain cache evidence.
+        results.append({"venue":venue,**info,"dates":target_dates,"comparison_dates":info["dates"],
+                "cached_dates":len(info["dates"]),"reused":reused})
+        state=merge_state(state,{venue:info},now)
+    if not results:
         if reused["slots"]:
             return {"venue":"多个场馆","state":"CACHE_ONLY","dates":{},"reused":reused}
         return None
-    venue,start,window = target
-    # Cache all verified cells returned within the actual policy-approved 14-day
-    # window, not just the subset that happened to be ambiguous this run.
-    full_window={d for d in allowed if _date_key(d) and start<=dt.date.fromisoformat(d)<start+dt.timedelta(days=14)}
-    prior = state.get(venue,{})
-    failures = prior.get("failures",0)
-    failures = failures if type(failures) is int and failures >= 0 else 0
-    info = {"at":now,"start":start.isoformat(),"state":"QUERY_FAILED","dates":{},
-            "failures":min(1000,failures+1)}
-    def write():
-        RUN_STATE.write_text(json.dumps({venue:info},ensure_ascii=False,indent=2)+"\n")
-    # Persist the attempt before networking for safe cross-run cooldown.
-    write()
-    try:
-        selected,cells = query_calendar(venue,start,min(deadline,time.monotonic()+PROBE_SECONDS))
-        info["dates"] = summarize(cells,selected,full_window)
-        info["state"] = "EVIDENCE" if info["dates"] else "NO_EXACT_EVIDENCE"
-        if info["dates"]:
-            info["failures"] = 0
-    except Exception as exc:
-        info["error"] = type(exc).__name__
-    write()
-    target_dates={d:slots for d,slots in info["dates"].items() if d in targets}
-    print("DESKTOP_MONITOR_PROBE",json.dumps({"venue":venue,**info,"reused":reused,
-            "target_dates":len(target_dates),"extra_cached_dates":len(info["dates"])-len(target_dates)},ensure_ascii=False),flush=True)
-    # Only current target dates appear as supplemental vacancy alerts, to avoid
-    # duplicating the normal mobile report. Extra dates remain cache evidence.
-    return {"venue":venue,**info,"dates":target_dates,"comparison_dates":info["dates"],
-            "cached_dates":len(info["dates"]),"reused":reused}
+    primary=next((v for v in results if v["state"]=="EVIDENCE"),results[0])
+    return {**primary,"probes":results}
 
 def report(info):
     if not info:
