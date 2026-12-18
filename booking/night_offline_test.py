@@ -57,6 +57,7 @@ def slot_regression():
     assert desktop_probe_allowed(restored,today,mizuho,night,11800)
     assert desktop_probe_allowed(restored,today,mizuho,morning,11799)
     assert not desktop_probe_allowed(restored,today,"天白SC第2競技場",night,20000)
+    assert not desktop_probe_allowed(restored,today,"天白SC第2競技場",morning,20000)
     print("PASS slot-specific independent gap planning, dynamic ordering, day-6 renewal, conflict and persisted cooldown")
 
 
@@ -120,11 +121,80 @@ def public_exact_regression():
         def result():
             return next(r for r in probe.slot_report(day,venue,[row],"0702",cells) if r["slot"]==slot)
         assert result()["state"]=="PUBLIC_DUAL_MATCH"
+        from mobile_bridge import current_public_probe
+        today=now.date().isoformat()
+        active=[{"row":row,"source":"sps04002","observed":today}]
+        snap={"k":dict(date=day,venue=venue,time=slot)}
+        raw=json.dumps(["|".join((day,venue,slot))])
+        def candidate(cov, anchors=(), requested=raw, days=(day,), mobile=active):
+            return current_public_probe(today,snap,requested,mobile,anchors,{},[("0702",venue)],
+                                        days,cov,now.timestamp())
+        assert candidate({})==((day,venue,slot),("0702","05"))
+        assert not candidate({},requested='[]')
+        assert not candidate({},days=[])
+        assert not candidate({},mobile=[])
+        assert not candidate({},mobile=[dict(active[0],observed="2026-12-17")])
+        assert not candidate({},anchors=[["0702",day,slot,"02"]])
+        prior=dict(sport="024",date=day,venue=venue,observed=now.isoformat(),mobile_rows=[row],
+                   booking_authorized=False,desktop_state="EXACT_CALENDAR",desktop_facility="0702",
+                   slots=json.loads(json.dumps([result()])))
+        existing=[["0702",day,"15:00-18:00","11"]]
+        cov={}
+        merged=probe.import_previous(prior,venue,now,cov,existing,active)
+        assert merged==existing+[["0702",day,slot,"05"]]
+        assert not candidate(cov) and not candidate({},anchors=merged)
+        assert probe.import_previous(prior,venue,now,cov,merged,active)==merged
+        assert probe.import_previous(prior,venue,now,{},existing,[])==existing
+        assert probe.import_previous(dict(prior,booking_authorized=True),venue,now,{},existing,active)==existing
+        assert probe.import_previous(prior,venue,now+timedelta(days=1),{},existing,active)==existing
+        assert "count" not in json.dumps(cov)
         form["kyocd"]="02"
         assert result()["state"]=="PUBLIC_CONFLICT"
         cells.clear()
         assert result()["state"]=="MOBILE_ONLY"
     print("PASS current exact night probe, stale rejection, no inference and conflicts")
+
+
+def supplemental_calendar_regression():
+    """Run the real supplemental path through reconciliation with offline pages."""
+    import menu_identity, public_identity, mobile_bridge, identity_reconcile
+    from unittest.mock import MagicMock
+    from contextlib import chdir, ExitStack
+    from site_calendar import JST, query_days
+    now=datetime.now(JST)
+    day,extra=[d.isoformat() for d in query_days(now,lead=3)[:2]]
+    venue,slot="昭和SC第1競技場","18:00-21:00"
+    history={(day,venue,slot):1}
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp), ExitStack() as stack:
+        pw=MagicMock()
+        page=pw.return_value.__enter__.return_value.chromium.launch.return_value.new_context.return_value.new_page.return_value
+        page.expect_navigation.return_value.__enter__.return_value.value.status=200
+        page.locator.return_value.locator.return_value.input_value.return_value="024"
+        page.locator.return_value.locator.return_value.evaluate_all.side_effect=[
+                item for d in (day,extra)
+                for item in ([{"value":"1501","label":venue,"disabled":False}],[d[5:7]])]
+        page.content.return_value="<html></html>"
+        page.expect_navigation.return_value.__enter__.return_value.value.text.return_value=""
+        page.screenshot.return_value=b""
+        page.evaluate.return_value={}
+        page.locator.return_value.inner_text.return_value=""
+        stack.enter_context(patch("socket.socket",side_effect=AssertionError("network prohibited")))
+        stack.enter_context(patch.object(menu_identity,"sync_playwright",pw))
+        stack.enter_context(patch.object(menu_identity,"matrix_cells",side_effect=lambda p,d,h:{
+            (d,slot):{"status":"NO_VACANCY","count":0}}))
+        stack.enter_context(patch.object(public_identity,"extract",return_value=[]))
+        stack.enter_context(patch.object(mobile_bridge,"cached_collect",return_value=[]))
+        stack.enter_context(patch.object(identity_reconcile,"supplement_plan",return_value=[(extra,slot)]))
+        stack.enter_context(patch.object(menu_identity,"read_history_retry",return_value=history))
+        stack.enter_context(patch.object(menu_identity,"notify"))
+        stack.enter_context(patch.dict(os.environ,{"NIGHT_AUTO_TARGETS":"","SIMULATE_FINAL_HISTORY_TIMEOUT":"NO"}))
+        assert menu_identity.targeted(history,{"venues":[]},set())==(0,1)
+        result=json.loads(Path("public_target_identity.json").read_text())
+        assert len(result)==1 and result[0]["status"]=="NO_VACANCY",result
+        assert not result[0]["booking_authorized"] and not result[0]["booking_identity_verified"]
+        assert page.goto.call_count==2
+        assert not json.loads(Path("public_verified_history.json").read_text())
+    print("PASS Showa supplemental date list cannot replace slot conflict checks")
 
 
 def mizuho_pilot_regression():
@@ -160,6 +230,7 @@ def main():
     print("PASS full historical catalog audit and expiration safety")
     slot_regression()
     public_exact_regression()
+    supplemental_calendar_regression()
     mizuho_pilot_regression()
     targeted_reuse_regression()
     now=datetime(2026,12,8,1,tzinfo=timezone.utc)

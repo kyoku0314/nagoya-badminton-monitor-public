@@ -20,8 +20,7 @@ jobs:
   exact-public:
     runs-on: ubuntu-latest
     timeout-minutes: 6
-    container:
-      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+    # Match the public identity diagnostic's runner and cache paths.
     env:
       BOOKING_MODE: 'OFF'
       BOOKING_SUBMIT: 'NO'
@@ -32,7 +31,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - run: python -m pip install --retries 2 --timeout 20 playwright==1.58.0
+      - run: python -m playwright install --with-deps chromium
       - uses: actions/cache/restore@v4
         with:
           path: public_anchor_archive.json
@@ -70,14 +73,25 @@ jobs:
           name: public-monitor-identity
           run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ github.token }}
+      - name: Restore previous exact report for same-day cooldown and linked evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since=$(date -u -d "24 hours ago" +%FT%TZ)
+          prior=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/public-exact-probe.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0] | select(.created_at >= "'"$since"'") | .id // empty')
+          if [ -n "$prior" ]; then
+            gh run download "$prior" -n exact-public-target -D "$RUNNER_TEMP/prior-exact"
+          fi
       - name: Extract exact public date and facility
+        env:
+          PREVIOUS_EXACT_REPORT: ${{ runner.temp }}/prior-exact/public_exact_target.json
         run: python booking/public_exact_probe.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: exact-public-target
           path: public_exact_target.json
-          if-no-files-found: warn
+          if-no-files-found: ignore
           retention-days: 7
       - uses: actions/cache/save@v4
         if: always() && hashFiles('public_anchor_archive.json') != ''

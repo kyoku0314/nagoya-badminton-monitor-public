@@ -247,9 +247,39 @@ def record_slot_probe(coverage,today,name,slot,side):
 
 
 def desktop_probe_allowed(coverage,today,name,slot,now):
-    previous=coverage.get("_slot_desktop_attempt",{}).get(normalized(name)+"|"+slot,{})
+    attempts=coverage.get("_slot_desktop_attempt",{})
+    prefix=normalized(name)+"|"
+    previous=attempts.get(prefix+slot,{})
     if now-previous.get("epoch",0)<1800: return False
-    return not (normalized(name) in ("中村SC第1競技場","天白SC第2競技場") and previous.get("date")==today)
+    # A calendar already covers the venue's four slots. A different slot
+    # must not bypass the once-per-day limit, even after a failed probe.
+    if normalized(name) in ("中村SC第1競技場","天白SC第2競技場"):
+        return not any(k.startswith(prefix) and v.get("date")==today for k,v in attempts.items())
+    return True
+
+
+def current_public_probe(today, snapshot, raw_auto, old, anchors, verified,
+                         facility_names, allowed_days, coverage, now):
+    """Use one exact public night slot, even if absent from account history."""
+    if not raw_auto:
+        return None
+    exact=exact_auto_snapshot(snapshot,raw_auto)
+    active=merge_cache(old,[],today)
+    candidates=sorted({(r["date"],normalized(r["venue"]),r["time"]) for r in exact.values()})
+    for day,venue,slot in candidates:
+        if day not in allowed_days or venue not in NIGHT_TARGETS or slot!="18:00-21:00":
+            continue
+        if not desktop_probe_allowed(coverage,today,venue,slot,now):
+            continue
+        pairs={(r[2],r[3]) for item in active if item["observed"]==today
+               for r in [item["row"]] if (r[0],r[1],r[4])==(day,venue,slot)}
+        if len(pairs)!=1:
+            continue
+        plan=slot_evidence_plan(today,{(venue,slot)},active,anchors,verified,facility_names)[venue+"|"+slot]
+        if plan["conflict"] or plan["mobile_needed"] or plan["desktop"]!=0:
+            continue
+        return (day,venue,slot), next(iter(pairs))
+    return None
 
 
 def mizuho_public_probe(today, old, anchors, verified, facility_names, allowed_days, coverage, now):

@@ -394,10 +394,15 @@ def targeted(history,catalog,names,menu_facilities=()):
     public_pending=[]
     attempted_slots=set()
     desktop_attempts=coverage.setdefault("_slot_desktop_attempt",{})
-    # Public-only pilot independent of account history and the 30-day mobile gate.
-    # The exact far-date row must exist in the valid mobile evidence cache.
-    from mobile_bridge import mizuho_public_probe
-    pilot=mizuho_public_probe(today.isoformat(),active_mobile,archive,verified_records,facility_names,allowed_days,coverage,time.time())
+    # One bounded public probe. A live monitor target takes precedence over
+    # the existing far-date pilot, without adding an account-history target.
+    from mobile_bridge import current_public_probe, mizuho_public_probe
+    pilot=current_public_probe(today.isoformat(),monitor_snapshot,raw_auto,active_mobile,
+                               archive,verified_records,facility_names,allowed_days,coverage,time.time())
+    pilot_key="_monitor_public_probe"
+    if not pilot:
+        pilot=mizuho_public_probe(today.isoformat(),active_mobile,archive,verified_records,facility_names,allowed_days,coverage,time.time())
+        pilot_key="_mizuho_public_probe"
     pilot_result=None
     if pilot and desktop_circuit.allow():
         (day,venue,slot),mobile_pair=pilot
@@ -424,7 +429,7 @@ def targeted(history,catalog,names,menu_facilities=()):
         except Exception as exc:
             calendar_cache.pop((day,normalized(venue)),None)
             pilot_result["error"]=type(exc).__name__
-        coverage["_mizuho_public_probe"]=pilot_result
+        coverage[pilot_key]=pilot_result
         coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2))
         diagnostics.append({"targeted_public_probe":pilot_result})
         print("TARGETED PUBLIC DESKTOP RESULT",json.dumps(pilot_result,ensure_ascii=False),flush=True)
@@ -668,7 +673,7 @@ def targeted(history,catalog,names,menu_facilities=()):
         reports=[r for r in identity_reports if normalized(r["venue"])==name and r["slot"]=="18:00-21:00"]
         states=sorted({r["state"] for r in reports})
         venue_progress.append(name+"｜"+("/".join(states) if states else "本轮未复核")+"｜累计 "+("有效历史" if gaps[name]["historical"] else "待补证")+"｜手机/电脑 "+str(gaps[name]["mobile"])+"/"+str(gaps[name]["desktop"])+"｜评分 "+str(slot_priority(name,"18:00-21:00",coverage,today.isoformat(),coverage["_slot_evidence_state"]))+"｜夜间手机/电脑证据 "+coverage.get("_slot_last_probe",{}).get(name+"|18:00-21:00",{}).get("mobile","无")+"/"+coverage.get("_slot_last_probe",{}).get(name+"|18:00-21:00",{}).get("desktop","无"))
-    if pilot_result:
+    if pilot_result and pilot_key=="_mizuho_public_probe":
         notify("🔎 瑞穂专项只读补证｜"+pilot_result["date"]+" "+pilot_result["slot"]+"｜"+pilot_result["state"]+"｜未预约")
     notify("📋 夜间场馆身份进度｜未预约\n累计双端一致历史 "+str(totals["historical"])+"/7｜手机缺证 "+str(totals["mobile_missing"])+"｜电脑缺证 "+str(totals["desktop_missing"])+"｜冲突 "+str(totals["conflict"])+"\n"+"\n".join(venue_progress))
     notify("♻️ 补证查询复用｜未预约\n手机版有效证据复用目标 "+str(savings["mobile_evidence_reused"])+"（其中本轮监控共享补证 "+str(savings["shared_query_targets_saved"])+"）｜电脑版免重复查验目标 "+str(savings["desktop_targets_reused"])+"｜时段冷却延后 "+str(savings["desktop_targets_cooldown"])+"｜本轮日历缓存复用 "+str(savings["cache_hits"])+"\n以上为目标/缓存次数，不是估算的HTTP请求数量。")
@@ -677,8 +682,13 @@ def targeted(history,catalog,names,menu_facilities=()):
         summary=[]
         for key in auto_keys:
             day,venue,slot=key.split("|")
-            states=[r["state"] for r in identity_reports if normalized(r["venue"])==venue and r["slot"]==slot]
-            summary.append(day+" "+venue+" "+slot+"｜身份结果 "+("/".join(sorted(set(states))) or "未复核")+"｜手机版日期 "+("已计划" if day in days else "未计划"))
+            states=[r["state"] for r in identity_reports if r["date"]==day and normalized(r["venue"])==venue and r["slot"]==slot]
+            public=""
+            if pilot_result and (pilot_result["date"],pilot_result["venue"],pilot_result["slot"])==(day,venue,slot):
+                public="｜公开双端 "+pilot_result["state"]
+            cached=any((r[0],r[1],r[4])==(day,venue,slot) for r in mobile_rows)
+            mobile="已有证据" if cached else "已计划" if day in days else "未计划"
+            summary.append(day+" "+venue+" "+slot+public+"｜身份结果 "+("/".join(sorted(set(states))) or "未复核")+"｜手机版 "+mobile)
         notify("🔎 自动专项补证｜未预约\n"+"\n".join(summary)[:1500]+"\n本轮正式验证 "+str(query_counts["VERIFIED"])+"/"+str(len(targets)))
     notify("🧪 只读身份诊断｜已处理目标 "+str(len(identity_reports))+"/"+str(len(targets))+"｜超时 "+str(query_counts["TIMEOUT"])+"｜其他失败 "+str(query_counts["QUERY_FAILED"])+"｜候选 "+str(query_counts["CANDIDATE"])+"｜冲突 "+str(query_counts["CONFLICT"])+"｜未验证 "+str(query_counts["UNVERIFIED"])+"｜本轮验证 "+str(query_counts["VERIFIED"])+"｜历史验证复用(非实时) "+str(query_counts["STALE_VERIFIED"])+"｜缓存复用 "+str(query_counts["cache_hits"])+"｜补查 "+str(query_counts["supplement_success"])+"/"+str(query_counts["supplement_attempts"])+"｜新增公开证据 "+str(query_counts["supplement_new_anchors"])+"｜熔断延后 "+str(query_counts["DEFERRED_CIRCUIT"])+"｜连接状态 "+json.dumps(coverage.get("_connection_circuits",{}))+"｜未预约")
     return verified,len(targets)

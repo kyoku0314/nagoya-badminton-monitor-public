@@ -111,6 +111,50 @@ def current_night_target(venue, now):
     return min(options, default=None)
 
 
+def import_previous(report, venue, now, coverage, archive, old):
+    """Carry linked identifiers across runners. Never replay vacancy counts."""
+    if (not report or report.get("venue") != venue or report.get("sport") != "024"
+            or report.get("booking_authorized") is not False
+            or report.get("desktop_state") not in {"EXACT_CALENDAR","NO_EXACT_CALENDAR","QUERY_FAILED"}):
+        return archive
+    observed = dt.datetime.fromisoformat(report["observed"])
+    if (observed.utcoffset() is None or observed > now
+            or observed.astimezone(JST).date() != now.date()):
+        return archive
+    today = now.date().isoformat()
+    attempts = coverage.setdefault("_slot_desktop_attempt",{})
+    for slot in SLOTS:
+        key = normalized(venue)+"|"+slot
+        if attempts.get(key,{}).get("epoch",0) < observed.timestamp():
+            attempts[key] = {"date":today, "epoch":observed.timestamp()}
+    if report["desktop_state"]!="EXACT_CALENDAR":
+        return archive
+    day = report["date"]
+    if day not in {d.isoformat() for d in query_days(now,lead=2)}:
+        return archive
+    active = merge_cache(old,[],today)
+    linked = {tuple(x["row"]) for x in active if x["observed"]==today}
+    matches = set()
+    for item in report["slots"]:
+        slot = item["slot"]
+        if (slot not in SLOTS or item["state"]!="PUBLIC_DUAL_MATCH"
+                or item.get("desktop_status")!="AVAILABLE"
+                or type(item.get("count")) is not int or item["count"]<=0
+                or len(item["mobile_pairs"])!=1 or item["mobile_pairs"]!=item["desktop_pairs"]):
+            continue
+        sh, code = item["desktop_pairs"][0]
+        if (sh!=report["desktop_facility"] or not any(
+                validate_row(r) and tuple(r) in linked and r[:5]==[day,normalized(venue),sh,code,slot]
+                for r in report["mobile_rows"])):
+            continue
+        matches.add((sh,day,slot,code))
+        record_slot_probe(coverage,today,venue,slot,"desktop")
+    # Preserve contradictions as evidence for the ordinary conflict checker.
+    merged = {tuple(row) for row in archive} | matches
+    print("EXACT_LINK_MERGE",len(archive),len(merged),"matches",len(matches),flush=True)
+    return [list(row) for row in sorted(merged)]
+
+
 def main():
     if os.environ.get("BOOKING_MODE")!="OFF" or os.environ.get("BOOKING_SUBMIT")!="NO":
         raise RuntimeError("UNSAFE_BOOKING_CONFIG")
@@ -120,9 +164,20 @@ def main():
     day=os.environ["TARGET_DATE"]
     venue=os.environ["TARGET_VENUE"]
     automatic = day == "auto"
+    coverage=read(COVERAGE,{})
+    archive=read(ANCHORS,[])
+    old=read(MOBILE,[])
+    if not coverage or not archive or not old:
+        raise RuntimeError("MISSING_PUBLIC_CACHE")
+    prior_path=os.environ.get("PREVIOUS_EXACT_REPORT")
+    if prior_path and Path(prior_path).is_file():
+        archive=import_previous(read(Path(prior_path),{}),venue,now,coverage,archive,old)
+        write(ANCHORS,archive)
+        write(COVERAGE,coverage)
     if automatic:
         day = current_night_target(venue, now)
         if not day or year_end_closed(now.date()) or not 8 <= now.hour < 24:
+            write(REPORT,{"booking_authorized":False,"desktop_state":"NO_CURRENT_TARGET"})
             print("SKIP no current eligible night target during opening hours")
             return
     if venue not in TARGETS or dt.date.fromisoformat(day) not in query_days(now,lead=2):
@@ -130,11 +185,6 @@ def main():
     if year_end_closed(now.date()) or not 8<=now.hour<24:
         raise RuntimeError("OFFICIAL_SYSTEM_CLOSED")
     today=now.date().isoformat()
-    coverage=read(COVERAGE,{})
-    archive=read(ANCHORS,[])
-    old=read(MOBILE,[])
-    if automatic and (not coverage or not archive or not old):
-        raise RuntimeError("MISSING_PUBLIC_CACHE")
     report={"date":day,"venue":venue,"observed":now.isoformat(),"sport":"024",
             "booking_authorized":False,"mobile_state":"QUERY_FAILED","desktop_state":"NOT_RUN"}
     rows=[]
