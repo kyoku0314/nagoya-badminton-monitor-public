@@ -553,7 +553,9 @@ def main(*, snapshot_only=False):
     found = {}
     http_errors = browser_recovered = refresh_errors = browser_errors = 0
     http_streak = browser_streak = 0
-    http_until = time.monotonic()+CHANNEL_COOLDOWN_SECONDS if browser_session else 0
+    # A deliberately selected browser is not evidence of an HTTP failure.
+    browser_first_healthy = prefer_initial_browser and browser_session is not None and first is not None
+    http_until = time.monotonic()+CHANNEL_COOLDOWN_SECONDS if browser_session and not browser_first_healthy else 0
     browser_until = 0
     http_ready = browser_session is None
     verified_dates, responded, ambiguous = set(), {}, set()
@@ -855,7 +857,7 @@ def main(*, snapshot_only=False):
             continue
         # Reuse a proven browser session rather than reopening HTTP during
         # its recovery window. HTTP remains available when browser cools down.
-        prefer_browser = browser_session is not None and browser_streak == 0 and (pair_browser_attempts > 0 or browser_recovered > 0)
+        prefer_browser = browser_session is not None and browser_streak == 0 and (browser_first_healthy or pair_browser_attempts > 0 or browser_recovered > 0)
         pair_http = time.monotonic() >= http_until and not (prefer_browser and time.monotonic() >= browser_until)
         pair_browser = not pair_http and time.monotonic() >= browser_until
         if (time.monotonic() >= pair_resume_at and other is not None and other.isoformat() not in verified_dates
