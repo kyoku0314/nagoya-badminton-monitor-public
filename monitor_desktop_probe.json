@@ -8911,7 +8911,7 @@
     "state": "EVIDENCE"
   },
   "天白SC第2競技場": {
-    "at": 1797578324,
+    "at": 1797586943,
     "calendar": {
       "2026-12-19": {
         "09:00-12:00": {
@@ -10146,9 +10146,9 @@
         }
       }
     },
-    "error": "RuntimeError",
-    "failures": 2,
-    "start": "2027-01-09",
+    "error": "TimeoutError",
+    "failures": 3,
+    "start": "2027-01-08",
     "state": "QUERY_FAILED"
   },
   "守山SC第1競技場": {
