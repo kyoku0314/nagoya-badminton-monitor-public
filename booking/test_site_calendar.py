@@ -310,10 +310,15 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual([c.args[0] for c in page.goto.call_args_list], [SEARCH,HOME])
         page.reset_mock()
         page.goto.side_effect = None
+        page.goto.return_value.status = 200
         browser.home_first = True
         browser.search_page(page,lambda ms: ms)
         self.assertEqual([c.args[0] for c in page.goto.call_args_list], [HOME])
         self.assertFalse(browser.home_first)
+        browser.home_first = True
+        page.goto.return_value.status = 503
+        with self.assertRaisesRegex(RuntimeError, "Public homepage HTTP 503"):
+            browser.search_page(page, lambda ms: ms)
 
     def test_desktop_public_request_guard(self):
         from monitor_desktop import ENTRY, RESULT, FILTER_KEYS, RESULT_KEYS, request_allowed
