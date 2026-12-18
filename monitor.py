@@ -802,9 +802,12 @@ def main(*, snapshot_only=False):
 
     # Today's availability must not be displaced by historical gap priority.
     scan_order = ([group[0] for group in groups] + [group[1] for group in groups if len(group)==2]) if pair_enabled else list(dates)
-    if now.date() in scan_order:
-        scan_order.remove(now.date())
-        scan_order.insert(0, now.date())
+    # Failed dates from the previous run must outrank pair efficiency.
+    # Promote their pair leader as well, preserving the opportunity to save a request.
+    urgent = {d for d in dates if d.isoformat() in priority}
+    urgent.update(leader for leader, follower in pair_map.items() if follower in urgent)
+    scan_order.sort(key=lambda d: (d != now.date(), d not in urgent))
+    print("FAILED_DATE_PRIORITY", sorted(d.isoformat() for d in urgent), flush=True)
     deferred_pair_singles = []
     deferred_pair_pause = set()
     for day in scan_order:
