@@ -2,6 +2,8 @@
 from playwright.sync_api import sync_playwright
 import time
 
+SUBMIT_ATTEMPTS = 0
+
 HOME = "https://www.net.city.nagoya.jp/sporec/index.html"
 SEARCH = "https://www.net.city.nagoya.jp/cgi-bin/sp/sps04001"
 
@@ -117,6 +119,8 @@ class BrowserSession:
                 raise RuntimeError("Visible public query submit missing")
             # Use the actual submit control so the site's validation and
             # hidden label population execute before the POST.
+            global SUBMIT_ATTEMPTS
+            SUBMIT_ATTEMPTS += 1
             print("MOBILE_BROWSER_QUERY_SUBMIT_ATTEMPT", flush=True)
             with page.expect_response(lambda response: response.request.method == "POST"
                     and response.url.split("?")[0].endswith("/sps04002"), timeout=limit(15000)) as pending:
