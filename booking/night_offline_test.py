@@ -148,10 +148,37 @@ def public_exact_regression():
         assert probe.import_previous(dict(prior,booking_authorized=True),venue,now,{},existing,active)==existing
         assert probe.import_previous(prior,venue,now+timedelta(days=1),{},existing,active)==existing
         assert "count" not in json.dumps(cov)
+        cells[(day,slot)]["count"]=0
+        assert result()["state"]!="PUBLIC_DUAL_MATCH"
+        cells[(day,slot)]["count"]=1
         form["kyocd"]="02"
         assert result()["state"]=="PUBLIC_CONFLICT"
         cells.clear()
         assert result()["state"]=="MOBILE_ONLY"
+        # Tomorrow is eligible for anonymous public evidence only.
+        near,other="2026-12-19","中村SC第1競技場"
+        nearrow=[near,other,"1001","05",slot,other,"中村区"]
+        probe.write(probe.SHARED,make_shared([nearrow],{near},now))
+        near_key="|".join([near,"中村区",other,slot])
+        def plan(cov=None,anchors=(),moment=now):
+            return probe.auto_plan(moment,cov or {},anchors,active)[0]
+        with patch("socket.socket",side_effect=AssertionError("network prohibited")):
+            assert not plan()
+            probe.write(Path("seen.json"),{near_key:{"observed_at":now.isoformat()}})
+            assert plan()==(near,other)
+            assert not plan(anchors=[["1001",near,slot,"05"]])
+            assert not plan(anchors=[["1001",near,slot,"02"]])
+            assert not plan(moment=now+timedelta(minutes=31))
+            assert not plan({"_connection_circuits":{"desktop":{"until":now.timestamp()+60}}})
+            assert not plan({"_slot_desktop_attempt":{other+"|09:00-12:00":
+                             {"date":today,"epoch":now.timestamp()-7200}}})
+            probe.write(Path("seen.json"),{near_key:{"observed_at":(now-timedelta(minutes=1)).isoformat()}})
+            assert not plan()
+            ended=[today]+nearrow[1:]
+            probe.write(probe.SHARED,make_shared([ended],{today},now))
+            probe.write(Path("seen.json"),{near_key.replace(near,today):{"observed_at":now.isoformat()}})
+            assert not plan()
+        print("PASS anonymous same-run target, daily limit, stale time, expired slot and conflict")
     print("PASS current exact night probe, stale rejection, no inference and conflicts")
 
 
