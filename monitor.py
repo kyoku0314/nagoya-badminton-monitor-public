@@ -780,7 +780,9 @@ def main(*, snapshot_only=False):
                     item = history.get(day.isoformat()+"/"+other.isoformat(), {})
                     gain = pair_gain(item)
                     score, tail = best[i+2]
-                    if score+gain >= best[i][0]:
+                    # On equal expected savings prefer independent singles;
+                    # a historically one-day pair adds no coverage advantage.
+                    if score+gain > best[i][0]:
                         best[i] = (score+gain, [(day, other)] + tail)
         priority_order = {day: i for i, day in enumerate(dates)}
         groups = sorted(best[0][1], key=lambda g: (pair_rank(g), min(priority_order[d] for d in g)))
