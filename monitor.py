@@ -726,7 +726,8 @@ def main(*, snapshot_only=False):
         if html and os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES":
             identity_html[key] = html
         if key in pair_missing:
-            check = {"date": key, "pair": pair_missing.pop(key),
+            context = pair_missing.pop(key)
+            check = {"date": key, **context,
                      "matching_slots": len(rows), "raw_rows": page.text.count("No."),
                      "compound_empty": "空き施設がないか、空き照会可能期間外です" in "".join("".join(page.text).split())}
             pair_missing_checks.append(check)
@@ -940,7 +941,12 @@ def main(*, snapshot_only=False):
                 pair_key = day.isoformat() + "/" + other.isoformat()
                 for missing in (day.isoformat(), other.isoformat()):
                     if missing not in rows and missing not in verified_dates:
-                        pair_missing[missing] = pair_key
+                        pair_missing[missing] = {"pair": pair_key,
+                            "pair_header": bool(re.search(r"希望日:.*?日(?:とその翌日|及びその翌日)", compact_pair)),
+                            "pair_pagination": any(v in compact_pair for v in ("次ページ", "次のページ", "次へ")),
+                            "pair_raw_rows": page.text.count("No."),
+                            "pair_whole": whole,
+                            "single_target_whole": all_day_monitor(day if missing == day.isoformat() else other)}
                 prior = pair_efficiency.get(pair_key, {})
                 samples = prior.get("samples", [prior["confirmed_days"]] if "confirmed_days" in prior else [])
                 if not isinstance(samples, list):
@@ -1205,6 +1211,8 @@ def main(*, snapshot_only=False):
                      "matching_positive": sum(v["matching_slots"] > 0 for v in pair_missing_checks),
                      "raw_positive": sum(v["raw_rows"] > 0 for v in pair_missing_checks),
                      "compound_empty": sum(v["compound_empty"] for v in pair_missing_checks),
+                     "explicit_pair_checked": sum(v["pair_header"] and not v["pair_pagination"] for v in pair_missing_checks),
+                     "explicit_pair_matching_positive": sum(v["pair_header"] and not v["pair_pagination"] and v["matching_slots"] > 0 for v in pair_missing_checks),
                      "unresolved": sorted(pair_missing)}
     print("PAIR_MISSING_CHECK_SUMMARY", json.dumps(missing_stats), flush=True)
     if not snapshot_only:
