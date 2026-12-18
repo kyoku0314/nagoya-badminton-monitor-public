@@ -6432,7 +6432,7 @@
     "state": "EVIDENCE"
   },
   "名東SC第2競技場": {
-    "at": 1797592065,
+    "at": 1797593895,
     "calendar": {
       "2026-12-18": {
         "09:00-12:00": {
@@ -6982,116 +6982,6 @@
           "at": 1797509510,
           "count": null,
           "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-01-18": {
-        "09:00-12:00": {
-          "at": 1797420253,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1797420253,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1797420253,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1797420253,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-01-19": {
-        "09:00-12:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2027-01-20": {
-        "09:00-12:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2027-01-21": {
-        "09:00-12:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2027-01-22": {
-        "09:00-12:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797420253,
-          "count": 0,
-          "status": "NO_VACANCY"
         }
       },
       "2027-01-23": {
@@ -7690,8 +7580,8 @@
       }
     },
     "error": "RuntimeError",
-    "failures": 1,
-    "start": "2027-02-06",
+    "failures": 2,
+    "start": "2027-01-31",
     "state": "QUERY_FAILED"
   },
   "天白SC第1競技場": {
