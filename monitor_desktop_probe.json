@@ -15401,10 +15401,10 @@
     "state": "EVIDENCE"
   },
   "庄内緑地室内広場": {
-    "at": 1797582437,
+    "at": 1797582653,
     "error": "RuntimeError",
     "failures": 18,
-    "start": "2027-01-25",
+    "start": "2027-02-06",
     "state": "QUERY_FAILED"
   },
   "志段味SL競技場": {
