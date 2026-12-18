@@ -9793,28 +9793,6 @@
           "status": "UNAVAILABLE_MARK"
         }
       },
-      "2027-02-10": {
-        "09:00-12:00": {
-          "at": 1797400776,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797400776,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797400776,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797400776,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
       "2027-02-11": {
         "09:00-12:00": {
           "at": 1797500179,
@@ -15379,10 +15357,10 @@
     "state": "EVIDENCE"
   },
   "庄内緑地室内広場": {
-    "at": 1797567122,
+    "at": 1797575224,
     "error": "TimeoutError",
-    "failures": 16,
-    "start": "2027-01-04",
+    "failures": 17,
+    "start": "2027-02-08",
     "state": "QUERY_FAILED"
   },
   "志段味SL競技場": {
