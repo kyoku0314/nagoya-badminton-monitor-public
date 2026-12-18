@@ -1033,13 +1033,13 @@ def main(*, snapshot_only=False):
             break
         pause = max(0, min(http_until, browser_until, desktop_date_until)-time.monotonic())
         if pause:
-            if (day.isoformat() in attempted or circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES
+            if (circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES
                     or not budget_left(pause+BROWSER_QUERY_SECONDS+10)):
                 print("FINAL_RECOVERY_WAIT_BUDGET_STOP", circuit_wait_seconds, flush=True)
                 break
             circuit_pauses += 1
             circuit_wait_seconds += int(pause+1.05)
-            print("FINAL_UNTOUCHED_RECOVERY_WAIT",day,round(pause,1),flush=True)
+            print("FINAL_RESPONSE_RECOVERY_WAIT",day,round(pause,1),flush=True)
             time.sleep(pause+0.05)
             if time.monotonic() < min(http_until, browser_until, desktop_date_until):
                 break
