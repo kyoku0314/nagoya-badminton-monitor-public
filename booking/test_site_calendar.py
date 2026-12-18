@@ -660,6 +660,108 @@ class CalendarTests(unittest.TestCase):
         for n in range(130):
             self.assertEqual(january.count(f"测试场馆{n:03d}号"),1)
 
+    def test_page_integrity_and_visible_single_scope(self):
+        import monitor
+        day = date(2027, 2, 11)
+        header = "バドミントン 全地域 希望日：2月11日 供用区分１：全供用 供用区分２：－－"
+        row = "<p>No.</p><p>施設</p><p>天白SC第2競技場</p><p>地域</p><p>天白区</p>" \
+              "<p>月日</p><p>2月11日</p><p>供用区分</p><p>09:00-12:00</p>"
+        def page(title=header, body=row):
+            p = monitor.Parser()
+            p.feed("<p>空き検索結果</p><p>"+title+"</p>"+body)
+            return p
+        def status(p):
+            return monitor.monitor_result_status(p, day, whole=True)
+        self.assertEqual(status(page()), "confirmed")
+        for value in ("<a>次へ</a>", '<input type="submit" value="次のページ">',
+                      "<p>全2件</p>", '<a rel="next"></a>'):
+            self.assertEqual(status(page(body=row+value)), "incomplete")
+        self.assertEqual(status(page(body=row+'<input disabled value="次へ">')), "confirmed")
+        self.assertEqual(status(page(body=row.replace("11日", "12日"))), "invalid")
+        for invalid in (header.replace("11日","12日"), header.replace("全地域","東区"),
+                        header.replace("全供用","夜間"), header.replace("11日","11日とその翌日")):
+            self.assertEqual(status(page(invalid)), "invalid")
+        with self.assertRaisesRegex(ValueError, "Partial pair"):
+            monitor.parse_pair_results(page(header.replace("11日","11日とその翌日"),row+"次へ"),
+                                       day,day+timedelta(days=1),whole=True)
+
+    def test_pair_identity_requires_same_date_and_visible_slot(self):
+        from monitor import identity_rows
+        first, second = "2026-12-23", "2026-12-24"
+        venue, area, slot = "天白SC第2競技場", "天白区", "18:00-21:00"
+        row = (second, venue, "0702", "05", slot, venue, area)
+        def extract(page, html, day):
+            return [row, row[:4]+("09:00-12:00",)+row[5:], row[:6]+("東区",)]
+        visible = {second:[dict(venue=venue, area=area, time=slot)]}
+        self.assertEqual(identity_rows(None, {first:"a", second:"a"}, visible, extract), [row])
+
+    def test_live_slot_ends_and_jst_midnight(self):
+        from monitor import slot_active
+        t = datetime(2026,12,18,12,tzinfo=timezone.utc)
+        self.assertFalse(slot_active("2026-12-18", "18:00-21:00", t))
+        self.assertTrue(slot_active("2026-12-18", "18:00-21:00", t-timedelta(seconds=1)))
+        self.assertTrue(slot_active("2026-12-19", "09:00-12:00", t))
+        self.assertTrue(slot_active("2026-12-18", "21:00-24:00", t))
+        self.assertFalse(slot_active("2026-12-18", "21:00-24:00", t+timedelta(hours=3)))
+
+    def test_partial_run_deferred_priority_and_discord(self):
+        import contextlib, json, os, tempfile
+        from unittest.mock import patch
+        import monitor
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026,12,18,21,45,tzinfo=JST).astimezone(tz)
+        stamp = int(Clock.now(JST).timestamp())
+        days = [date(2027,2,i) for i in range(1,5)]
+        calls = []
+        def fetch(opener, path, fields=None):
+            if path == "sps04001":
+                return ('<form name="user"><input name="syumoku" value="024">'
+                        '<input type="radio" name="joken" value="1">'
+                        '<input type="radio" name="joken" value="2"></form>'
+                        '<select name="month"><option value="02">2</option></select>')
+            calls.append((fields["day"], fields["joken"]))
+            body = "<p>該当する施設はありません</p>"
+            if fields["day"] == "02":
+                body += '<input value="次へ">'
+            return "<p>空き検索結果</p>"+body
+        old = {str(k):dict(date=f"2027-02-0{k}",area="天白区",venue=f"会場{k}",
+                           time="18:00-21:00") for k in (2,3)}
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp), contextlib.ExitStack() as stack:
+            Path("seen.json").write_text(json.dumps(old))
+            Path("failed_dates.json").write_text('["2027-02-02"]')
+            Path("monitor_channel_health.json").write_text(json.dumps({
+                "timestamp":stamp-955, "deferred_dates":["2027-02-04"]}))
+            stack.enter_context(patch.dict(os.environ, {"PUBLIC_VACANCY_EXPORT":"NO",
+                "PUBLIC_DESKTOP_MONITOR":"NO", "DISCORD_WEBHOOK_URL":"test",
+                "BOOKING_SHARED_TEST":"NO", "GITHUB_RUN_ID":"1234","GITHUB_RUN_ATTEMPT":"1",
+                "GITHUB_STEP_SUMMARY":""}))
+            stack.enter_context(patch("socket.socket",side_effect=AssertionError("offline")))
+            stack.enter_context(patch.object(monitor.dt,"datetime",Clock))
+            stack.enter_context(patch.object(monitor.time,"time",return_value=stamp))
+            stack.enter_context(patch.object(monitor.time,"sleep"))
+            stack.enter_context(patch.object(monitor,"coverage_plan",return_value=days))
+            stack.enter_context(patch.object(monitor,"fetch",side_effect=fetch))
+            notify = stack.enter_context(patch.object(monitor,"send_discord",return_value=True))
+            monitor.main()
+            self.assertEqual(set(calls[:2]), {("02","1"),("04","1")})
+            self.assertEqual(len(calls),4)
+            self.assertEqual(json.loads(Path("seen.json").read_text()), {"2":old["2"]})
+            health = json.loads(Path("monitor_channel_health_run.json").read_text())
+            self.assertEqual(health["run_id"],"1234")
+            self.assertEqual(health["retry_dates"],["2027-02-02"])
+            self.assertEqual(health["partial_dates"],health["retry_dates"])
+            self.assertEqual(health["confirmed"],3)
+            self.assertEqual(notify.call_count,1)
+            msg = notify.call_args.args[0]
+            self.assertIn("确认 3/4",msg["content"])
+            self.assertIn("距上轮 15分55秒",msg["embeds"][0]["footer"]["text"])
+            report = msg["embeds"][0]["description"]
+            self.assertIn("结果不完整 · 02 日",report)
+            self.assertIn("已消失 · 02-03",report)
+            self.assertNotIn("已消失 · 02-02",report)
+
     def test_end_of_month_window_shrinks(self):
         today = date(2027, 1, 31)
         batch = monitor_plan(today, {1, 2}, {}, set())

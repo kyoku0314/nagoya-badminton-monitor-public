@@ -19,6 +19,7 @@ NAMES={
     "desktop_unavailable":"部分场馆不可用标记",
     "ambiguous_unknown":"尚无独立佐证",
     "transport":"连接/页面异常",
+    "incomplete":"分页或结果数量不符",
 }
 SOURCES={"mobile","desktop_current","desktop_cache"}
 DESKTOP_STATUS={"AVAILABLE":"desktop_available","NO_VACANCY":"desktop_zero",

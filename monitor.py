@@ -54,8 +54,13 @@ class Parser(HTMLParser):
         self.result_dates = set()
         self.result_sports = set()
         self.joken_values = set()
+        self.next_control = False
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
+        if tag in ("input", "button", "a", "img") and "disabled" not in a and a.get("type") != "hidden":
+            labels = [a.get(k) or "" for k in ("value", "alt", "title", "aria-label")]
+            if "next" in (a.get("rel") or "").split() or any(NEXT_PAGE.search(v) for v in labels):
+                self.next_control = True
         if tag == "form":
             self.inside = a.get("name") == "user"
         if tag == "input" and a.get("type", "").lower() == "hidden":
@@ -126,6 +131,69 @@ def fetch_initial_form(opener, jar, attempts=3):
             jar.clear()
             time.sleep(min(2 ** attempt, 4))
 
+NEXT_PAGE = re.compile(r"次(?:の)?(?:ページ|[0-9０-９]+件|へ|＞|≫)")
+COMPOUND = "空き施設がないか、空き照会可能期間外です"
+
+
+def incomplete_results(page):
+    """Never use a partial list to infer citywide absence or removals."""
+    compact = "".join("".join(page.text).split())
+    if getattr(page, "next_control", False) or NEXT_PAGE.search(compact):
+        return True
+    counts = re.findall(r"(?:全|合計|該当件数:?|検索結果件数:?)(\d+)件", compact)
+    return any(int(n) != page.text.count("No.") for n in counts)
+
+
+def single_scope_matches(page, day, whole):
+    """Check explicit query labels and every visible row, even without hidden ymd."""
+    header = "".join("".join(page.text).split()).split("No.", 1)[0]
+    if "その翌日" in header:
+        return False
+    if "希望日:" in header:
+        if "バドミントン全地域" not in header:
+            return False
+        dates = re.findall(r"希望日:(\d{1,2})月(\d{1,2})日", header)
+        if not dates or any((int(m), int(d)) != (day.month, day.day) for m, d in dates):
+            return False
+    if whole is not None and "供用区分1:" in header:
+        slots = re.findall(r"供用区分1:([^:]*?)供用区分2:", header)
+        if not slots or any(x != ("全供用" if whole else "夜間") for x in slots):
+            return False
+    in_row = False
+    for i, token in enumerate(page.text):
+        if token == "No.":
+            in_row = True
+        if in_row and token in ("月日", "利用日", "希望日"):
+            label = page.text[i+1] if i+1 < len(page.text) else ""
+            if not re.fullmatch(rf"\s*0?{day.month}月\s*0?{day.day}日\s*", label):
+                return False
+    return True
+
+
+def slot_active(day, hours, now):
+    """Ongoing slots stay visible until their scheduled end in Japan."""
+    local = now.astimezone(JST)
+    today = local.date().isoformat()
+    return day > today or (day == today and hours[-5:] > local.strftime("%H:%M"))
+
+
+def identity_rows(page, pages, pairs, extract):
+    """Match each pair form's hidden date against the visible slot for that day."""
+    def norm(value):
+        return "".join(unicodedata.normalize("NFKC", value).split())
+
+    rows = []
+    for day, html in pages.items():
+        visible = {(norm(v["venue"]), norm(v["area"]), v["time"]) for v in pairs.get(day, [])}
+        for row in extract(page, html, day):
+            if row[0] != day:
+                continue
+            if day in pairs and (norm(row[5]), norm(row[6]), row[4]) not in visible:
+                continue
+            rows.append(row)
+    return rows
+
+
 def result_rows(lines):
     """Parse each complete row separately; never borrow labels from the next row."""
     indexes = [i for i, value in enumerate(lines) if value == "No."]
@@ -179,6 +247,8 @@ def parse_pair_results(page, first, second, *, whole):
     """Return dated rows only for an explicitly echoed two-day query.
     Missing dates require independent verification; compound empty is not proof.
     """
+    if incomplete_results(page):
+        raise ValueError("Partial pair listing requires independent dates")
     if second != first + dt.timedelta(days=1) or first.month != second.month:
         raise ValueError("Invalid date pair")
     compact = unicodedata.normalize("NFKC", "".join("".join(page.text).split()))
@@ -233,23 +303,18 @@ def monitor_result_status(page, day=None, *, now=None, offered_months=(), whole=
     compact="".join("".join(page.text).split())
     if "空き検索結果" not in compact or "サービス時間外エラー画面" in compact:
         return "invalid"
-    compound="空き施設がないか、空き照会可能期間外です"
+    if day is not None and not single_scope_matches(page, day, whole):
+        return "invalid"
+    if incomplete_results(page):
+        return "incomplete"
+    compound=COMPOUND
     if compound in compact:
         if "No." in page.text:
             return "invalid"
         # User policy: for a valid single-date result within the offered
         # inquiry window, report the compound message as no vacancy.
-        header = unicodedata.normalize("NFKC", compact.split(compound, 1)[0])
-        if day is not None:
-            dates = re.findall(r"希望日:([0-9]{1,2})月([0-9]{1,2})日", header)
-            if any((int(m), int(d)) != (day.month, day.day) for m, d in dates):
-                return "invalid"
-        if "希望日:" in header and "バドミントン全地域" not in header:
+        if "希望日:" in compact and "バドミントン全地域" not in compact:
             return "invalid"
-        if whole is not None:
-            slots = re.findall(r"供用区分1:([^:]*?)供用区分2:", header)
-            if any(s != ("全供用" if whole else "夜間") for s in slots):
-                return "invalid"
         if now is not None and day is not None and day in query_days(now) and day.month in offered_months:
             return "confirmed"
         return "ambiguous"
@@ -335,9 +400,27 @@ def send_discord(message, label):
     return False
 
 
+def coverage_gaps(dates, attempted, responded, verified, outside, partial):
+    missing = {d.isoformat() for d in dates} - verified
+    gaps = {}
+    for k in sorted(missing):
+        if k in outside:
+            gaps[k] = "官网范围外"
+        elif k in partial:
+            gaps[k] = "结果不完整"
+        elif k not in attempted:
+            gaps[k] = "未执行"
+        elif k not in responded:
+            gaps[k] = "连接或页面异常"
+        else:
+            gaps[k] = "待复核"
+    return gaps
+
+
 def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_info,
                           now, available_end, elapsed, excluded_count,
-                          unavailable_month_count, discord_user_id=""):
+                          unavailable_month_count, discord_user_id="", *,
+                          gaps=None, interval=None, compound_dates=()):
     """Compact, month-exclusive Discord messages. No historical vacancy is
     promoted to a current result, and desktop evidence stays supplemental."""
     from monitor_desktop import TARGETS, relevant_slots
@@ -360,16 +443,11 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         cursor = (cursor.replace(day=28)+dt.timedelta(days=4)).replace(day=1)
     total = {key:sum(row[key] for row in monthly.values())
              for key in ("planned","attempted","responded","confirmed")}
-    overall = (f"🏸 名古屋羽毛球监控｜执行 {total['attempted']}/{total['planned']}天"
-               f"｜响应 {total['responded']}｜确认 {total['confirmed']}/{total['planned']}天"
-               f"｜⏱️ {elapsed//60}分{elapsed%60:02d}秒")
-    if excluded_count:
-        overall += f"｜年末年初排除{excluded_count}天"
+    overall = f"🏸 空场 {len(found)} 条｜新增 {len(new)} 条｜已消失 {len(removed)} 条"
     if unavailable_month_count:
-        overall += f"｜官网月份选项未提供{unavailable_month_count}天"
-    overall = f"🏸 空场 {len(found)} 条｜新增 {len(new)} 条"
-    if total["attempted"] < total["planned"] or total["confirmed"] == 0:
-        overall += f"\n⚠️ 查询不完整：执行 {total['attempted']}/{total['planned']}天，确认 {total['confirmed']}天；不代表没有空场。"
+        overall += f"\n⚠️ 官网月份选项未提供 {unavailable_month_count} 天，未计入查询范围"
+    if total["confirmed"] < total["planned"]:
+        overall += f"\n⚠️ 确认 {total['confirmed']}/{total['planned']} 天，未确认日期不能判定无场"
     mention = f"<@{discord_user_id}> " if discord_user_id.isdigit() else ""
     reports = []
     for month, coverage in sorted(monthly.items()):
@@ -441,7 +519,8 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
                 if day[:7]!=month:
                     continue
                 for hours, cell in sorted(times.items()):
-                    if cell.get("status")!="AVAILABLE" or hours not in relevant_slots(dt.date.fromisoformat(day)):
+                    if (cell.get("status") != "AVAILABLE" or not slot_active(day, hours, now)
+                            or hours not in relevant_slots(dt.date.fromisoformat(day))):
                         continue
                     blocks.append(f"🖥️ **电脑版独立空场（非全区确认）**\n"
                                   f"**{day_label(day)} · {hours_label(hours)}**\n"
@@ -449,9 +528,23 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
 
         print("DISCORD_MONTH_DIAGNOSTICS", month, summary, flush=True)
         year, m = month.split("-")
-        description = f"空场 {len(slots)} 条 · 新增 {new_count} 条"
-        if coverage["confirmed"] < coverage["planned"]:
-            description += " · 部分日期待确认"
+        description = (f"空场 {len(slots)} 条 · 新增 {new_count} 条"
+                       f" · 确认 {coverage['confirmed']}/{coverage['planned']} 天")
+        by_reason = {}
+        for day, reason in sorted((gaps or {}).items()):
+            if day[:7] == month:
+                by_reason.setdefault(reason, []).append(day[-2:])
+        for reason, days in by_reason.items():
+            description += f"\n⚠️ {reason} · {'、'.join(days)} 日"
+        if coverage["confirmed"] < coverage["planned"] and not by_reason:
+            description += "\n⚠️ 部分日期待确认"
+        if discrepancies:
+            description += "\n⚠️ 双来源差异待复核 · " + "、".join(f"{d[5:]} {slot}" for d,slot,_ in discrepancies)
+        for v in sorted(removed.values(), key=lambda r: (r["date"],r["time"],r["venue"])):
+            if v["date"][:7] == month:
+                blocks.append(f"已消失 · {v['date'][5:]} {hours_label(v['time'])} · {venue(v)}")
+        if coverage["planned"] == 0 and unavailable_month_count:
+            blocks = ["官网未提供该月查询选项。"]
         description += "\n\n" + "\n\n".join(blocks)
         reports.append({
             "content": mention+overall if not reports else "",
@@ -473,9 +566,16 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
             for month,coverage in sorted(monthly.items()))
         combined["content"] += "\n完整分月空场见本消息附件。"
     combined["embeds"] = [{"title":"名古屋羽毛球空场｜全部月份","description":description,
-                           "color":0xE6A23C if total["confirmed"]<total["planned"] else 0x2ECC71,
+                           "color":0xE6A23C if total["confirmed"]<total["planned"] or unavailable_month_count else 0x2ECC71,
                            "footer":{"text":f"更新 {now:%m/%d %H:%M} JST · ⭐️重点区域 · 仅监控"}}]
     combined["embeds"][0]["footer"]["text"] += f" · 查询 {total['attempted']}/{total['planned']}天 · 确认 {total['confirmed']}天 · 待确认 {max(0,total['planned']-total['confirmed'])}天 · {elapsed//60}分{elapsed%60:02d}秒"
+    footer = combined["embeds"][0]["footer"]
+    if interval is not None:
+        footer["text"] += f" · 距上轮 {interval//60}分{interval%60:02d}秒"
+    if compound_dates:
+        footer["text"] += f" · 含官网「无场或范围外」合并提示 {len(compound_dates)} 天"
+    if excluded_count:
+        footer["text"] += f" · 休止期排除 {excluded_count} 天"
     print("DISCORD_MONTH_SECTIONS", ",".join(sorted(monthly)), "embeds=1", flush=True)
     return [combined]
 
@@ -516,6 +616,7 @@ def main(*, snapshot_only=False):
                  or health.get("submit_attempts", {}).get("http", 0) == 0)
             and health.get("confirmed") == health.get("planned"))
     except (OSError, ValueError, TypeError, AttributeError):
+        health = {}
         prefer_initial_browser = False
     if prefer_initial_browser:
         try:
@@ -563,12 +664,19 @@ def main(*, snapshot_only=False):
     from monitor_evidence import read_state as read_evidence, wide_due
     old_evidence = read_evidence()
     identity_html = {}
+    pair_slots = {}
+    partial = set()
+    compound_dates = set()
     fields = dict(first.fields)
     try:
         old_failed = json.loads(FAILED_STATE.read_text()) if FAILED_STATE.exists() else []
     except (ValueError, OSError):
         old_failed = []
     priority = set(old_failed) if isinstance(old_failed, list) else set()
+    # Dates skipped by the time budget have no attempted timestamp. Persist
+    # them separately so they cannot be lost or inflate attempted coverage.
+    if isinstance(health.get("deferred_dates"), list):
+        priority.update(k for k in health["deferred_dates"] if isinstance(k, str))
     attempts = read_progress("monitor_date_progress.json")
     successes = read_progress("monitor_date_success.json")
     responses = read_progress("monitor_date_response.json")
@@ -712,6 +820,13 @@ def main(*, snapshot_only=False):
             return False
         status, page, html = result
         responded[key] = attempted[key]
+        if status == "incomplete":
+            partial.add(key)
+            outside_range.discard(key)
+            ambiguous.discard(key)
+            print("PARTIAL_RESULT_RETAIN_PRIOR", key, flush=True)
+            return False
+        partial.discard(key)
         if status == "ambiguous":
             ambiguous.add(key)
             outside_range.discard(key)
@@ -725,6 +840,8 @@ def main(*, snapshot_only=False):
         ambiguous.discard(key)
         outside_range.discard(key)
         rows = parse_results(page.text, day)
+        if COMPOUND in "".join("".join(page.text).split()):
+            compound_dates.add(key)
         for row in rows:
             found["|".join(row.values())] = row
         verified_dates.add(key)
@@ -804,11 +921,12 @@ def main(*, snapshot_only=False):
 
     # Today's availability must not be displaced by historical gap priority.
     scan_order = ([group[0] for group in groups] + [group[1] for group in groups if len(group)==2]) if pair_enabled else list(dates)
-    # Failed dates from the previous run must outrank pair efficiency.
-    # Promote their pair leader as well, preserving the opportunity to save a request.
+    # A missing follower must not return to the back of the queue if its
+    # paired result is partial again. Query both independently this round.
     urgent = {d for d in dates if d.isoformat() in priority}
-    urgent.update(leader for leader, follower in pair_map.items() if follower in urgent)
-    scan_order.sort(key=lambda d: (d != now.date(), d not in urgent))
+    pair_map = {a:b for a,b in pair_map.items() if a not in urgent and b not in urgent}
+    scan_order.sort(key=lambda d: (d != now.date(), d not in urgent,
+                                  successes.get(d.isoformat(), 0) if d in urgent else 0))
     print("FAILED_DATE_PRIORITY", sorted(d.isoformat() for d in urgent), flush=True)
     deferred_pair_singles = []
     deferred_pair_pause = set()
@@ -894,6 +1012,8 @@ def main(*, snapshot_only=False):
                 page = Parser()
                 page.feed(html)
                 compact_pair = unicodedata.normalize("NFKC", "".join("".join(page.text).split()))
+                if incomplete_results(page):
+                    raise ValueError("Incomplete pair page, splitting into single dates")
                 if ("空き検索結果" in compact_pair
                         and "空き施設がないか、空き照会可能期間外です" in compact_pair
                         and "サービス時間外エラー画面" not in compact_pair
@@ -968,6 +1088,13 @@ def main(*, snapshot_only=False):
                 for key, slots in rows.items():
                     attempted[key] = responded[key] = int(time.time())
                     verified_dates.add(key)
+                    if COMPOUND in compact_pair:
+                        compound_dates.add(key)
+                    if slots and os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES":
+                        # extract() checks each form's own hidden date. Retain
+                        # only dates explicitly identified by the visible rows.
+                        identity_html[key] = html
+                        pair_slots[key] = slots
                     for row in slots:
                         found["|".join(row.values())] = row
                     pair_confirmed += 1
@@ -1030,8 +1157,10 @@ def main(*, snapshot_only=False):
     print('PAIR_QUERY_STATS',pair_attempts,pair_confirmed,'browser',pair_browser_attempts,flush=True)
     # Retry transport failures only. Ambiguous results are not network errors;
     # repeating the identical request immediately cannot prove an empty date.
-    unresolved = sorted((d for d in dates if d.isoformat() not in responded),
-                        key=lambda d:(d.isoformat() in attempted,d))
+    def retry_order(d):
+        k = d.isoformat()
+        return (k in attempted, d not in urgent, successes.get(k, 0), d)
+    unresolved = sorted((d for d in dates if d.isoformat() not in responded), key=retry_order)
     retried = 0
     retry_success = 0
     untouched_count = sum(d.isoformat() not in attempted for d in unresolved)
@@ -1101,7 +1230,7 @@ def main(*, snapshot_only=False):
 
     # Independent public desktop evidence is strictly supplemental. It cannot
     # advance full-city verification, erase seen slots, or authorize booking.
-    desktop_targets = set(ambiguous) | {d.isoformat() for d in dates if d.isoformat() not in responded}
+    desktop_targets = set(ambiguous) | partial | {d.isoformat() for d in dates if d.isoformat() not in responded}
     if desktop_enabled and desktop_targets and not early_desktop_done and (all(d.isoformat() in attempted for d in dates) or circuits_stopped) and budget_left(75 if any(d.isoformat() not in responded for d in dates) else 40):
         try:
             from monitor_desktop import run as desktop_probe
@@ -1110,8 +1239,9 @@ def main(*, snapshot_only=False):
         except Exception as exc:
             print("DESKTOP_MONITOR_PROBE_FAILED",type(exc).__name__,flush=True)
     if (desktop_info or {}).get("slow_switch") or (desktop_enabled and any(d.isoformat() not in responded for d in dates)):
+        first_retries = set(unresolved[:retried])
         for day in sorted((d for d in dates if d.isoformat() not in responded),
-                          key=lambda d:(d.isoformat() in attempted,d))[:MAX_FINAL_RETRIES]:
+                          key=lambda d:(d in first_retries, retry_order(d)))[:MAX_FINAL_RETRIES]:
             if not budget_left(30) or time.monotonic()<min(http_until,browser_until):
                 break
             print("MOBILE_AFTER_SLOW_DESKTOP" if (desktop_info or {}).get("slow_switch") else "MOBILE_FINAL_RESPONSE_RETRY",day,flush=True)
@@ -1120,10 +1250,15 @@ def main(*, snapshot_only=False):
         desktop_date_session.close()
     if browser_session is not None:
         browser_session.close()
+    finished = dt.datetime.now(JST)
+    found = {k:v for k,v in found.items() if slot_active(v["date"], v["time"], finished)}
+    previous = {k:v for k,v in previous.items() if slot_active(v["date"], v["time"], finished)}
     from monitor_evidence import classify, counts as evidence_counts, report as evidence_report, RUN_STATE as evidence_path
     from monitor_desktop import load_state as load_desktop_state
     diagnostics=classify(attempted,responded,verified_dates,found,ambiguous,outside_range,mobile_open,
                          wide_attempted,load_desktop_state() if desktop_enabled else {},desktop_info,now.date(),time.time())
+    for key in partial:
+        diagnostics[key]["reason"] = "incomplete"
     all_conflicts=[]
     for probe in (desktop_info or {}).get("probes",[desktop_info] if desktop_info else []):
         if probe.get("state") != "EVIDENCE":
@@ -1178,12 +1313,13 @@ def main(*, snapshot_only=False):
                     context = browser.new_context(java_script_enabled=False)
                     context.route("**/*", lambda route: route.abort())
                     page = context.new_page()
-                    for day, html in identity_html.items():
-                        rows.extend(extract(page, html, day))
+                    rows = identity_rows(page, identity_html, pair_slots, extract)
                 finally:
                     browser.close()
-            identity_path.write_text(json.dumps(build_identity(rows, verified_dates, now), ensure_ascii=False), encoding="utf-8")
-            print("PUBLIC MONITOR IDENTITY EXPORTED", len(rows), flush=True)
+            exported = build_identity(rows, verified_dates, now)
+            identity_path.write_text(json.dumps(exported, ensure_ascii=False), encoding="utf-8")
+            print("PUBLIC MONITOR IDENTITY EXPORTED", len(exported["rows"]),
+                  "from_pairs", sum(r[0] in pair_slots for r in exported["rows"]), flush=True)
         except Exception as exc:
             print("PUBLIC MONITOR IDENTITY EXPORT FAILED", type(exc).__name__, flush=True)
     if os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES" and verified_dates:
@@ -1225,9 +1361,25 @@ def main(*, snapshot_only=False):
                      "explicit_pair_matching_positive": sum(v["pair_header"] and not v["pair_pagination"] and v["matching_slots"] > 0 for v in pair_missing_checks),
                      "unresolved": sorted(pair_missing)}
     print("PAIR_MISSING_CHECK_SUMMARY", json.dumps(missing_stats), flush=True)
+    gaps = coverage_gaps(dates, attempted, responded, verified_dates, outside_range, partial)
+    timestamp = int(time.time())
+    last = health.get("timestamp", 0)
+    interval = int(timestamp-last) if (type(last) in (int,float) and 0 < last <= timestamp
+        and dt.datetime.fromtimestamp(last,JST).date() == now.date()) else None
+    retry_dates = sorted(set(gaps) - outside_range)
+    if gaps or unavailable_month_count:
+        print(f"::warning::Confirmed {checked}/{horizon} offered days; "
+              f"missing month options for {unavailable_month_count} days; gaps {json.dumps(gaps,ensure_ascii=False)}",
+              flush=True)
     if not snapshot_only:
         Path("monitor_channel_health_run.json").write_text(json.dumps({
-            "timestamp": int(time.time()), "http_errors": http_errors,
+            "timestamp": timestamp, "http_errors": http_errors,
+            "run_id": os.environ.get("GITHUB_RUN_ID"),
+            "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+            "interval_seconds": interval, "deferred_dates": deferred_dates,
+            "retry_dates": retry_dates, "outside_range": sorted(outside_range),
+            "unavailable_month_count": unavailable_month_count,
+            "compound_dates": sorted(compound_dates), "partial_dates": sorted(partial),
             "browser_errors": browser_errors, "browser_recovered": browser_recovered,
             "pair_browser_attempts": pair_browser_attempts,
             "pair_efficiency": pair_efficiency,
@@ -1248,8 +1400,9 @@ def main(*, snapshot_only=False):
         from monitor_desktop import report as desktop_report
         print("DESKTOP_EVIDENCE_REPORT", desktop_report(desktop_info), flush=True)
     reports=build_monthly_reports(monthly,found,new,removed,diagnostics,desktop_info,
-        dt.datetime.now(JST),available_end,elapsed,excluded_count,
-        unavailable_month_count,discord_user_id)
+        dt.datetime.now(JST),query_end(now),elapsed,excluded_count,
+        unavailable_month_count,discord_user_id, gaps=gaps, interval=interval,
+        compound_dates=compound_dates)
     report_sent = bool(reports)
     for report in reports:
         if not send_discord(report, "monthly monitoring report"):
@@ -1274,6 +1427,8 @@ def main(*, snapshot_only=False):
                       f"- New matching slots: {len(new)}\n- Booking: disabled\n")
             out.write("- Monthly coverage: "+json.dumps(monthly,sort_keys=True)+"\n")
             out.write("- Deferred dates: "+", ".join(deferred_dates)+"\n")
+            out.write("- Dates to retry: "+", ".join(retry_dates)+"\n")
+            out.write(f"- Combined no-vacancy/range messages: {len(compound_dates)}\n")
             out.write("- Date evidence classification: "+json.dumps(diagnostic_counts,ensure_ascii=False,sort_keys=True)+"\n")
             if desktop_info:
                 out.write(f"- Desktop supplemental probe: {desktop_info['venue']}, {desktop_info['state']}, {len(desktop_info['dates'])} dates (not full-city coverage)\n")
