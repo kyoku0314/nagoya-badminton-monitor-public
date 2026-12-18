@@ -33,12 +33,14 @@ class BrowserSession:
             except Exception as exc:
                 print("Browser direct search unavailable:", type(exc).__name__, flush=True)
         print("BROWSER_HOME_REENTRY", flush=True)
-        page.goto(HOME, wait_until="domcontentloaded", timeout=limit(8000))
-        link = page.get_by_role("link", name="利用日ごとの検索・予約")
-        if not link.count():
-            link = page.locator('a:has(img[alt*="利用日ごと"]), a[href*="sps04001"]')
-        if not link.count():
-            raise RuntimeError("Public search menu missing")
+        response = page.goto(HOME, wait_until="domcontentloaded", timeout=limit(8000))
+        if response is not None and response.status >= 400:
+            raise RuntimeError(f"Public homepage HTTP {response.status}")
+        link = page.locator('a:has-text("利用日ごとの検索・予約"), a:has(img[alt*="利用日ごと"]), a[href*="sps04001"]')
+        try:
+            link.first.wait_for(state="attached", timeout=limit(3000))
+        except Exception as exc:
+            raise RuntimeError("Public search menu missing after DOM wait") from exc
         link.first.click(timeout=limit(8000))
         page.locator('form[name="user"]').wait_for(state="attached", timeout=limit(5000))
 
