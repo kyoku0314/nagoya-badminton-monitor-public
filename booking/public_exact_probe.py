@@ -11,7 +11,7 @@ from site_calendar import JST, query_days, year_end_closed
 from monitor_identity_export import validate, validate_row
 from monitor_desktop import TARGETS, SLOTS, query_calendar, summarize
 from public_identity import normalized, extract, NoRedirect, sync_playwright
-from mobile_bridge import fetch_public, merge_cache, desktop_probe_allowed
+from mobile_bridge import fetch_public, merge_cache, desktop_probe_allowed, record_slot_probe
 from monitor import Parser, monitor_result_status
 from identity_reconcile import public_pairs, merge_public_anchors
 
@@ -91,6 +91,26 @@ def slot_report(day, venue, rows, selected, cells):
     return output
 
 
+def current_night_target(venue, now):
+    """Require the current monitor snapshot and a matching dated public form."""
+    allowed = {d.isoformat() for d in query_days(now, lead=2)}
+    seen = read(Path("seen.json"), {})
+    try:
+        data = read(SHARED, {})
+        rows = validate(data, now)
+    except (KeyError, TypeError, ValueError, OSError, OverflowError):
+        return None
+    options = set()
+    for r in rows:
+        day, name, _, _, slot, raw, area = r
+        if day not in allowed or name != normalized(venue) or slot != "18:00-21:00":
+            continue
+        entry = seen.get("|".join((day,area,raw,slot)), {})
+        if entry.get("observed_at") == data["observed"]:
+            options.add(day)
+    return min(options, default=None)
+
+
 def main():
     if os.environ.get("BOOKING_MODE")!="OFF" or os.environ.get("BOOKING_SUBMIT")!="NO":
         raise RuntimeError("UNSAFE_BOOKING_CONFIG")
@@ -99,6 +119,12 @@ def main():
     now=dt.datetime.now(JST)
     day=os.environ["TARGET_DATE"]
     venue=os.environ["TARGET_VENUE"]
+    automatic = day == "auto"
+    if automatic:
+        day = current_night_target(venue, now)
+        if not day or year_end_closed(now.date()) or not 8 <= now.hour < 24:
+            print("SKIP no current eligible night target during opening hours")
+            return
     if venue not in TARGETS or dt.date.fromisoformat(day) not in query_days(now,lead=2):
         raise RuntimeError("TARGET_NOT_ALLOWED")
     if year_end_closed(now.date()) or not 8<=now.hour<24:
@@ -107,6 +133,8 @@ def main():
     coverage=read(COVERAGE,{})
     archive=read(ANCHORS,[])
     old=read(MOBILE,[])
+    if automatic and (not coverage or not archive or not old):
+        raise RuntimeError("MISSING_PUBLIC_CACHE")
     report={"date":day,"venue":venue,"observed":now.isoformat(),"sport":"024",
             "booking_authorized":False,"mobile_state":"QUERY_FAILED","desktop_state":"NOT_RUN"}
     rows=[]
@@ -123,13 +151,19 @@ def main():
     # One full calendar already covers all four slots. Honor per-slot daily
     # cooldown for Tenpaku 2; never evade a previous failed daily verification.
     stamp=time.time()
-    if all(desktop_probe_allowed(coverage,today,venue,s,stamp) for s in SLOTS):
+    if coverage.get("_connection_circuits",{}).get("desktop",{}).get("until",0)>stamp:
+        report["desktop_state"]="CIRCUIT_COOLDOWN"
+    elif all(desktop_probe_allowed(coverage,today,venue,s,stamp) for s in SLOTS):
         for slot in SLOTS:
             coverage.setdefault("_slot_desktop_attempt",{})[normalized(venue)+"|"+slot]={"date":today,"epoch":stamp}
         write(COVERAGE,coverage)
         try:
             selected,cells=query_calendar(venue,dt.date.fromisoformat(day),time.monotonic()+25)
             flat=[dict(v,date=d,slot=s) for (d,s),v in cells.items()]
+            for slot in SLOTS:
+                if public_pairs(flat,slot,selected):
+                    record_slot_probe(coverage,today,venue,slot,"desktop")
+            write(COVERAGE,coverage)
             _, archive=merge_public_anchors(flat,selected,archive)
             write(ANCHORS,archive)
             report.update(desktop_state="EXACT_CALENDAR" if any(d==day for d,s in cells) else "NO_EXACT_CALENDAR",desktop_facility=selected)

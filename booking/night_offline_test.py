@@ -97,6 +97,36 @@ def targeted_reuse_regression():
     print("PASS production targeted desktop avoidance, no network, unchanged history and evidence")
 
 
+def public_exact_regression():
+    from contextlib import chdir
+    import public_exact_probe as probe
+    from site_calendar import JST
+    from monitor_identity_export import build as make_shared
+    day, venue, slot = "2026-12-24", "天白SC第2競技場", "18:00-21:00"
+    row = [day, venue, "0702", "05", slot, venue, "天白区"]
+    now = datetime(2026,12,18,22,9,tzinfo=JST)
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        observed = make_shared([row],{day},now)
+        probe.write(probe.SHARED,observed)
+        assert not probe.current_night_target(venue,now)
+        key = "|".join([day,"天白区",venue,slot])
+        probe.write(Path("seen.json"),{key:{"observed_at":observed["observed"]}})
+        assert probe.current_night_target(venue,now)==day
+        assert not probe.current_night_target(venue,now+timedelta(minutes=31))
+        assert not probe.current_night_target("天白SC第1競技場",now)
+        assert probe.mobile_rows(day,venue,now)[2]=="monitor_artifact"
+        form = dict(sisetu="0702",syumoku="024",rimd=day.replace("-",""),kyocd="05")
+        cells = {(day,slot):dict(status="AVAILABLE",count=1,public_identities=[form])}
+        def result():
+            return next(r for r in probe.slot_report(day,venue,[row],"0702",cells) if r["slot"]==slot)
+        assert result()["state"]=="PUBLIC_DUAL_MATCH"
+        form["kyocd"]="02"
+        assert result()["state"]=="PUBLIC_CONFLICT"
+        cells.clear()
+        assert result()["state"]=="MOBILE_ONLY"
+    print("PASS current exact night probe, stale rejection, no inference and conflicts")
+
+
 def mizuho_pilot_regression():
     from mobile_bridge import mizuho_public_probe
     d,n,s="2027-02-28","瑞穂アリーナ第1競技場","18:00-21:00"
@@ -129,6 +159,7 @@ def main():
     assert len(audit["venues"])==len(catalog["venues"])
     print("PASS full historical catalog audit and expiration safety")
     slot_regression()
+    public_exact_regression()
     mizuho_pilot_regression()
     targeted_reuse_regression()
     now=datetime(2026,12,8,1,tzinfo=timezone.utc)

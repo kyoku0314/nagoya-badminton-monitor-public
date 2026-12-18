@@ -5,6 +5,11 @@ on:
       - '.github/workflows/public-exact-probe.yml'
       - 'booking/public_exact_probe.py'
   workflow_dispatch:
+    inputs:
+      target_date:
+        description: 'Exact date in JST (YYYY-MM-DD), or auto for the latest matching night slot'
+        type: string
+        default: '2027-01-24'
 permissions:
   contents: read
   actions: read
@@ -20,7 +25,7 @@ jobs:
     env:
       BOOKING_MODE: 'OFF'
       BOOKING_SUBMIT: 'NO'
-      TARGET_DATE: '2027-01-24'
+      TARGET_DATE: ${{ inputs.target_date || 'auto' }}
       TARGET_VENUE: '天白SC第2競技場'
       PYTHONPATH: '.:booking'
     steps:
@@ -46,12 +51,24 @@ jobs:
           key: public-mobile-v1-exact-${{ github.run_id }}
           restore-keys: |
             public-mobile-v1-
+      - name: Identify source run for the checked-out monitor state
+        id: source
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          value = json.loads(Path("monitor_channel_health.json").read_text()).get("run_id")
+          if isinstance(value, str) and value.isascii() and value.isdigit():
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  print("run_id=" + value, file=out)
+          PY
       - name: Reuse latest validated public monitor identity artifact
+        if: steps.source.outputs.run_id != ''
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: public-monitor-identity
-          run-id: 49692436395
+          run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ github.token }}
       - name: Extract exact public date and facility
         run: python booking/public_exact_probe.py
