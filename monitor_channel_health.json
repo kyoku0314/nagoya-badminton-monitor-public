@@ -1,10 +1,10 @@
 {
-  "browser_errors": 1,
-  "browser_recovered": 25,
+  "browser_errors": 5,
+  "browser_recovered": 56,
   "confirmed": 67,
-  "elapsed_seconds": 67,
-  "http_errors": 2,
-  "pair_browser_attempts": 27,
+  "elapsed_seconds": 402,
+  "http_errors": 7,
+  "pair_browser_attempts": 0,
   "pair_efficiency": {
     "2026-12-18/2026-12-19": {
       "confirmed_days": 2,
@@ -542,17 +542,17 @@
     }
   },
   "pair_missing_check_summary": {
-    "checked": 18,
-    "compound_empty": 18,
+    "checked": 0,
+    "compound_empty": 0,
     "matching_positive": 0,
     "raw_positive": 0,
     "unresolved": []
   },
   "planned": 67,
   "submit_attempts": {
-    "browser": 52,
-    "http": 5,
-    "total": 57
+    "browser": 57,
+    "http": 13,
+    "total": 70
   },
-  "timestamp": 1797565628
+  "timestamp": 1797567462
 }
