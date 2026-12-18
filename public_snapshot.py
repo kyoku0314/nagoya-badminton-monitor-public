@@ -41,15 +41,21 @@ def read_candidate(path, now):
     return validate(json.loads(path.read_text()),now)
 
 def select_candidate(paths,now):
+    best=None
     for path in paths:
         try:
-            rows=read_candidate(path,now)
-            print("PUBLIC SNAPSHOT ACCEPTED",len(rows),flush=True)
-            return path,rows
+            if path.stat().st_size>2000000: raise ValueError("size")
+            data=json.loads(path.read_text())
+            rows=validate(data,now)
+            observed=datetime.fromisoformat(data["observed"])
+            if best is None or observed>best[0]:
+                best=(observed,path,rows)
         except (OSError,ValueError,TypeError,KeyError,OverflowError) as exc:
-            # Never print untrusted field values or raw JSON.
             reason=str(exc) if type(exc) is ValueError and str(exc) in {"schema","timezone","future","stale","slots","row","value","size"} else type(exc).__name__
             print("PUBLIC SNAPSHOT IGNORED",reason,flush=True)
+    if best is not None:
+        print("PUBLIC SNAPSHOT ACCEPTED",len(best[2]),flush=True)
+        return best[1],best[2]
     return None,{}
 
 def load():
@@ -75,6 +81,11 @@ def selftest():
         b.write_text(json.dumps(data))
         assert select_candidate([a,b],now)[0]==b
         assert select_candidate([a],now)==(None,{})
+        a.write_text(json.dumps(dict(data,observed=(now-timedelta(minutes=10)).isoformat())))
+        assert select_candidate([a,b],now)[0]==b
+        assert select_candidate([b,a],now)[0]==b
+        b.write_text(json.dumps(dict(data,observed=(now+timedelta(seconds=1)).isoformat())))
+        assert select_candidate([b,a],now)[0]==a
     print("OFFLINE SNAPSHOT FALLBACK PASSED",flush=True)
     print("OFFLINE PUBLIC SNAPSHOT SAFETY PASSED",flush=True)
 
