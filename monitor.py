@@ -5,7 +5,10 @@ import http.client
 import http.cookiejar
 import json
 from site_calendar import coverage_plan, coverage_stats, monthly_run_stats, query_days, query_end, year_end_closed
+import browser_fallback
 from browser_fallback import BrowserSession
+
+HTTP_SUBMIT_ATTEMPTS = 0
 import urllib.error
 import os
 import re
@@ -91,6 +94,8 @@ def fetch(opener, path, fields=None):
     data = urllib.parse.urlencode(fields, encoding="shift_jis").encode("ascii") if fields else None
     req = urllib.request.Request(path if path == 'https://www.net.city.nagoya.jp/sporec/index.html' else BASE + path, data=data, headers=HEADERS)
     if path == "sps04002" and data is not None:
+        global HTTP_SUBMIT_ATTEMPTS
+        HTTP_SUBMIT_ATTEMPTS += 1
         print("MOBILE_HTTP_QUERY_SUBMIT_ATTEMPT", flush=True)
     with opener.open(req, timeout=8) as response:
         return response.read().decode("cp932", errors="strict")
@@ -475,6 +480,9 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
 
 
 def main(*, snapshot_only=False):
+    global HTTP_SUBMIT_ATTEMPTS
+    HTTP_SUBMIT_ATTEMPTS = 0
+    browser_fallback.SUBMIT_ATTEMPTS = 0
     started = time.monotonic()
     now = dt.datetime.now(JST)
     deadline = started + SCAN_BUDGET_SECONDS
@@ -1160,12 +1168,15 @@ def main(*, snapshot_only=False):
     response_stats = coverage_stats(dt.datetime.now(JST), first.months, responses)
     print("CURRENT_RUN_RESPONSE_COVERAGE",sum(v["responded"] for v in monthly.values()),"/",len(dates),flush=True)
     print("COVERAGE", json.dumps(stats), "HISTORICAL_RESPONSE_COVERAGE", json.dumps(response_stats), "deferred", deferred, "ambiguous", len(ambiguous), "transport", transport_failed, "recovery_pauses", circuit_pauses, "recovery_wait_seconds", circuit_wait_seconds, flush=True)
+    submit_stats = {"http": HTTP_SUBMIT_ATTEMPTS, "browser": browser_fallback.SUBMIT_ATTEMPTS, "total": HTTP_SUBMIT_ATTEMPTS + browser_fallback.SUBMIT_ATTEMPTS}
+    print("MOBILE_SUBMIT_STATS", json.dumps(submit_stats), flush=True)
     if not snapshot_only:
         Path("monitor_channel_health_run.json").write_text(json.dumps({
             "timestamp": int(time.time()), "http_errors": http_errors,
             "browser_errors": browser_errors, "browser_recovered": browser_recovered,
             "pair_browser_attempts": pair_browser_attempts,
             "pair_efficiency": pair_efficiency,
+            "submit_attempts": submit_stats,
             "confirmed": len(verified_dates), "planned": len(dates),
             "elapsed_seconds": elapsed}, sort_keys=True) + "\n")
     print("MONITOR_DIAGNOSTICS", json.dumps({
