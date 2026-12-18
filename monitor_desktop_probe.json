@@ -13314,7 +13314,7 @@
     "state": "QUERY_FAILED"
   },
   "富田北プール体育室": {
-    "at": 1797499518,
+    "at": 1797564176,
     "calendar": {
       "2026-12-18": {
         "09:00-12:00": {
@@ -14659,9 +14659,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-01-30",
-    "state": "EVIDENCE"
+    "error": "RuntimeError",
+    "failures": 1,
+    "start": "2027-02-15",
+    "state": "QUERY_FAILED"
   },
   "市体育館競技場": {
     "at": 1797559624,
