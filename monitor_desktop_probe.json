@@ -10569,7 +10569,7 @@
     "state": "QUERY_FAILED"
   },
   "守山SC第1競技場": {
-    "at": 1797510400,
+    "at": 1797569565,
     "calendar": {
       "2026-12-18": {
         "09:00-12:00": {
@@ -11782,9 +11782,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-02-15",
-    "state": "EVIDENCE"
+    "error": "RuntimeError",
+    "failures": 1,
+    "start": "2027-01-11",
+    "state": "QUERY_FAILED"
   },
   "守山SC第2競技場": {
     "at": 1797513902,
