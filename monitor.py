@@ -697,6 +697,7 @@ def main(*, snapshot_only=False):
                     desktop_date_session = None
         return None
 
+    pair_missing = {}
     def record(day, result):
         key = day.isoformat()
         if result is None:
@@ -721,6 +722,8 @@ def main(*, snapshot_only=False):
         verified_dates.add(key)
         if html and os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES":
             identity_html[key] = html
+        if key in pair_missing:
+            print("PAIR_MISSING_SINGLE_CHECK", json.dumps({"date": key, "pair": pair_missing.pop(key), "matching_slots": len(rows)}, ensure_ascii=False), flush=True)
         print(day, "matching slots:", len(rows), flush=True)
         return True
 
@@ -927,6 +930,9 @@ def main(*, snapshot_only=False):
                         "compound_empty": "空き施設がないか、空き照会可能期間外です" in compact_pair
                     }, ensure_ascii=False), flush=True)
                 pair_key = day.isoformat() + "/" + other.isoformat()
+                for missing in (day.isoformat(), other.isoformat()):
+                    if missing not in rows and missing not in verified_dates:
+                        pair_missing[missing] = pair_key
                 prior = pair_efficiency.get(pair_key, {})
                 samples = prior.get("samples", [prior["confirmed_days"]] if "confirmed_days" in prior else [])
                 if not isinstance(samples, list):
