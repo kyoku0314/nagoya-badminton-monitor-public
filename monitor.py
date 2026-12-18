@@ -63,7 +63,8 @@ class Parser(HTMLParser):
                 self.result_dates.add(re.sub(r"[-/]", "", a["value"]))
             if a.get("name") == "sy_cd" and a.get("value"):
                 self.result_sports.add(a["value"])
-        if self.inside and tag == "input" and a.get("name") == "joken" and a.get("type") == "radio" and "disabled" not in a:
+        # Browser-normalized markup may associate controls with the form externally.
+        if tag == "input" and a.get("name") == "joken" and a.get("type", "").lower() == "radio" and "disabled" not in a:
             self.joken_values.add(a.get("value", ""))
         if self.inside and tag == "input" and a.get("name"):
             if a.get("type") not in ("radio", "checkbox") or "checked" in a:
@@ -790,7 +791,8 @@ def main(*, snapshot_only=False):
     pair_unproductive = 0
     pair_resume_at = 0
     early_desktop_done = False
-    print("PAIR_QUERY_ENABLED", pair_enabled, "eligible_pairs",len(pair_map),flush=True)
+    print("PAIR_QUERY_ENABLED", pair_enabled, "eligible_pairs",len(pair_map),
+          "live_joken_options", sorted(first.joken_values), flush=True)
 
     # Today's availability must not be displaced by historical gap priority.
     scan_order = ([group[0] for group in groups] + [group[1] for group in groups if len(group)==2]) if pair_enabled else list(dates)
