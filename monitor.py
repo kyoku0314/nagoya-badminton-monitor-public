@@ -698,6 +698,7 @@ def main(*, snapshot_only=False):
         return None
 
     pair_missing = {}
+    pair_missing_checks = []
     def record(day, result):
         key = day.isoformat()
         if result is None:
@@ -723,7 +724,11 @@ def main(*, snapshot_only=False):
         if html and os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES":
             identity_html[key] = html
         if key in pair_missing:
-            print("PAIR_MISSING_SINGLE_CHECK", json.dumps({"date": key, "pair": pair_missing.pop(key), "matching_slots": len(rows)}, ensure_ascii=False), flush=True)
+            check = {"date": key, "pair": pair_missing.pop(key),
+                     "matching_slots": len(rows), "raw_rows": page.text.count("No."),
+                     "compound_empty": "空き施設がないか、空き照会可能期間外です" in "".join("".join(page.text).split())}
+            pair_missing_checks.append(check)
+            print("PAIR_MISSING_SINGLE_CHECK", json.dumps(check, ensure_ascii=False), flush=True)
         print(day, "matching slots:", len(rows), flush=True)
         return True
 
@@ -1193,6 +1198,12 @@ def main(*, snapshot_only=False):
     print("COVERAGE", json.dumps(stats), "HISTORICAL_RESPONSE_COVERAGE", json.dumps(response_stats), "deferred", deferred, "ambiguous", len(ambiguous), "transport", transport_failed, "recovery_pauses", circuit_pauses, "recovery_wait_seconds", circuit_wait_seconds, flush=True)
     submit_stats = {"http": HTTP_SUBMIT_ATTEMPTS, "browser": browser_fallback.SUBMIT_ATTEMPTS, "total": HTTP_SUBMIT_ATTEMPTS + browser_fallback.SUBMIT_ATTEMPTS}
     print("MOBILE_SUBMIT_STATS", json.dumps(submit_stats), flush=True)
+    missing_stats = {"checked": len(pair_missing_checks),
+                     "matching_positive": sum(v["matching_slots"] > 0 for v in pair_missing_checks),
+                     "raw_positive": sum(v["raw_rows"] > 0 for v in pair_missing_checks),
+                     "compound_empty": sum(v["compound_empty"] for v in pair_missing_checks),
+                     "unresolved": sorted(pair_missing)}
+    print("PAIR_MISSING_CHECK_SUMMARY", json.dumps(missing_stats), flush=True)
     if not snapshot_only:
         Path("monitor_channel_health_run.json").write_text(json.dumps({
             "timestamp": int(time.time()), "http_errors": http_errors,
@@ -1200,6 +1211,7 @@ def main(*, snapshot_only=False):
             "pair_browser_attempts": pair_browser_attempts,
             "pair_efficiency": pair_efficiency,
             "submit_attempts": submit_stats,
+            "pair_missing_check_summary": missing_stats,
             "confirmed": len(verified_dates), "planned": len(dates),
             "elapsed_seconds": elapsed}, sort_keys=True) + "\n")
     print("MONITOR_DIAGNOSTICS", json.dumps({
