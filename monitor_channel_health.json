@@ -1,18 +1,19 @@
 {
-  "browser_errors": 3,
-  "browser_recovered": 22,
-  "confirmed": 63,
-  "elapsed_seconds": 162,
-  "http_errors": 5,
-  "pair_browser_attempts": 20,
+  "browser_errors": 0,
+  "browser_recovered": 0,
+  "confirmed": 67,
+  "elapsed_seconds": 48,
+  "http_errors": 0,
+  "pair_browser_attempts": 0,
   "pair_efficiency": {
     "2026-12-18/2026-12-19": {
       "confirmed_days": 2,
       "samples": [
         2,
+        2,
         2
       ],
-      "timestamp": 1797550826
+      "timestamp": 1797552082
     },
     "2026-12-20/2026-12-21": {
       "confirmed_days": 1,
@@ -21,9 +22,10 @@
     "2026-12-21/2026-12-22": {
       "confirmed_days": 2,
       "samples": [
+        2,
         2
       ],
-      "timestamp": 1797550856
+      "timestamp": 1797552092
     },
     "2026-12-22/2026-12-23": {
       "confirmed_days": 1,
@@ -32,9 +34,10 @@
     "2026-12-23/2026-12-24": {
       "confirmed_days": 2,
       "samples": [
+        2,
         2
       ],
-      "timestamp": 1797550858
+      "timestamp": 1797552093
     },
     "2026-12-24/2026-12-25": {
       "confirmed_days": 1,
@@ -43,9 +46,10 @@
     "2026-12-25/2026-12-26": {
       "confirmed_days": 1,
       "samples": [
+        1,
         1
       ],
-      "timestamp": 1797550869
+      "timestamp": 1797552109
     },
     "2026-12-26/2026-12-27": {
       "confirmed_days": 1,
@@ -54,25 +58,35 @@
     "2026-12-27/2026-12-28": {
       "confirmed_days": 1,
       "samples": [
+        1,
         1
       ],
-      "timestamp": 1797550875
+      "timestamp": 1797552114
     },
     "2027-01-04/2027-01-05": {
       "confirmed_days": 1,
       "samples": [
         1,
+        1,
         1
       ],
-      "timestamp": 1797550864
+      "timestamp": 1797552104
     },
     "2027-01-06/2027-01-07": {
       "confirmed_days": 2,
-      "timestamp": 1797550388
+      "samples": [
+        2,
+        2
+      ],
+      "timestamp": 1797552094
     },
     "2027-01-08/2027-01-09": {
       "confirmed_days": 1,
-      "timestamp": 1797550405
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552101
     },
     "2027-01-09/2027-01-10": {
       "confirmed_days": 1,
@@ -83,27 +97,37 @@
     },
     "2027-01-10/2027-01-11": {
       "confirmed_days": 1,
-      "timestamp": 1797550417
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552115
     },
     "2027-01-12/2027-01-13": {
       "confirmed_days": 2,
       "samples": [
         2,
+        2,
         2
       ],
-      "timestamp": 1797550854
+      "timestamp": 1797552090
     },
     "2027-01-14/2027-01-15": {
       "confirmed_days": 2,
       "samples": [
         2,
+        2,
         2
       ],
-      "timestamp": 1797550853
+      "timestamp": 1797552089
     },
     "2027-01-16/2027-01-17": {
       "confirmed_days": 1,
-      "timestamp": 1797550411
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552105
     },
     "2027-01-17/2027-01-18": {
       "confirmed_days": 1,
@@ -114,19 +138,28 @@
     },
     "2027-01-18/2027-01-19": {
       "confirmed_days": 1,
-      "timestamp": 1797550408
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552106
     },
     "2027-01-20/2027-01-21": {
       "confirmed_days": 2,
       "samples": [
         2,
+        2,
         2
       ],
-      "timestamp": 1797550828
+      "timestamp": 1797552084
     },
     "2027-01-22/2027-01-23": {
       "confirmed_days": 1,
-      "timestamp": 1797550400
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552098
     },
     "2027-01-23/2027-01-24": {
       "confirmed_days": 1,
@@ -137,47 +170,63 @@
     },
     "2027-01-24/2027-01-25": {
       "confirmed_days": 1,
-      "timestamp": 1797550419
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552116
     },
     "2027-01-26/2027-01-27": {
       "confirmed_days": 2,
-      "timestamp": 1797550389
+      "samples": [
+        2,
+        2
+      ],
+      "timestamp": 1797552095
     },
     "2027-01-28/2027-01-29": {
       "confirmed_days": 2,
       "samples": [
         2,
+        2,
         2
       ],
-      "timestamp": 1797550830
+      "timestamp": 1797552085
     },
     "2027-01-30/2027-01-31": {
       "confirmed_days": 1,
       "samples": [
         1,
+        1,
         1
       ],
-      "timestamp": 1797550874
+      "timestamp": 1797552113
     },
     "2027-02-01/2027-02-02": {
       "confirmed_days": 2,
       "samples": [
         2,
+        2,
         2
       ],
-      "timestamp": 1797550831
+      "timestamp": 1797552086
     },
     "2027-02-03/2027-02-04": {
       "confirmed_days": 2,
       "samples": [
         2,
+        2,
         2
       ],
-      "timestamp": 1797550851
+      "timestamp": 1797552087
     },
     "2027-02-05/2027-02-06": {
       "confirmed_days": 1,
-      "timestamp": 1797550398
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552097
     },
     "2027-02-06/2027-02-07": {
       "confirmed_days": 1,
@@ -188,19 +237,28 @@
     },
     "2027-02-07/2027-02-08": {
       "confirmed_days": 1,
-      "timestamp": 1797550421
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552116
     },
     "2027-02-09/2027-02-10": {
       "confirmed_days": 2,
       "samples": [
         2,
+        2,
         2
       ],
-      "timestamp": 1797550855
+      "timestamp": 1797552091
     },
     "2027-02-11/2027-02-12": {
       "confirmed_days": 1,
-      "timestamp": 1797550401
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552099
     },
     "2027-02-12/2027-02-13": {
       "confirmed_days": 1,
@@ -211,7 +269,11 @@
     },
     "2027-02-13/2027-02-14": {
       "confirmed_days": 1,
-      "timestamp": 1797550412
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552100
     },
     "2027-02-14/2027-02-15": {
       "confirmed_days": 1,
@@ -222,19 +284,28 @@
     },
     "2027-02-15/2027-02-16": {
       "confirmed_days": 1,
-      "timestamp": 1797550403
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552102
     },
     "2027-02-17/2027-02-18": {
       "confirmed_days": 2,
       "samples": [
         2,
+        2,
         2
       ],
-      "timestamp": 1797550827
+      "timestamp": 1797552083
     },
     "2027-02-19/2027-02-20": {
       "confirmed_days": 1,
-      "timestamp": 1797550410
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552108
     },
     "2027-02-20/2027-02-21": {
       "confirmed_days": 1,
@@ -245,7 +316,11 @@
     },
     "2027-02-21/2027-02-22": {
       "confirmed_days": 1,
-      "timestamp": 1797550413
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552110
     },
     "2027-02-22/2027-02-23": {
       "confirmed_days": 1,
@@ -256,25 +331,31 @@
     },
     "2027-02-23/2027-02-24": {
       "confirmed_days": 1,
-      "timestamp": 1797550415
+      "samples": [
+        1,
+        1
+      ],
+      "timestamp": 1797552111
     },
     "2027-02-25/2027-02-26": {
       "confirmed_days": 2,
       "samples": [
         2,
+        2,
         2
       ],
-      "timestamp": 1797550852
+      "timestamp": 1797552088
     },
     "2027-02-27/2027-02-28": {
       "confirmed_days": 1,
       "samples": [
         1,
+        1,
         1
       ],
-      "timestamp": 1797550873
+      "timestamp": 1797552112
     }
   },
   "planned": 67,
-  "timestamp": 1797550986
+  "timestamp": 1797552129
 }
