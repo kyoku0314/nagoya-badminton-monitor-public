@@ -909,6 +909,23 @@ def main(*, snapshot_only=False):
                               "row_count", page.text.count("No."),
                               "pagination_marker", any(v in compact_pair for v in ("次ページ", "次のページ", "次へ")),
                               "hidden_dates", sorted(page.result_dates), flush=True)
+                if len(rows) < 2:
+                    # Log only public structural evidence, never raw forms or cookies.
+                    date_labels = []
+                    for idx, value in enumerate(page.text[:-1]):
+                        if value in ("月日", "利用日", "希望日"):
+                            label = unicodedata.normalize("NFKC", page.text[idx+1])
+                            if re.fullmatch(r"\s*\d{1,2}月\s*\d{1,2}日\s*", label):
+                                date_labels.append(label)
+                    print("PAIR_RESPONSE_AUDIT", json.dumps({
+                        "first": day.isoformat(), "second": other.isoformat(),
+                        "confirmed": sorted(rows), "row_dates": sorted(set(date_labels)),
+                        "row_count": page.text.count("No."),
+                        "hidden_dates": sorted(page.result_dates),
+                        "pair_header": bool(re.search(r"希望日:.*?日(?:とその翌日|及びその翌日)", compact_pair)),
+                        "pagination": any(v in compact_pair for v in ("次ページ", "次のページ", "次へ")),
+                        "compound_empty": "空き施設がないか、空き照会可能期間外です" in compact_pair
+                    }, ensure_ascii=False), flush=True)
                 pair_key = day.isoformat() + "/" + other.isoformat()
                 prior = pair_efficiency.get(pair_key, {})
                 samples = prior.get("samples", [prior["confirmed_days"]] if "confirmed_days" in prior else [])
