@@ -507,8 +507,9 @@ def main(*, snapshot_only=False):
         age = time.time() - health.get("timestamp", 0)
         prefer_initial_browser = (0 <= age <= 1800
             and health.get("http_errors", 0) >= 2
-            and health.get("browser_errors") == 0
             and health.get("browser_recovered", 0) >= 5
+            and health.get("browser_errors", 0) * 5 <= health.get("browser_recovered", 0)
+            and health.get("browser_errors", 0) < health.get("http_errors", 0)
             and health.get("confirmed") == health.get("planned"))
     except (OSError, ValueError, TypeError, AttributeError):
         prefer_initial_browser = False
