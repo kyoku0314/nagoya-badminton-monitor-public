@@ -5368,7 +5368,7 @@
     "state": "EVIDENCE"
   },
   "名東SC第1競技場": {
-    "at": 1797503236,
+    "at": 1797643351,
     "calendar": {
       "2026-12-18": {
         "09:00-12:00": {
@@ -6229,9 +6229,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-01-08",
-    "state": "EVIDENCE"
+    "error": "RuntimeError",
+    "failures": 1,
+    "start": "2027-01-18",
+    "state": "QUERY_FAILED"
   },
   "名東SC第2競技場": {
     "at": 1797593895,
