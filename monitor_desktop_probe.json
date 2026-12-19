@@ -3936,7 +3936,7 @@
     "state": "EVIDENCE"
   },
   "東SC第1競技場": {
-    "at": 1797683833,
+    "at": 1797690450,
     "calendar": {
       "2027-01-30": {
         "09:00-12:00": {
@@ -4533,9 +4533,9 @@
         }
       }
     },
-    "error": "TimeoutError",
-    "failures": 2,
-    "start": "2027-01-11",
+    "error": "RuntimeError",
+    "failures": 3,
+    "start": "2027-01-16",
     "state": "QUERY_FAILED"
   },
   "枇杷島SC第1競技場": {
