@@ -7387,7 +7387,7 @@
     "state": "QUERY_FAILED"
   },
   "天白SC第1競技場": {
-    "at": 1797495461,
+    "at": 1797642447,
     "calendar": {
       "2027-01-06": {
         "09:00-12:00": {
@@ -8270,9 +8270,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-02-15",
-    "state": "EVIDENCE"
+    "error": "RuntimeError",
+    "failures": 1,
+    "start": "2027-01-18",
+    "state": "QUERY_FAILED"
   },
   "天白SC第2競技場": {
     "at": 1797594779,
