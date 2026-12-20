@@ -1489,16 +1489,28 @@
     "state": "EVIDENCE"
   },
   "北SC第1競技場": {
-    "at": 1797747655,
+    "at": 1797775586,
     "diagnostic": {
-      "elapsed_ms": 20670,
+      "elapsed_ms": 13064,
+      "entry_attempts": [
+        {
+          "elapsed_ms": 10004,
+          "timeout": true,
+          "wait_seconds": 2
+        },
+        {
+          "elapsed_ms": 534,
+          "http": 503
+        }
+      ],
       "http": 503,
+      "pause_until": 1797775900,
       "reason": "unexpected_response",
       "stage": "entry"
     },
     "error": "RuntimeError",
-    "failures": 3,
-    "start": "2026-12-20",
+    "failures": 0,
+    "start": "2027-01-04",
     "state": "QUERY_FAILED"
   },
   "千種SC第1競技場": {
