@@ -7,8 +7,206 @@
     "state": "QUERY_FAILED"
   },
   "中SC第1競技場": {
-    "at": 1797743841,
+    "at": 1797759704,
     "calendar": {
+      "2026-12-20": {
+        "09:00-12:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797759704,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        }
+      },
+      "2026-12-21": {
+        "09:00-12:00": {
+          "at": 1797759704,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "12:00-15:00": {
+          "at": 1797759704,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "15:00-18:00": {
+          "at": 1797759704,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "18:00-21:00": {
+          "at": 1797759704,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        }
+      },
+      "2026-12-22": {
+        "09:00-12:00": {
+          "at": 1797759704,
+          "count": 2,
+          "status": "AVAILABLE"
+        },
+        "12:00-15:00": {
+          "at": 1797759704,
+          "count": 1,
+          "status": "AVAILABLE"
+        },
+        "15:00-18:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797759704,
+          "count": 3,
+          "status": "AVAILABLE"
+        }
+      },
+      "2026-12-23": {
+        "09:00-12:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797759704,
+          "count": 2,
+          "status": "AVAILABLE"
+        },
+        "18:00-21:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-24": {
+        "09:00-12:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-25": {
+        "09:00-12:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-26": {
+        "09:00-12:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-27": {
+        "09:00-12:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797759704,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-28": {
+        "09:00-12:00": {
+          "at": 1797759704,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "12:00-15:00": {
+          "at": 1797759704,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "15:00-18:00": {
+          "at": 1797759704,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "18:00-21:00": {
+          "at": 1797759704,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        }
+      },
       "2027-01-04": {
         "09:00-12:00": {
           "at": 1797743841,
@@ -627,13 +825,13 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 2259,
+      "cells": 52,
+      "elapsed_ms": 1856,
       "http": 200,
       "stage": "complete"
     },
     "failures": 0,
-    "start": "2027-01-04",
+    "start": "2026-12-20",
     "state": "EVIDENCE"
   },
   "中村SC第1競技場": {
