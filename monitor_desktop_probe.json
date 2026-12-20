@@ -1239,10 +1239,16 @@
     "state": "EVIDENCE"
   },
   "北SC第1競技場": {
-    "at": 1797651746,
+    "at": 1797747655,
+    "diagnostic": {
+      "elapsed_ms": 20670,
+      "http": 503,
+      "reason": "unexpected_response",
+      "stage": "entry"
+    },
     "error": "RuntimeError",
-    "failures": 2,
-    "start": "2027-01-09",
+    "failures": 3,
+    "start": "2026-12-20",
     "state": "QUERY_FAILED"
   },
   "千種SC第1競技場": {
