@@ -174,6 +174,36 @@ class Offline(unittest.TestCase):
         self.assertEqual(audit["recovered"],[list(ROW.values())])
         self.assertFalse(audit["new"])
 
+    def test_recovered_date_bypasses_pair_without_replaying_or_alerting_daytime(self):
+        coord=list(ROW.values())
+        health={"timestamp":int(Clock.now(JST).timestamp())-900,
+                "slot_audit":{"listed":[coord],"recovered":[coord]}}
+        Path("monitor_channel_health.json").write_text(json.dumps(health))
+        daytime=SLOT.replace("18:00-21:00","09:00-12:00")
+        calls=self.scan(lambda c: SLOT+daytime if c[-1][0]=="23" else EMPTY,
+                        days=(23,24),old={KEY:ROW},pair=True)
+        self.assertEqual(calls,[("23","07","1"),("24","05","1")])
+        run=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertEqual(run["slot_audit"]["listed"],[coord])
+        self.assertFalse(run["slot_audit"]["new"])
+        self.assertFalse(run["removal_rechecks"])
+        self.assertEqual(run["single_first_since"],{DAY:health["timestamp"]})
+        # The prior slot must never be restored without a current response.
+        self.scan(lambda c: EMPTY,days=(23,24),old={KEY:ROW},pair=True)
+        self.assertFalse(json.loads(Path("seen.json").read_text()))
+
+    def test_single_first_expires_and_only_accepts_live_recoveries(self):
+        now=Clock.now(JST)
+        t=int(now.timestamp())
+        coord=list(ROW.values())
+        h=dict(single_first_since={DAY:t-7200,"2026-12-24":t-60},timestamp=t-1,
+               slot_audit=dict(pair_recovered=[coord],listed=[]))
+        self.assertFalse(monitor.single_first_dates(h,{DAY},now))
+        h["slot_audit"]["listed"]=[coord]
+        self.assertEqual(monitor.single_first_dates(h,{DAY},now),{DAY:t-1})
+        h["timestamp"]=t+1
+        self.assertFalse(monitor.single_first_dates(h,{DAY},now))
+
     def test_two_compounds_or_partial_response_cannot_erase_slots(self):
         other={**ROW,"venue":"第2体育館"}
         old={KEY:ROW,"|".join(other.values()):other}

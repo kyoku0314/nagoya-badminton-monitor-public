@@ -333,6 +333,9 @@ def build_report(health, rows, events, runs, first):
         f"单日补查找回 {counts['双日缺项补查找回']} 条，消失复查找回 {counts['消失复查找回']} 条。"
         "仅统计已保存的快照及本轮结果。旧版缺少逐馆复查和回执记录，短时再现也可能是场地重新放出。","",
     ]
+    if health.get("single_first_since"):
+        days="、".join(sorted(health["single_first_since"]))
+        summary += [f"近期有空场经复查找回，本轮优先单独查询 {days}，仍按原时段筛选。",""]
     details=["### 本轮空场与分歧",""]
     positives=sorted((r for r in rows if r["state"]=="有空场" or cell_code(r)=="!"),
                      key=lambda r:(r["day"],r["slot"],r["area"],r["venue"]))

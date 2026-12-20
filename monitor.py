@@ -226,6 +226,24 @@ def parse_results(lines, day):
     return results
 
 
+def single_first_dates(health, offered, now):
+    """Reuse only the successful search scope, never the previous vacancies."""
+    def recent(t):
+        return type(t) is int and 0 <= now.timestamp()-t < 7200
+    prior = health.get("single_first_since", {})
+    selected = {d:t for d,t in prior.items() if d in offered and recent(t)} if isinstance(prior,dict) else {}
+    t = health.get("timestamp")
+    audit = health.get("slot_audit")
+    if recent(t) and isinstance(audit,dict):
+        for field in ("recovered","pair_recovered"):
+            for row in audit.get(field,[]) or []:
+                if (isinstance(row,list) and len(row)==4 and isinstance(row[0],str)
+                        and row[0] in offered and row in audit.get("listed",[])):
+                    selected[row[0]] = t
+    # Bound the extra single-date work, even on a very volatile day.
+    return dict(sorted(selected.items(),key=lambda kv:(-kv[1],kv[0]))[:MAX_FINAL_RETRIES])
+
+
 def pair_query_dates(days):
     """Pair only consecutive eligible dates within the same month."""
     remaining = set(days)
@@ -671,6 +689,9 @@ def main(*, snapshot_only=False):
             priority.update(k for k in health[field] if isinstance(k, str))
     from monitor_desktop import comparison_queue
     offered_days = {d.isoformat() for d in query_days(now) if d.month in first.months}
+    single_first = single_first_dates(health, offered_days, now)
+    priority.update(single_first)
+    print("SINGLE_FIRST_AFTER_RECOVERY",sorted(single_first),flush=True)
     followups = comparison_queue(health.get("comparison_queue", []), offered_days, now)
     priority.update(row["date"] for row in followups)
     attempts = read_progress("monitor_date_progress.json")
@@ -741,6 +762,9 @@ def main(*, snapshot_only=False):
         nonlocal fields, http_ready, http_errors, refresh_errors, http_streak, http_until
         nonlocal browser_session, browser_recovered, browser_streak, browser_until, browser_errors
         nonlocal desktop_date_session, desktop_date_until, desktop_date_streak
+        # The fallback that recovered a missing row searched all slots.
+        # parse_results still applies normal workday and holiday hours.
+        all_day = all_day or day.isoformat() in single_first
         prefer_browser = browser_session is not None and browser_streak == 0 and time.monotonic() >= browser_until and budget_left(BROWSER_QUERY_SECONDS)
         if not prefer_browser and time.monotonic() >= http_until and budget_left(20):
             try:
@@ -1177,6 +1201,7 @@ def main(*, snapshot_only=False):
     prior_dates={v.get("date") for v in previous.values()}
     wide_now=time.time()
     candidates=sorted((d for d in pending if d.isoformat() in ambiguous and not all_day_monitor(d)
+                       and d.isoformat() not in single_first
                        and wide_due(d.isoformat(),old_evidence,wide_now)),
                       key=lambda d:(d.isoformat() not in prior_dates, d != now.date(), old_evidence.get(d.isoformat(),{}).get('wide_probe_at',0) or 0,d))
     # Optional wide probes must not displace untouched dates.
@@ -1430,6 +1455,7 @@ def main(*, snapshot_only=False):
         }
         health_report = {
             "slot_audit": audit, "comparison_queue": followups,
+            "single_first_since": single_first,
             "timestamp": timestamp, "started_at": int(now.timestamp()), "http_errors": http_errors,
             "run_id": os.environ.get("GITHUB_RUN_ID"),
             "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
