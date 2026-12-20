@@ -5209,7 +5209,7 @@
     "state": "EVIDENCE"
   },
   "東SC第1競技場": {
-    "at": 1797737667,
+    "at": 1797744729,
     "calendar": {
       "2027-01-04": {
         "09:00-12:00": {
@@ -6115,14 +6115,15 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 2578,
-      "http": 200,
-      "stage": "complete"
+      "elapsed_ms": 870,
+      "http": 503,
+      "reason": "unexpected_response",
+      "stage": "entry"
     },
-    "failures": 0,
-    "start": "2027-01-04",
-    "state": "EVIDENCE"
+    "error": "RuntimeError",
+    "failures": 1,
+    "start": "2027-02-11",
+    "state": "QUERY_FAILED"
   },
   "枇杷島SC第1競技場": {
     "at": 1797651744,
