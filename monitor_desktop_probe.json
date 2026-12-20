@@ -966,7 +966,7 @@
     "state": "QUERY_FAILED"
   },
   "千種SC第1競技場": {
-    "at": 1797751987,
+    "at": 1797754499,
     "calendar": {
       "2027-01-04": {
         "09:00-12:00": {
@@ -1894,14 +1894,15 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 1760,
-      "http": 200,
-      "stage": "complete"
+      "elapsed_ms": 1320,
+      "http": 503,
+      "reason": "unexpected_response",
+      "stage": "entry"
     },
-    "failures": 0,
-    "start": "2027-02-11",
-    "state": "EVIDENCE"
+    "error": "RuntimeError",
+    "failures": 1,
+    "start": "2026-12-20",
+    "state": "QUERY_FAILED"
   },
   "名東SC第1競技場": {
     "at": 1797643351,
