@@ -7,6 +7,7 @@ import json
 from site_calendar import coverage_plan, coverage_stats, monthly_run_stats, query_days, query_end, year_end_closed
 import browser_fallback
 from browser_fallback import BrowserSession
+from monitor_delivery import RoundUpdates, send_discord
 
 HTTP_SUBMIT_ATTEMPTS = 0
 import urllib.error
@@ -362,44 +363,6 @@ def log_unverified(page, day, source):
           f"date_match={page.result_dates == {day.strftime('%Y%m%d')}} "
           f"sport_match={page.result_sports == {'024'}}", flush=True)
 
-def send_discord(message, label):
-    webhook = os.environ.get("DISCORD_WEBHOOK_URL", "")
-    if not webhook:
-        print(f"Discord webhook missing; {label} not sent", flush=True)
-        return False
-    payload_data = message if isinstance(message, dict) else {"content": message}
-    payload_data = dict(payload_data)
-    full_report = payload_data.pop("_full_report", None)
-    content_type = "application/json"
-    if full_report is not None:
-        import uuid
-        boundary = uuid.uuid4().hex
-        payload_data["attachments"] = [{"id":0,"filename":"monthly-vacancies.txt"}]
-        parts = [
-            f'--{boundary}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n'.encode()+json.dumps(payload_data,ensure_ascii=False).encode("utf-8")+b"\r\n",
-            f'--{boundary}\r\nContent-Disposition: form-data; name="files[0]"; filename="monthly-vacancies.txt"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n'.encode()+full_report.encode("utf-8")+b"\r\n",
-            f"--{boundary}--\r\n".encode()]
-        payload = b"".join(parts)
-        content_type = "multipart/form-data; boundary="+boundary
-    else:
-        payload = json.dumps(payload_data, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(webhook.strip(), data=payload, headers={
-        "Content-Type": content_type,
-        "User-Agent": "Mozilla/5.0",
-        "Accept": "application/json",
-    })
-    try:
-        with urllib.request.urlopen(req, timeout=20) as response:
-            print(f"Discord {label} status: {response.status}", flush=True)
-            return 200 <= response.status < 300
-    except urllib.error.HTTPError as exc:
-        detail = exc.read(250).decode("utf-8", errors="replace")
-        print(f"Discord {label} rejected: HTTP {exc.code}; response: {detail}", flush=True)
-    except NETWORK_ERRORS as exc:
-        print(f"Discord {label} network error: {type(exc).__name__}", flush=True)
-    return False
-
-
 def coverage_gaps(dates, attempted, responded, verified, outside, partial):
     missing = {d.isoformat() for d in dates} - verified
     gaps = {}
@@ -420,7 +383,7 @@ def coverage_gaps(dates, attempted, responded, verified, outside, partial):
 def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_info,
                           now, available_end, elapsed, excluded_count,
                           unavailable_month_count, discord_user_id="", *,
-                          gaps=None, interval=None, compound_dates=()):
+                          gaps=None, interval=None, compound_dates=(), pending_removals=None):
     """Compact, month-exclusive Discord messages. No historical vacancy is
     promoted to a current result, and desktop evidence stays supplemental."""
     from monitor_desktop import TARGETS, relevant_slots
@@ -444,6 +407,11 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
     total = {key:sum(row[key] for row in monthly.values())
              for key in ("planned","attempted","responded","confirmed")}
     overall = f"🏸 空场 {len(found)} 条｜新增 {len(new)} 条｜已消失 {len(removed)} 条"
+    pending_removals = pending_removals or {}
+    if pending_removals:
+        overall += f"｜消失待复核 {len(pending_removals)} 条"
+    from monitor_desktop import norm
+    listed = {(v["date"], norm(v["venue"]), v["time"]) for v in found.values()}
     if unavailable_month_count:
         overall += f"\n⚠️ 官网月份选项未提供 {unavailable_month_count} 天，未计入查询范围"
     if total["confirmed"] < total["planned"]:
@@ -467,7 +435,7 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         from collections import Counter
         reason_counts = Counter(v["reason"] for v in reasons)
         unresolved = {k: n for k, n in reason_counts.items()
-                      if k not in ("confirmed_matching", "confirmed_empty", "outside_range", "transport")}
+                      if k not in ("confirmed_matching", "confirmed_empty", "compound_empty", "outside_range", "transport")}
         warnings = ["全区待确认 "+str(ambiguous) if ambiguous else "",
                     "范围外 "+str(outside) if outside else "",
                     "连接异常 "+str(transport) if transport else "",
@@ -478,7 +446,7 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
             summary += "\n🔎 " + "｜".join(f"{NAMES.get(k,k)} {n}天" for k,n in sorted(unresolved.items()))
         discrepancies = [v for v in (desktop_info or {}).get("comparison_conflicts",[]) if v[0][:7] == month]
         if discrepancies:
-            summary += "\n⚠️ 双来源时段差异（待复核）：" + "；".join(f"{d[5:]} {slot}" for d,slot,_ in discrepancies)
+            summary += "\n⚠️ 双来源时段差异（待复核）：" + "；".join(f"{d[5:]} {slot} {name}" for d,slot,name,_ in discrepancies)
         if current or cache:
             summary += f"\n🖥️ 单场馆佐证 {current}天｜近期缓存 {cache}天（非全区确认）"
 
@@ -505,6 +473,8 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         if not slots:
             if not coverage["confirmed"]:
                 blocks.append("本月没有已确认结果，不能判断是否有空场。")
+            elif any(v["date"][:7] == month for v in pending_removals.values()) or discrepancies:
+                blocks.append("手机版本轮未列出匹配空场，以下记录待复核。")
             else:
                 blocks.append("已确认日期暂无匹配空场。"+("其余日期待确认。" if coverage["confirmed"]<coverage["planned"] else ""))
 
@@ -520,6 +490,7 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
                     continue
                 for hours, cell in sorted(times.items()):
                     if (cell.get("status") != "AVAILABLE" or not slot_active(day, hours, now)
+                            or (day,norm(desktop_name),hours) in listed
                             or hours not in relevant_slots(dt.date.fromisoformat(day))):
                         continue
                     blocks.append(f"🖥️ **电脑版独立空场（非全区确认）**\n"
@@ -530,6 +501,9 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         year, m = month.split("-")
         description = (f"空场 {len(slots)} 条 · 新增 {new_count} 条"
                        f" · 确认 {coverage['confirmed']}/{coverage['planned']} 天")
+        combined_count = sum(day[:7] == month for day in compound_dates)
+        if combined_count:
+            description += f"\n含官网「无场或范围外」合并提示 {combined_count} 天"
         by_reason = {}
         for day, reason in sorted((gaps or {}).items()):
             if day[:7] == month:
@@ -539,7 +513,10 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         if coverage["confirmed"] < coverage["planned"] and not by_reason:
             description += "\n⚠️ 部分日期待确认"
         if discrepancies:
-            description += "\n⚠️ 双来源差异待复核 · " + "、".join(f"{d[5:]} {slot}" for d,slot,_ in discrepancies)
+            description += "\n⚠️ 双来源差异待复核 · " + "、".join(f"{d[5:]} {slot} {name}" for d,slot,name,_ in discrepancies)
+        for v in sorted(pending_removals.values(), key=lambda r: (r["date"],r["time"],r["venue"])):
+            if v["date"][:7] == month:
+                blocks.append(f"🔎 消失待复核 · {v['date'][5:]} {hours_label(v['time'])} · {venue(v)}")
         for v in sorted(removed.values(), key=lambda r: (r["date"],r["time"],r["venue"])):
             if v["date"][:7] == month:
                 blocks.append(f"已消失 · {v['date'][5:]} {hours_label(v['time'])} · {venue(v)}")
@@ -566,7 +543,7 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
             for month,coverage in sorted(monthly.items()))
         combined["content"] += "\n完整分月空场见本消息附件。"
     combined["embeds"] = [{"title":"名古屋羽毛球空场｜全部月份","description":description,
-                           "color":0xE6A23C if total["confirmed"]<total["planned"] or unavailable_month_count else 0x2ECC71,
+                           "color":0xE6A23C if total["confirmed"]<total["planned"] or unavailable_month_count or pending_removals or (desktop_info or {}).get("comparison_conflicts") else 0x2ECC71,
                            "footer":{"text":f"更新 {now:%m/%d %H:%M} JST · ⭐️重点区域 · 仅监控"}}]
     combined["embeds"][0]["footer"]["text"] += f" · 查询 {total['attempted']}/{total['planned']}天 · 确认 {total['confirmed']}天 · 待确认 {max(0,total['planned']-total['confirmed'])}天 · {elapsed//60}分{elapsed%60:02d}秒"
     footer = combined["embeds"][0]["footer"]
@@ -652,6 +629,20 @@ def main(*, snapshot_only=False):
 
     previous = json.loads(STATE.read_text()) if STATE.exists() else {}
     found = {}
+    webhook = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
+    discord_user_id = os.environ.get("DISCORD_USER_ID", "").strip()
+    updates = RoundUpdates(send_discord, discord_user_id) if webhook and not snapshot_only else None
+
+    def accept_rows(rows):
+        observed = dt.datetime.now(JST)
+        additions = {}
+        for row in rows:
+            key = "|".join(row[k] for k in ("date","area","venue","time"))
+            if key not in previous and key not in found and slot_active(row["date"],row["time"],observed):
+                additions[key] = row
+            found[key] = row
+        if additions and updates:
+            updates.add(additions)
     http_errors = browser_recovered = refresh_errors = browser_errors = 0
     http_streak = browser_streak = 0
     # A deliberately selected browser is not evidence of an HTTP failure.
@@ -675,8 +666,9 @@ def main(*, snapshot_only=False):
     priority = set(old_failed) if isinstance(old_failed, list) else set()
     # Dates skipped by the time budget have no attempted timestamp. Persist
     # them separately so they cannot be lost or inflate attempted coverage.
-    if isinstance(health.get("deferred_dates"), list):
-        priority.update(k for k in health["deferred_dates"] if isinstance(k, str))
+    for field in ("deferred_dates", "pending_removal_dates"):
+        if isinstance(health.get(field), list):
+            priority.update(k for k in health[field] if isinstance(k, str))
     attempts = read_progress("monitor_date_progress.json")
     successes = read_progress("monitor_date_success.json")
     responses = read_progress("monitor_date_response.json")
@@ -842,8 +834,7 @@ def main(*, snapshot_only=False):
         rows = parse_results(page.text, day)
         if COMPOUND in "".join("".join(page.text).split()):
             compound_dates.add(key)
-        for row in rows:
-            found["|".join(row.values())] = row
+        accept_rows(rows)
         verified_dates.add(key)
         if html and os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES":
             identity_html[key] = html
@@ -915,7 +906,6 @@ def main(*, snapshot_only=False):
     pair_browser_attempts = 0
     pair_unproductive = 0
     pair_resume_at = 0
-    early_desktop_done = False
     print("PAIR_QUERY_ENABLED", pair_enabled, "eligible_pairs",len(pair_map),
           "live_joken_options", sorted(first.joken_values), flush=True)
 
@@ -937,16 +927,6 @@ def main(*, snapshot_only=False):
             print("Scan budget reached; deferring untouched dates", flush=True)
             break
         pause = max(0, min(http_until, browser_until, desktop_date_until)-time.monotonic())
-        if pause and desktop_enabled and not early_desktop_done and circuit_pauses >= 1 and budget_left(100):
-            early_desktop_done = True
-            try:
-                from monitor_desktop import run as desktop_probe
-                print("EARLY_DESKTOP_DURING_MOBILE_COOLDOWN", flush=True)
-                desktop_info = desktop_probe({d.isoformat() for d in dates if d.isoformat() not in responded}, previous, now.date(), min(deadline-75, time.monotonic()+45, time.monotonic()+pause),
-                    allowed_days={d.isoformat() for d in query_days(now) if d.month in first.months})
-            except Exception as exc:
-                print("EARLY_DESKTOP_FAILED", type(exc).__name__, flush=True)
-            pause = max(0, min(http_until, browser_until, desktop_date_until)-time.monotonic())
         if pause:
             # Wait for the earliest half-open channel instead of abandoning the
             # scan on a short outage. Bound total pauses and keep query/report time.
@@ -1095,8 +1075,7 @@ def main(*, snapshot_only=False):
                         # only dates explicitly identified by the visible rows.
                         identity_html[key] = html
                         pair_slots[key] = slots
-                    for row in slots:
-                        found["|".join(row.values())] = row
+                    accept_rows(slots)
                     pair_confirmed += 1
                 print("PAIR_QUERY_RESULT",day,other,"confirmed",sorted(rows),flush=True)
                 if not rows:
@@ -1228,28 +1207,71 @@ def main(*, snapshot_only=False):
         else:
             record(day,result)
 
-    # Independent public desktop evidence is strictly supplemental. It cannot
-    # advance full-city verification, erase seen slots, or authorize booking.
-    desktop_targets = set(ambiguous) | partial | {d.isoformat() for d in dates if d.isoformat() not in responded}
-    if desktop_enabled and desktop_targets and not early_desktop_done and (all(d.isoformat() in attempted for d in dates) or circuits_stopped) and budget_left(75 if any(d.isoformat() not in responded for d in dates) else 40):
-        try:
-            from monitor_desktop import run as desktop_probe
-            desktop_info = desktop_probe(desktop_targets, previous, now.date(), deadline-(45 if any(d.isoformat() not in responded for d in dates) else 10),
-                allowed_days={day.isoformat() for day in query_days(now) if day.month in first.months})
-        except Exception as exc:
-            print("DESKTOP_MONITOR_PROBE_FAILED",type(exc).__name__,flush=True)
-    if (desktop_info or {}).get("slow_switch") or (desktop_enabled and any(d.isoformat() not in responded for d in dates)):
+    if desktop_enabled and any(d.isoformat() not in responded for d in dates):
         first_retries = set(unresolved[:retried])
         for day in sorted((d for d in dates if d.isoformat() not in responded),
                           key=lambda d:(d in first_retries, retry_order(d)))[:MAX_FINAL_RETRIES]:
             if not budget_left(30) or time.monotonic()<min(http_until,browser_until):
                 break
-            print("MOBILE_AFTER_SLOW_DESKTOP" if (desktop_info or {}).get("slow_switch") else "MOBILE_FINAL_RESPONSE_RETRY",day,flush=True)
+            print("MOBILE_FINAL_RESPONSE_RETRY",day,flush=True)
             record(day,query(day))
+
+    # One fresh single-date check per affected date, never per court. A failed
+    # or compound check must not overwrite the primary observation or remove a slot.
+    check_time = dt.datetime.now(JST)
+    missing = {k:v for k,v in previous.items() if k not in found and v["date"] in verified_dates
+               and slot_active(v["date"], v["time"], check_time)}
+    rechecks = {}
+    covered = all(d.isoformat() in attempted for d in dates)
+    # Limit supplemental traffic. Prioritize dates deferred on the previous scan.
+    last_rechecks = health.get("removal_rechecks", {})
+    if not isinstance(last_rechecks, dict):
+        last_rechecks = {}
+    check_days = sorted({v["date"] for v in missing.values()},
+                        key=lambda k:(last_rechecks.get(k) not in (None,"deferred"), k))
+    for position, key in enumerate(check_days):
+        rechecks[key] = "deferred"
+        if (snapshot_only or position >= MAX_FINAL_RETRIES or not covered or not budget_left(55)
+                or time.monotonic() < min(http_until, browser_until)):
+            continue
+        day = dt.date.fromisoformat(key)
+        primary_time = attempted[key]
+        result = query(day, all_day=True)
+        if not result or result[0] != "confirmed":
+            attempted[key] = primary_time
+            rechecks[key] = result[0] if result else "transport"
+        elif COMPOUND in "".join("".join(result[1].text).split()):
+            attempted[key] = primary_time
+            rechecks[key] = "compound"
+        else:
+            # Preserve positives from the first observation, even if the second
+            # page lists different slots. Recovered slots are not new alerts.
+            record(day, result)
+            rechecks[key] = "checked"
+        print("REMOVAL_RECHECK", key, rechecks[key], flush=True)
+
+    # Playwright's sync API cannot start a second driver on a thread with an
+    # active browser session. Close mobile drivers before the independent probe.
     if desktop_date_session is not None:
         desktop_date_session.close()
     if browser_session is not None:
         browser_session.close()
+    from monitor_desktop import run as desktop_probe, norm, relevant_slots
+    gaps_to_probe = set(ambiguous) | partial | {d.isoformat() for d in dates if d.isoformat() not in responded}
+    priorities = {(norm(v["venue"]),v["date"]):1 for k,v in found.items() if k not in previous}
+    priorities.update({(norm(v["venue"]),v["date"]):0 for k,v in missing.items() if k not in found})
+    desktop_targets = gaps_to_probe | {key for _,key in priorities}
+    if not gaps_to_probe:
+        desktop_targets.update(compound_dates)
+    if desktop_enabled and desktop_targets and (covered or circuits_stopped) and budget_left(40):
+        try:
+            # One rotating window on healthy scans. Retain the three-window
+            # limit for actual gaps and the existing per-venue cooldown.
+            desktop_info = desktop_probe(desktop_targets, previous, now.date(), deadline-10,
+                allowed_days={d.isoformat() for d in dates}, priority=priorities,
+                max_probes=3 if gaps_to_probe else 1)
+        except Exception as exc:
+            print("DESKTOP_MONITOR_PROBE_FAILED", type(exc).__name__, flush=True)
     finished = dt.datetime.now(JST)
     found = {k:v for k,v in found.items() if slot_active(v["date"], v["time"], finished)}
     previous = {k:v for k,v in previous.items() if slot_active(v["date"], v["time"], finished)}
@@ -1260,29 +1282,41 @@ def main(*, snapshot_only=False):
     for key in partial:
         diagnostics[key]["reason"] = "incomplete"
     all_conflicts=[]
+    desktop_positive = set()
+    mobile_keys = {(v["date"],norm(v["venue"]),v["time"]) for v in found.values()}
     for probe in (desktop_info or {}).get("probes",[desktop_info] if desktop_info else []):
         if probe.get("state") != "EVIDENCE":
             continue
-        from monitor_desktop import norm, relevant_slots
         desktop_venue = norm(probe["venue"])
-        mobile_keys = {(v["date"],norm(v["venue"]),v["time"]) for v in found.values()}
         conflicts = []
-        for day, slots in probe.get("comparison_dates",{}).items():
+        for day, slots in probe.get("comparison_dates",probe.get("dates",{})).items():
             if day not in verified_dates:
                 continue
             for slot, cell in slots.items():
-                if slot not in relevant_slots(dt.date.fromisoformat(day)):
+                if slot not in relevant_slots(dt.date.fromisoformat(day)) or not slot_active(day, slot, finished):
                     continue
                 present = (day,desktop_venue,slot) in mobile_keys
                 if present and cell["status"] == "NO_VACANCY":
-                    conflicts.append((day,slot,"mobile_positive_desktop_zero"))
+                    conflicts.append((day,slot,probe["venue"],"mobile_positive_desktop_zero"))
                 elif not present and cell["status"] == "AVAILABLE":
-                    conflicts.append((day,slot,"desktop_positive_mobile_not_listed"))
+                    conflicts.append((day,slot,probe["venue"],"desktop_positive_mobile_not_listed"))
+                    desktop_positive.add((day,desktop_venue,slot))
+                    probe.setdefault("dates",{}).setdefault(day,{})[slot] = cell
         if conflicts:
             print("PUBLIC_SOURCE_DISCREPANCIES",json.dumps({"venue":probe["venue"],"items":conflicts},ensure_ascii=False),flush=True)
             all_conflicts.extend(conflicts)
     if desktop_info:
         desktop_info["comparison_conflicts"] = all_conflicts
+    pending_removals = {k:v for k,v in missing.items() if k in previous and k not in found
+                        and (rechecks.get(v["date"]) != "checked" or
+                             (v["date"],norm(v["venue"]),v["time"]) in desktop_positive)}
+    pending_days = sorted({v["date"] for v in pending_removals.values()})
+    for key in compound_dates:
+        if diagnostics[key]["reason"] == "confirmed_empty" and rechecks.get(key) != "checked":
+            diagnostics[key]["reason"] = "compound_empty"
+    for key in pending_days:
+        if diagnostics[key]["reason"] in ("confirmed_empty","compound_empty"):
+            diagnostics[key]["reason"] = "pending_removal"
     diagnostic_counts=evidence_counts(diagnostics)
     print("DATE_EVIDENCE",json.dumps(diagnostic_counts,ensure_ascii=False,sort_keys=True),
           "desktop_current",sum(v["source"]=="desktop_current" for v in diagnostics.values()),
@@ -1335,9 +1369,8 @@ def main(*, snapshot_only=False):
         return {"slots": list(found.values()), "verified_dates": sorted(verified_dates), "failed_dates": failed_dates, "date": now.date().isoformat()}
     print(f"Priority backlog for next run: {len(failed_dates)} dates", flush=True)
     new = {k:v for k,v in found.items() if k not in previous}
-    removed = {k:v for k,v in previous.items() if v.get("date") in verified_dates and k not in found}
-    webhook = os.environ.get("DISCORD_WEBHOOK_URL", "")
-    discord_user_id = os.environ.get("DISCORD_USER_ID", "").strip()
+    removed = {k:v for k,v in previous.items() if v.get("date") in verified_dates
+               and k not in found and k not in pending_removals}
     # Keep detailed engineering diagnostics in Actions; Discord is split into
     # short monthly cards, with all vacancy entries and safety qualifications.
     policy_days=query_days(now)
@@ -1380,6 +1413,8 @@ def main(*, snapshot_only=False):
             "retry_dates": retry_dates, "outside_range": sorted(outside_range),
             "unavailable_month_count": unavailable_month_count,
             "compound_dates": sorted(compound_dates), "partial_dates": sorted(partial),
+            "removal_rechecks": rechecks, "pending_removal_dates": pending_days,
+            "desktop_conflicts": all_conflicts,
             "browser_errors": browser_errors, "browser_recovered": browser_recovered,
             "pair_browser_attempts": pair_browser_attempts,
             "pair_efficiency": pair_efficiency,
@@ -1402,16 +1437,17 @@ def main(*, snapshot_only=False):
     reports=build_monthly_reports(monthly,found,new,removed,diagnostics,desktop_info,
         dt.datetime.now(JST),query_end(now),elapsed,excluded_count,
         unavailable_month_count,discord_user_id, gaps=gaps, interval=interval,
-        compound_dates=compound_dates)
+        compound_dates=compound_dates, pending_removals=pending_removals)
     report_sent = bool(reports)
     for report in reports:
-        if not send_discord(report, "monthly monitoring report"):
+        if not (updates.finish(report) if updates else send_discord(report, "monthly monitoring report")):
             report_sent = False
     if not report_sent:
         print("WARNING: Discord monitoring report was not delivered", flush=True)
     # Only mark notified slots as seen; retain history for 65 days.
     if webhook and report_sent:
         previous = {k:v for k,v in previous.items() if v.get("date") not in verified_dates}
+        previous.update(pending_removals)
         previous.update({k: {**v, "observed_at": now.isoformat()} for k, v in found.items()})
         cutoff = (now.date() - dt.timedelta(days=1)).isoformat()
         previous = {k:v for k,v in previous.items() if v.get("date", "") >= cutoff}
@@ -1429,6 +1465,10 @@ def main(*, snapshot_only=False):
             out.write("- Deferred dates: "+", ".join(deferred_dates)+"\n")
             out.write("- Dates to retry: "+", ".join(retry_dates)+"\n")
             out.write(f"- Combined no-vacancy/range messages: {len(compound_dates)}\n")
+            out.write(f"- Pending removals: {len(pending_removals)}. Rechecks: {json.dumps(rechecks)}\n")
+            out.write(f"- Desktop discrepancies: {len(all_conflicts)}\n")
+            if updates and updates.first_ack_ms is not None:
+                out.write(f"- First new slot to Discord acknowledgement: {updates.first_ack_ms} ms\n")
             out.write("- Date evidence classification: "+json.dumps(diagnostic_counts,ensure_ascii=False,sort_keys=True)+"\n")
             if desktop_info:
                 out.write(f"- Desktop supplemental probe: {desktop_info['venue']}, {desktop_info['state']}, {len(desktop_info['dates'])} dates (not full-city coverage)\n")

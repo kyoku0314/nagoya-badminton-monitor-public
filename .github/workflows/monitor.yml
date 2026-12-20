@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/monitor.yml'
       - 'monitor.py'
+      - 'monitor_delivery.py'
       - 'monitor_desktop.py'
       - 'desktop_date.py'
       - 'monitor_evidence.py'

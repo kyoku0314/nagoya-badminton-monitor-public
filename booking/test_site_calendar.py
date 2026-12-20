@@ -193,7 +193,10 @@ class CalendarTests(unittest.TestCase):
                 self.assertEqual(set(json.loads(Path("monitor_responses_run.json").read_text())),
                                  {"2026-12-16","2027-02-01"})
                 self.assertEqual(json.loads(Path("failed_dates.json").read_text()),[])
-                self.assertEqual(json.loads(Path("seen.json").read_text()),{})
+                self.assertEqual(json.loads(Path("seen.json").read_text()),old)
+                health=json.loads(Path("monitor_channel_health_run.json").read_text())
+                self.assertEqual(health["removal_rechecks"],{"2027-02-01":"deferred"})
+                self.assertEqual(health["pending_removal_dates"],["2027-02-01"])
             finally:
                 os.chdir(original)
 
@@ -396,10 +399,15 @@ class CalendarTests(unittest.TestCase):
                 Path("seen.json").write_text(json.dumps(old))
                 with patch("socket.socket",side_effect=AssertionError("network prohibited")), patch.object(monitor.dt,"datetime",Clock), patch.object(monitor.time,"time",return_value=t), patch.object(monitor.time,"monotonic",return_value=100), patch.object(monitor.time,"sleep"), patch.object(monitor,"coverage_plan",return_value=dates), patch.object(monitor,"fetch",side_effect=fake_fetch), patch.object(monitor_desktop,"run",return_value=desktop) as probe, patch.object(monitor,"send_discord",return_value=True) as notify, patch.dict(os.environ,{"DISCORD_WEBHOOK_URL":"test","PUBLIC_VACANCY_EXPORT":"NO","PUBLIC_DESKTOP_MONITOR":"YES","BOOKING_SHARED_TEST":"NO"}):
                     monitor.main()
-                self.assertEqual(probe.call_count,0)
+                self.assertEqual(probe.call_count,1)
+                self.assertEqual(probe.call_args.kwargs["priority"],{("東SC第1競技場",d):0})
                 self.assertEqual(json.loads(Path("checked_dates_run.json").read_text()),[d,confirmed])
                 self.assertEqual(json.loads(Path("failed_dates.json").read_text()),[])
-                self.assertEqual(json.loads(Path("seen.json").read_text()),{})
+                self.assertEqual(json.loads(Path("seen.json").read_text()),old)
+                body = notify.call_args.args[0]["embeds"][0]["description"]
+                self.assertIn("消失待复核",body)
+                self.assertIn("東SC第1競技場 · 3面",body)
+                self.assertNotIn("已消失 ·",body)
             finally:
                 os.chdir(previous)
 
@@ -746,7 +754,9 @@ class CalendarTests(unittest.TestCase):
             notify = stack.enter_context(patch.object(monitor,"send_discord",return_value=True))
             monitor.main()
             self.assertEqual(set(calls[:2]), {("02","1"),("04","1")})
-            self.assertEqual(len(calls),4)
+            self.assertEqual(len(calls),5)
+            self.assertEqual(calls[-1],("03","1"))
+            self.assertEqual(len(set(calls[:-1])),4)
             self.assertEqual(json.loads(Path("seen.json").read_text()), {"2":old["2"]})
             health = json.loads(Path("monitor_channel_health_run.json").read_text())
             self.assertEqual(health["run_id"],"1234")

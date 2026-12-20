@@ -150,7 +150,7 @@ def merge_state(old, new, now):
             latest=merged.get(venue,{})
             if _valid_stamp(stamp,now,CACHE_HISTORY_SECONDS) and stamp>=latest.get("at",-1):
                 # Avoid duplicating the full latest window in the persistent file.
-                latest={k:info[k] for k in ("at","start","state","error","failures") if k in info}
+                latest={k:info[k] for k in ("at","start","state","error","failures","diagnostic") if k in info}
             if latest or calendar:
                 if calendar:
                     latest["calendar"]=calendar
@@ -178,7 +178,7 @@ def cache_stats(ambiguous,state,today,now):
             days+=bool(found)
     return {"slots":slots,"venue_days":days}
 
-def plan(ambiguous, previous, state, today, now):
+def plan(ambiguous, previous, state, today, now, *, priority=None):
     candidates=_candidates(ambiguous,today)
     if not candidates:
         return None
@@ -217,14 +217,17 @@ def plan(ambiguous, previous, state, today, now):
                     score += 2 if date_text in known else 0
                     score += 1 if venue in {"天白SC第2競技場","昭和SC第2競技場","東SC第1競技場"} else 0
             if gap_count:
-                choices.append((-score,-gap_count,area not in FOCUS_AREAS,stamp(venue),order,start,venue,
+                # Prefer an exact venue/date that changed over an unrelated large window.
+                rank = min((priority.get((norm(venue), d.isoformat()), 2)
+                            for d in window), default=2) if priority else 2
+                choices.append((rank,-score,-gap_count,area not in FOCUS_AREAS,stamp(venue),order,start,venue,
                                 {d.isoformat() for d in window}))
     if not choices:
         return None
-    choice=min(choices,key=lambda c:c[:6])
-    return choice[6],choice[5],choice[7]
+    choice=min(choices,key=lambda c:c[:7])
+    return choice[7],choice[6],choice[8]
 
-def query_calendar(venue, day, deadline):
+def query_calendar(venue, day, deadline, *, diagnostic=None):
     # Use the same guarded sps05001 -> sps05002 flow already verified by the
     # identity diagnostic. Reject every navigation outside these two requests.
     import sys
@@ -232,6 +235,13 @@ def query_calendar(venue, day, deadline):
     from menu_identity import matrix_cells
     phase = "entry"
     selected = None
+    trace = diagnostic if diagnostic is not None else {}
+    trace["stage"] = "launch"
+    def check_response(response, url):
+        trace["http"] = response.status if response else 0
+        if not response or response.status != 200 or page.url != url:
+            trace["reason"] = "unexpected_response"
+            raise RuntimeError("Desktop response not confirmed")
     def limit():
         value = int((deadline-time.monotonic())*1000)
         if value <= 0:
@@ -240,7 +250,7 @@ def query_calendar(venue, day, deadline):
     with sync_playwright() as p:
         browser = p.chromium.launch(timeout=limit())
         try:
-            context = browser.new_context(service_workers="block")
+            context = browser.new_context(service_workers="block",locale="ja-JP",timezone_id="Asia/Tokyo")
             def intercept(route):
                 req = route.request
                 allowed = request_allowed(phase,req.method,req.url,req.is_navigation_request(),
@@ -248,35 +258,53 @@ def query_calendar(venue, day, deadline):
                 if allowed:
                     route.continue_()
                 else:
+                    if req.is_navigation_request():
+                        trace["reason"] = "navigation_rejected"
                     route.abort()
             context.route("**/*",intercept)
             page = context.new_page()
             page.set_default_timeout(limit())
-            response = page.goto(ENTRY,wait_until="domcontentloaded",timeout=limit())
-            if not response or response.status != 200 or page.url != ENTRY:
-                raise RuntimeError("Desktop entry not confirmed")
+            trace["stage"] = "entry"
+            response = page.goto(ENTRY,wait_until="domcontentloaded",timeout=limit(),
+                                 referer="https://www.net.city.nagoya.jp/sporec/index.html")
+            check_response(response, ENTRY)
+            trace["stage"] = "sport_filter"
             phase = "filter"
             with page.expect_navigation(url=ENTRY,wait_until="domcontentloaded",timeout=limit()) as nav:
                 page.locator("form[name=user] select[name=syumoku]").select_option("024",timeout=limit())
-            if not nav.value or nav.value.status != 200:
-                raise RuntimeError("Desktop public sport filter failed")
+            check_response(nav.value, ENTRY)
             user = page.locator("form[name=user]")
             if user.locator("select[name=syumoku]").input_value(timeout=limit()) != "024":
+                trace["reason"] = "sport_mismatch"
                 raise RuntimeError("Desktop badminton filter not confirmed")
+            trace["stage"] = "venue"
             opts = user.locator("select[name=sisetu] option").evaluate_all("xs=>xs.map(o=>({value:o.value,label:o.textContent,disabled:o.disabled}))")
             matches = [o for o in opts if norm(o["label"]) == norm(venue) and re.fullmatch(r"[0-9]{4}",o["value"]) and o["value"] != "0000" and not o["disabled"]]
             if len(matches)!=1:
+                trace.update(reason="venue_not_unique", options=len(opts), matches=len(matches))
                 raise RuntimeError("Desktop venue is not uniquely offered")
             selected = matches[0]["value"]
             for name,value in (("sisetu",selected),("month",day.strftime("%m")),("day",day.strftime("%d")),("time","1")):
-                user.locator("select[name="+name+"]").select_option(value,timeout=limit())
+                trace["stage"] = "select_" + name
+                control = user.locator("select[name="+name+"]")
+                options = control.locator("option:enabled").evaluate_all("xs=>xs.map(o=>o.value)")
+                if options.count(value) != 1:
+                    trace["reason"] = "missing_or_duplicate_option"
+                    raise RuntimeError("Desktop option not uniquely available")
+                if control.select_option(value,timeout=limit()) != [value]:
+                    trace["reason"] = "selection_mismatch"
+                    raise RuntimeError("Desktop selection not confirmed")
             phase = "result"
+            trace["stage"] = "calendar_request"
             with page.expect_navigation(url=RESULT,wait_until="domcontentloaded",timeout=limit()) as nav:
                 page.evaluate("()=>Check()")
             phase = "done"  # No request (including a result-link submission) now allowed.
-            if not nav.value or nav.value.status != 200 or page.url != RESULT:
-                raise RuntimeError("Desktop calendar not confirmed")
+            check_response(nav.value, RESULT)
+            trace["stage"] = "calendar_parse"
+            page.set_default_timeout(limit())
             cells = matrix_cells(page,day.isoformat(),nav.value.text())
+            trace["cells"] = len(cells)
+            limit()
             return selected,cells
         finally:
             browser.close()
@@ -303,7 +331,7 @@ def summarize(cells, selected, window):
             by_day.setdefault(day,{})[slot] = {"status":status,"count":None}
     return by_day
 
-def run(ambiguous, previous, today, deadline, *, allowed_days=None):
+def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=None, max_probes=3):
     now = int(time.time())
     # Mobile policy controls the allowable dates (including annual closures and
     # actual month selector). Never expand outside that policy.
@@ -313,11 +341,11 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None):
     reused=cache_stats(targets,state,today,now)
     attempts = {}
     results = []
-    for index in range(3):
-        if index and deadline-time.monotonic()<PROBE_SECONDS+5:
+    for index in range(min(max_probes, 3)):
+        if deadline-time.monotonic() < PROBE_SECONDS:
             break
         now=int(time.time())
-        target=plan(targets,previous,state,today,now)
+        target=plan(targets,previous,state,today,now,priority=priority)
         if not target:
             break
         venue,start,window = target
@@ -335,14 +363,24 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None):
         # Persist the attempt before networking for safe cross-run cooldown.
         write()
         probe_started=time.monotonic()
+        trace = info["diagnostic"] = {"stage": "prepare"}
         try:
-            selected,cells = query_calendar(venue,start,min(deadline,time.monotonic()+PROBE_SECONDS))
+            selected,cells = query_calendar(venue,start,min(deadline,probe_started+PROBE_SECONDS),
+                                            diagnostic=trace)
+            trace["stage"] = "validate_cells"
             info["dates"] = summarize(cells,selected,full_window)
             info["state"] = "EVIDENCE" if info["dates"] else "NO_EXACT_EVIDENCE"
             if info["dates"]:
                 info["failures"] = 0
+                trace["stage"] = "complete"
+            else:
+                trace["reason"] = "no_exact_cells"
         except Exception as exc:
             info["error"] = type(exc).__name__
+            # Record only fixed step names, timings and numeric metadata.
+            # Exception strings may contain form values, cookies or URLs.
+            trace.setdefault("reason", "timeout" if "Timeout" in info["error"] else "step_failed")
+        trace["elapsed_ms"] = round((time.monotonic()-probe_started)*1000)
         write()
         target_dates={d:slots for d,slots in info["dates"].items() if d in targets}
         print("DESKTOP_MONITOR_PROBE",json.dumps({"venue":venue,**info,"reused":reused,
@@ -352,7 +390,8 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None):
         results.append({"venue":venue,**info,"dates":target_dates,"comparison_dates":info["dates"],
                 "cached_dates":len(info["dates"]),"reused":reused})
         state=merge_state(state,{venue:info},now)
-        if time.monotonic()-probe_started >= 15 or info.get("error") in ("TimeoutError","TimeoutException"):
+        if (time.monotonic()-probe_started >= 15 or info.get("error") in ("TimeoutError","TimeoutException")
+                or trace.get("http") in (403,429) or trace.get("reason")=="navigation_rejected"):
             print("DESKTOP_SLOW_SWITCH_TO_MOBILE",venue,flush=True)
             break
     if not results:

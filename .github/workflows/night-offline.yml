@@ -8,11 +8,13 @@ on:
       - 'public_snapshot.py'
       - 'site_calendar.py'
       - 'monitor.py'
+      - 'monitor_delivery.py'
       - 'monitor_desktop.py'
       - 'monitor_evidence.py'
       - 'browser_fallback.py'
       - 'save_monitor_state.py'
       - 'booking/test_site_calendar.py'
+      - 'booking/test_monitor_updates.py'
       - '.github/workflows/night-offline.yml'
   workflow_dispatch:
 permissions:

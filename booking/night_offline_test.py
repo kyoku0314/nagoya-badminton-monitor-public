@@ -248,6 +248,7 @@ def main():
     assert os.environ.get("BOOKING_SUBMIT")=="NO"
     # Run the date-release regression in the existing offline CI entrypoint.
     subprocess.run([sys.executable, str(Path(__file__).with_name("test_site_calendar.py"))], check=True)
+    subprocess.run([sys.executable, str(Path(__file__).with_name("test_monitor_updates.py"))], check=True)
     from monitor_identity_export import audit_selftest, audit_catalog
     audit_selftest()
     catalog=json.loads((Path(__file__).resolve().parent/"venue_catalog.json").read_text(encoding="utf-8"))

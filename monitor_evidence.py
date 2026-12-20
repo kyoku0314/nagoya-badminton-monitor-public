@@ -11,6 +11,8 @@ WIDE_COOLDOWN_SECONDS=1800
 NAMES={
     "confirmed_matching":"已确认有匹配空场",
     "confirmed_empty":"已确认无匹配空场",
+    "compound_empty":"官网合并提示（无场或范围外）",
+    "pending_removal":"历史空场消失待复核",
     "outside_range":"官网明确超出查询范围",
     "mobile_date_open":"手机版全天有其他时段（日期可查）",
     "desktop_available":"部分场馆有空余",
@@ -126,11 +128,13 @@ def counts(evidence):
 
 def report(evidence):
     c=counts(evidence)
-    unresolved=[k for k in NAMES if k not in ("confirmed_matching","confirmed_empty","transport","outside_range")]
+    unresolved=[k for k in NAMES if k not in ("confirmed_matching","confirmed_empty","compound_empty","transport","outside_range")]
     reasons="｜".join(f"{NAMES[k]} {c.get(k,0)}天" for k in unresolved if c.get(k))
     current=sum(e["source"]=="desktop_current" for e in evidence.values())
     cache=sum(e["source"]=="desktop_cache" for e in evidence.values())
     line=f"\n🔎 全区已查：有匹配 {c.get('confirmed_matching',0)}天｜无匹配 {c.get('confirmed_empty',0)}天｜明确范围外 {c.get('outside_range',0)}天"
+    if c.get("compound_empty"):
+        line+=f"｜官网合并提示 {c['compound_empty']}天"
     if reasons:
         line+=f"\n📋 不明确细分：{reasons}"
     if current or cache:
