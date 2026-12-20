@@ -8248,10 +8248,16 @@
     "state": "EVIDENCE"
   },
   "瑞穂アリーナ第1競技場": {
-    "at": 1797645644,
+    "at": 1797761517,
+    "diagnostic": {
+      "elapsed_ms": 845,
+      "http": 503,
+      "reason": "unexpected_response",
+      "stage": "entry"
+    },
     "error": "RuntimeError",
-    "failures": 3,
-    "start": "2027-01-18",
+    "failures": 4,
+    "start": "2027-02-11",
     "state": "QUERY_FAILED"
   },
   "瑞穂アリーナ第2競技場": {
