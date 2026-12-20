@@ -963,10 +963,10 @@
     "state": "QUERY_FAILED"
   },
   "天白SC第2競技場": {
-    "at": 1797726145,
+    "at": 1797737005,
     "error": "RuntimeError",
-    "failures": 8,
-    "start": "2027-02-13",
+    "failures": 9,
+    "start": "2027-02-12",
     "state": "QUERY_FAILED"
   },
   "守山SC第1競技場": {
