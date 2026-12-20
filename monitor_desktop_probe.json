@@ -1903,10 +1903,16 @@
     "state": "QUERY_FAILED"
   },
   "天白SC第2競技場": {
-    "at": 1797737005,
+    "at": 1797746598,
+    "diagnostic": {
+      "elapsed_ms": 1399,
+      "http": 503,
+      "reason": "unexpected_response",
+      "stage": "entry"
+    },
     "error": "RuntimeError",
-    "failures": 9,
-    "start": "2027-02-12",
+    "failures": 10,
+    "start": "2027-01-04",
     "state": "QUERY_FAILED"
   },
   "守山SC第1競技場": {
