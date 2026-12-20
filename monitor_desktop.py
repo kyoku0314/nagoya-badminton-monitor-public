@@ -1,5 +1,6 @@
 """Bounded public desktop corroboration. No account, reservation, or result-link submission."""
 import datetime as dt
+from contextlib import nullcontext
 from email.utils import parsedate_to_datetime
 from math import ceil
 from site_calendar import all_day_monitor, is_holiday
@@ -390,7 +391,7 @@ def check_form_response(response, trace):
         raise RuntimeError("Desktop form response not confirmed")
 
 
-def query_calendar(venue, day, deadline, *, diagnostic=None):
+def query_calendar(venue, day, deadline, *, diagnostic=None, shared_browser=None):
     # Use the same guarded sps05001 -> sps05002 flow already verified by the
     # identity diagnostic. Reject every navigation outside these two requests.
     import sys
@@ -410,8 +411,11 @@ def query_calendar(venue, day, deadline, *, diagnostic=None):
         if value <= 0:
             raise TimeoutError("Desktop public probe budget exhausted")
         return min(25000,value)
-    with sync_playwright() as p:
-        browser = p.chromium.launch(timeout=limit())
+    # A live mobile session already owns a synchronous Playwright driver.
+    # Reuse only its process, with a new, isolated desktop context.
+    with (nullcontext() if shared_browser is not None else sync_playwright()) as p:
+        browser = shared_browser if shared_browser is not None else p.chromium.launch(timeout=limit())
+        context = None
         try:
             context = browser.new_context(service_workers="block",locale="ja-JP",timezone_id="Asia/Tokyo")
             def intercept(route):
@@ -466,7 +470,10 @@ def query_calendar(venue, day, deadline, *, diagnostic=None):
             limit()
             return selected,cells
         finally:
-            browser.close()
+            if shared_browser is None:
+                browser.close()
+            elif context is not None:
+                context.close()
 
 def summarize(cells, selected, window):
     """Strictly distinguish exact positive links, zero, and non-open markers."""
@@ -490,7 +497,8 @@ def summarize(cells, selected, window):
             by_day.setdefault(day,{})[slot] = {"status":status,"count":None}
     return by_day
 
-def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=None, max_probes=3):
+def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=None, max_probes=3,
+        shared_browser=None):
     now = int(time.time())
     # Mobile policy controls the allowable dates (including annual closures and
     # actual month selector). Never expand outside that policy.
@@ -528,8 +536,9 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=Non
         probe_started=time.monotonic()
         trace = info["diagnostic"] = {"stage": "prepare"}
         try:
+            options = {"shared_browser":shared_browser} if shared_browser is not None else {}
             selected,cells = query_calendar(venue,start,min(deadline,probe_started+PROBE_SECONDS),
-                                            diagnostic=trace)
+                                            diagnostic=trace,**options)
             trace["stage"] = "validate_cells"
             info["dates"] = summarize(cells,selected,full_window)
             info["state"] = "EVIDENCE" if info["dates"] else "NO_EXACT_EVIDENCE"

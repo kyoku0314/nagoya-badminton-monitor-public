@@ -688,7 +688,8 @@ def main(*, snapshot_only=False):
     for field in ("deferred_dates", "pending_removal_dates"):
         if isinstance(health.get(field), list):
             priority.update(k for k in health[field] if isinstance(k, str))
-    from monitor_desktop import comparison_queue
+    from monitor_desktop import (comparison_queue, run as desktop_probe, norm, relevant_slots,
+                                 probe_summary, service_pause_until, load_state as load_desktop_state)
     offered_days = {d.isoformat() for d in query_days(now) if d.month in first.months}
     single_first = single_first_dates(health, offered_days, now)
     priority.update(single_first)
@@ -963,12 +964,44 @@ def main(*, snapshot_only=False):
     print("FAILED_DATE_PRIORITY", sorted(d.isoformat() for d in urgent), flush=True)
     deferred_pair_singles = []
     deferred_pair_pause = set()
+    # After an entry outage, move one existing check to the first useful
+    # mobile results. Do not pair it with a second, end-of-scan attempt.
+    service = health.get("desktop_service") or {}
+    last_scan = health.get("timestamp")
+    recovering = (desktop_enabled and isinstance(service,dict) and type(last_scan) is int
+                  and 0 <= now.timestamp()-last_scan <= 1800 and not service.get("calendars")
+                  and (service.get("entry_503") or service.get("entry_timeouts") or service.get("paused")))
+    early_attempt = False
+    planned_days = {d.isoformat() for d in dates}
+    def desktop_priorities(missing_rows):
+        ranks = {(norm(v["venue"]),v["date"]):1 for k,v in found.items() if k not in previous}
+        ranks.update({(norm(v["venue"]),v["date"]):0 for k,v in missing_rows.items() if k not in found})
+        ranks.update({(norm(v["venue"]),v["date"]):0 for v in followups})
+        return ranks
+
     for day in scan_order:
         if day.isoformat() in verified_dates:
             continue
         if not budget_left(25):
             print("Scan budget reached; deferring untouched dates", flush=True)
             break
+        if (recovering and not early_attempt and day != now.date() and day not in urgent
+                and verified_dates and desktop_date_session is None and not http_streak and not browser_streak
+                and budget_left(SCAN_BUDGET_SECONDS-120)):
+            ranks = desktop_priorities({k:v for k,v in previous.items() if v["date"] in verified_dates})
+            early_days = verified_dates & (compound_dates | priority | {d for _,d in ranks})
+            if early_days and not service_pause_until(load_desktop_state(),time.time()):
+                recovering = False
+                early_attempt = True
+                try:
+                    desktop_info = desktop_probe(early_days,previous,now.date(),deadline-10,
+                        allowed_days=planned_days,priority=ranks,max_probes=1,
+                        shared_browser=getattr(browser_session,"browser",None))
+                    early_attempt = bool((desktop_info or {}).get("probes"))
+                    print("DESKTOP_EARLY_RECOVERY",sorted(early_days),
+                          (desktop_info or {}).get("state","NO_TARGET"),flush=True)
+                except Exception as exc:
+                    print("DESKTOP_EARLY_RECOVERY_FAILED",type(exc).__name__,flush=True)
         pause = max(0, min(http_until, browser_until, desktop_date_until)-time.monotonic())
         if pause:
             # Wait for the earliest half-open channel instead of abandoning the
@@ -1300,20 +1333,17 @@ def main(*, snapshot_only=False):
         desktop_date_session.close()
     if browser_session is not None:
         browser_session.close()
-    from monitor_desktop import run as desktop_probe, norm, relevant_slots, probe_summary
     gaps_to_probe = set(ambiguous) | partial | {d.isoformat() for d in dates if d.isoformat() not in responded}
-    priorities = {(norm(v["venue"]),v["date"]):1 for k,v in found.items() if k not in previous}
-    priorities.update({(norm(v["venue"]),v["date"]):0 for k,v in missing.items() if k not in found})
-    priorities.update({(norm(v["venue"]),v["date"]):0 for v in followups})
+    priorities = desktop_priorities(missing)
     desktop_targets = gaps_to_probe | {key for _,key in priorities}
     if not gaps_to_probe:
         desktop_targets.update(compound_dates)
-    if desktop_enabled and desktop_targets and (covered or circuits_stopped) and budget_left(40):
+    if desktop_enabled and not early_attempt and desktop_targets and (covered or circuits_stopped) and budget_left(40):
         try:
             # One rotating window on healthy scans. Retain the three-window
             # limit for actual gaps and the existing per-venue cooldown.
             desktop_info = desktop_probe(desktop_targets, previous, now.date(), deadline-10,
-                allowed_days={d.isoformat() for d in dates}, priority=priorities,
+                allowed_days=planned_days, priority=priorities,
                 max_probes=3 if gaps_to_probe else 1)
         except Exception as exc:
             print("DESKTOP_MONITOR_PROBE_FAILED", type(exc).__name__, flush=True)
@@ -1321,7 +1351,6 @@ def main(*, snapshot_only=False):
     found = {k:v for k,v in found.items() if slot_active(v["date"], v["time"], finished)}
     previous = {k:v for k,v in previous.items() if slot_active(v["date"], v["time"], finished)}
     from monitor_evidence import classify, counts as evidence_counts, report as evidence_report, RUN_STATE as evidence_path
-    from monitor_desktop import load_state as load_desktop_state
     diagnostics=classify(attempted,responded,verified_dates,found,ambiguous,outside_range,mobile_open,
                          wide_attempted,load_desktop_state() if desktop_enabled else {},desktop_info,now.date(),time.time())
     for key in partial:
@@ -1471,6 +1500,7 @@ def main(*, snapshot_only=False):
         health_report = {
             "slot_audit": audit, "comparison_queue": followups,
             "desktop_service": probe_summary(desktop_info),
+            "desktop_early_attempt": early_attempt,
             "single_first_since": single_first,
             "timestamp": timestamp, "started_at": int(now.timestamp()), "http_errors": http_errors,
             "run_id": os.environ.get("GITHUB_RUN_ID"),

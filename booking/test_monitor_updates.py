@@ -295,6 +295,57 @@ class Offline(unittest.TestCase):
         self.assertGreaterEqual(health["recovery_wait_seconds"],monitor.channel_cooldown(2))
         self.assertTrue(health["slot_audit"]["report_sent"])
 
+    def test_move_one_desktop_probe_after_priority_before_regular_dates(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        t=int(Clock.now(JST).timestamp())
+        prior={"timestamp":t-900,"desktop_service":{"entry_503":2,"calendars":0},
+               "deferred_dates":["2026-12-24"]}
+        Path("monitor_channel_health.json").write_text(json.dumps(prior))
+        order=[]
+        def mobile(calls):
+            order.append(calls[-1][0])
+            return COMPOUND
+        def probe(days,previous,today,deadline,**opts):
+            order.append("desktop")
+            self.assertEqual(opts["max_probes"],1)
+            self.assertEqual(days,{"2026-12-24"})
+            self.assertEqual(opts["allowed_days"],{DAY,"2026-12-24","2026-12-25"})
+            item=dict(venue=ROW["venue"],state="QUERY_FAILED",dates={},
+                      diagnostic={"entry_attempts":[{"http":503},{"http":503}]})
+            return {**item,"probes":[item]}
+        with patch.object(desktop,"run",side_effect=probe) as run:
+            self.scan(mobile,days=(23,24,25))
+        run.assert_called_once()
+        self.assertEqual(order,["24","desktop","23","25"])
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertTrue(h["desktop_early_attempt"])
+        self.assertEqual((h["confirmed"],h["desktop_service"]["entry_503"]),(3,2))
+
+    def test_early_probe_failure_never_replays_or_interrupts_mobile(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        prior=dict(timestamp=int(Clock.now(JST).timestamp())-600,desktop_service={"entry_timeouts":2})
+        Path("monitor_channel_health.json").write_text(json.dumps(prior))
+        with patch.object(desktop,"run",side_effect=TimeoutError()) as run:
+            self.scan(lambda c:COMPOUND,days=(23,24,25))
+        run.assert_called_once()
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertTrue(h["desktop_early_attempt"])
+        self.assertTrue(h["slot_audit"]["report_sent"])
+        self.assertEqual(h["confirmed"],3)
+
+    def test_recent_success_or_old_outage_keeps_ordinary_probe_order(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        for age,calendars in ((300,1),(1801,0)):
+            prior=dict(timestamp=int(Clock.now(JST).timestamp())-age,
+                       desktop_service={"entry_503":1,"calendars":calendars})
+            Path("monitor_channel_health.json").write_text(json.dumps(prior))
+            order=[]
+            def probe(*args,**kwargs):
+                order.append("desktop")
+            with patch.object(desktop,"run",side_effect=probe):
+                self.scan(lambda c:order.append(c[-1][0]) or COMPOUND,days=(23,24))
+            self.assertEqual(order,["23","24","desktop"])
+
     def test_desktop_priority_budget_and_safe_failure(self):
         now=20000
         venue=ROW["venue"]
@@ -557,6 +608,21 @@ class DesktopBrowserReplay(unittest.TestCase):
         exact = desktop.summarize(cells,selected,{"2026-12-04"})
         self.assertEqual(exact["2026-12-04"]["09:00-12:00"], {"status":"AVAILABLE","count":3})
         print("OFFLINE DESKTOP CHROMIUM REPLAY PASSED",flush=True)
+        requests.clear()
+        with sync_playwright() as engine, patch.object(Route,"continue_",local_only):
+            browser=engine.chromium.launch(executable_path=chrome)
+            try:
+                mobile=browser.new_context()
+                page=mobile.new_page()
+                page.set_content("<p>public mobile session</p>")
+                selected,cells=desktop.query_calendar(venue,date(2026,12,4),time.monotonic()+25,
+                                                      shared_browser=browser)
+                self.assertEqual(browser.contexts,[mobile])
+                self.assertEqual(page.locator("p").inner_text(),"public mobile session")
+                self.assertEqual(desktop.summarize(cells,selected,{"2026-12-04"}),exact)
+            finally:
+                browser.close()
+        print("OFFLINE ISOLATED DESKTOP CONTEXT PASSED",flush=True)
 
         # An actual Chromium navigation must recover without resubmitting
         # either form. A 503 on the POST must end the attempt immediately.
