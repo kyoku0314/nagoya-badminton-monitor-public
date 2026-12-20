@@ -1,5 +1,7 @@
 """Bounded public desktop corroboration. No account, reservation, or result-link submission."""
 import datetime as dt
+from email.utils import parsedate_to_datetime
+from math import ceil
 from site_calendar import all_day_monitor, is_holiday
 import json
 import re
@@ -7,7 +9,7 @@ import time
 import unicodedata
 from pathlib import Path
 from urllib.parse import parse_qsl
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
 
 BASE = "https://www.net.city.nagoya.jp/cgi-bin/sp/"
 ENTRY = BASE + "sps05001"
@@ -21,6 +23,12 @@ CACHE_TTL_SECONDS = 1800
 CACHE_HISTORY_SECONDS = 172800
 FOCUS_AREAS = {'昭和区','東区','中区','千種区','熱田区'}
 PROBE_SECONDS = 25
+ENTRY_TIMEOUT_MS = 10000
+RETRY_WAIT_SECONDS = 2
+MIN_REMAINING_SECONDS = 6
+SERVICE_PAUSE_SECONDS = 300
+TRANSIENT_HTTP = {502,503,504}
+STOP_HTTP = TRANSIENT_HTTP | {403,429}
 SHOWA = ("昭和SC第1競技場", "昭和SC第2競技場")
 # Names and areas from the existing verified public venue catalog. IDs are
 # deliberately absent and must be selected from the live official menu.
@@ -87,6 +95,43 @@ def load_state():
         return value if isinstance(value, dict) else {}
     except (ValueError, OSError):
         return {}
+
+
+def service_pause_until(state, now):
+    """Shared desktop hold, including a server-specified Retry-After."""
+    until = 0
+    for venue, info in state.items():
+        if (venue not in TARGETS or not isinstance(info, dict)
+                or not _valid_stamp(info.get("at"), now, CACHE_HISTORY_SECONDS)):
+            continue
+        trace = info.get("diagnostic")
+        end = trace.get("pause_until") if isinstance(trace, dict) else None
+        if type(end) is int and end > now:
+            until = max(until, end)
+    return until
+
+
+def share_desktop_pause(coverage, now, trace=None):
+    """Carry a monitor or diagnostic hold into the existing identity circuit."""
+    until = (service_pause_until(load_state(),now) if trace is None
+             else trace.get("pause_until",0))
+    if until > now:
+        circuit = coverage.setdefault("_connection_circuits",{}).setdefault("desktop",{})
+        circuit["until"] = max(until,circuit.get("until",0))
+    return until
+
+
+def venue_failures(info):
+    """Legacy counters included failures before a venue had even been selected."""
+    if not isinstance(info, dict):
+        return 0
+    trace = info.get("diagnostic", {})
+    if (isinstance(trace, dict) and trace.get("stage") == "entry"
+            and "pause_until" not in trace):
+        return 0
+    failures = info.get("failures",0)
+    return failures if type(failures) is int and failures >= 0 else 0
+
 
 def _valid_cell(cell):
     if not isinstance(cell,dict):
@@ -212,8 +257,7 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False)
         return v if type(v) in (int,float) and 0<=v<=now else 0
     choices=[]
     for order,(venue,area) in enumerate(TARGETS.items()):
-        failures = state.get(venue,{}).get("failures",0)
-        failures = failures if type(failures) is int and failures >= 0 else 0
+        failures = venue_failures(state.get(venue))
         cooldown = COOLDOWN_SECONDS * min(4, max(1, failures))
         if now-stamp(venue)<cooldown:
             continue
@@ -254,6 +298,98 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False)
     choice=min(choices,key=lambda c:c[:7])
     return choice[7],choice[6],choice[8]
 
+def _retry_after(response):
+    """Return seconds, or None if a supplied server hint cannot be interpreted."""
+    value = response.headers.get("retry-after")
+    if value is None:
+        return 0
+    value = value.strip()
+    if re.fullmatch(r"[0-9]{1,10}",value):
+        return int(value)
+    try:
+        when = parsedate_to_datetime(value)
+        if when.tzinfo is not None:
+            return max(0,ceil(when.timestamp()-time.time()))
+    except (ValueError, TypeError, OverflowError, OSError):
+        pass
+    return None
+
+
+def _pause(trace, seconds=0):
+    trace["pause_until"] = ceil(time.time()) + max(SERVICE_PAUSE_SECONDS, seconds or 0)
+
+
+def open_entry(context, deadline, trace):
+    """Retry only the anonymous entry GET. Never replay a form or a result link."""
+    trace["stage"] = "entry"
+    trace["entry_attempts"] = []
+    for attempt in range(2):
+        page = context.new_page()
+        remaining = int((deadline-time.monotonic()) * 1000)
+        if remaining <= 0 or (attempt and remaining < MIN_REMAINING_SECONDS*1000):
+            trace["reason"] = "entry_budget"
+            _pause(trace)
+            raise TimeoutError("Desktop entry budget exhausted")
+        # Bound a stalled first GET to leave time for one recovery and the
+        # original select and calendar requests. All stages share one deadline.
+        timeout = min(ENTRY_TIMEOUT_MS,remaining) if not attempt else remaining-3000
+        started = time.monotonic()
+        result = {}
+        trace["entry_attempts"].append(result)
+        retry_after = 0
+        trace.pop("http",None)
+        try:
+            response = page.goto(ENTRY,wait_until="domcontentloaded",timeout=timeout,
+                                 referer="https://www.net.city.nagoya.jp/sporec/index.html")
+            status = response.status if response else 0
+            result["http"] = trace["http"] = status
+            if (not response or page.url != ENTRY or response.url != ENTRY
+                    or trace.get("reason") == "navigation_rejected"):
+                trace["reason"] = "navigation_rejected"
+                raise RuntimeError("Desktop entry not confirmed")
+            if status == 200:
+                return page
+            if status in STOP_HTTP:
+                retry_after = _retry_after(response)
+            if status not in TRANSIENT_HTTP:
+                if status in STOP_HTTP:
+                    _pause(trace,retry_after)
+                trace["reason"] = "unexpected_response"
+                raise RuntimeError("Desktop entry rejected")
+            reason = "unexpected_response"
+        except (BrowserTimeout,TimeoutError):
+            if trace.get("reason") == "navigation_rejected":
+                raise
+            result["timeout"] = True
+            reason = "timeout"
+        finally:
+            result["elapsed_ms"] = round((time.monotonic()-started)*1000)
+        wait = max(RETRY_WAIT_SECONDS, retry_after or 0)
+        if not attempt and retry_after is not None:
+            # Cancel a stalled navigation before deciding whether we still
+            # have time to wait. Keep the server cookies and request guard.
+            page.close()
+        if (attempt or retry_after is None or
+                deadline-time.monotonic() < wait + MIN_REMAINING_SECONDS):
+            trace["reason"] = reason
+            _pause(trace,retry_after)
+            if reason == "timeout":
+                raise TimeoutError("Desktop entry timed out")
+            raise RuntimeError("Desktop service unavailable")
+        result["wait_seconds"] = wait
+        time.sleep(wait)
+
+
+def check_form_response(response, trace):
+    """A rejected POST is terminal, even when the HTTP status is transient."""
+    trace["http"] = response.status if response else 0
+    if trace["http"] != 200:
+        if trace["http"] in STOP_HTTP:
+            _pause(trace,_retry_after(response))
+        trace["reason"] = "unexpected_response"
+        raise RuntimeError("Desktop form response not confirmed")
+
+
 def query_calendar(venue, day, deadline, *, diagnostic=None):
     # Use the same guarded sps05001 -> sps05002 flow already verified by the
     # identity diagnostic. Reject every navigation outside these two requests.
@@ -265,8 +401,8 @@ def query_calendar(venue, day, deadline, *, diagnostic=None):
     trace = diagnostic if diagnostic is not None else {}
     trace["stage"] = "launch"
     def check_response(response, url):
-        trace["http"] = response.status if response else 0
-        if not response or response.status != 200 or page.url != url:
+        check_form_response(response,trace)
+        if page.url != url or response.url != url:
             trace["reason"] = "unexpected_response"
             raise RuntimeError("Desktop response not confirmed")
     def limit():
@@ -289,12 +425,8 @@ def query_calendar(venue, day, deadline, *, diagnostic=None):
                         trace["reason"] = "navigation_rejected"
                     route.abort()
             context.route("**/*",intercept)
-            page = context.new_page()
+            page = open_entry(context, deadline, trace)
             page.set_default_timeout(limit())
-            trace["stage"] = "entry"
-            response = page.goto(ENTRY,wait_until="domcontentloaded",timeout=limit(),
-                                 referer="https://www.net.city.nagoya.jp/sporec/index.html")
-            check_response(response, ENTRY)
             trace["stage"] = "sport_filter"
             phase = "filter"
             with page.expect_navigation(url=ENTRY,wait_until="domcontentloaded",timeout=limit()) as nav:
@@ -366,6 +498,11 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=Non
     targets=set(ambiguous)&allowed
     state=load_state()
     reused=cache_stats(targets,state,today,now)
+    until=service_pause_until(state,now)
+    if until:
+        print("DESKTOP_SERVICE_PAUSED",until,"remaining",until-now,flush=True)
+        return {"state":"SERVICE_PAUSED","venue":"公共入口","pause_until":until,"probes":[],
+                "dates":{},"reused":reused}
     attempts = {}
     results = []
     for index in range(min(max_probes, 3)):
@@ -380,10 +517,9 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=Non
         # window, not just the subset that happened to be ambiguous this run.
         full_window={d for d in allowed if _date_key(d) and start<=dt.date.fromisoformat(d)<start+dt.timedelta(days=14)}
         prior = state.get(venue,{})
-        failures = prior.get("failures",0)
-        failures = failures if type(failures) is int and failures >= 0 else 0
+        failures = venue_failures(prior)
         info = {"at":now,"start":start.isoformat(),"state":"QUERY_FAILED","dates":{},
-                "failures":min(1000,failures+1)}
+                "failures":failures}
         attempts[venue] = info
         def write():
             RUN_STATE.write_text(json.dumps(attempts,ensure_ascii=False,indent=2)+"\n")
@@ -402,11 +538,17 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=Non
                 trace["stage"] = "complete"
             else:
                 trace["reason"] = "no_exact_cells"
+                info["failures"] = min(1000,failures+1)
         except Exception as exc:
             info["error"] = type(exc).__name__
             # Record only fixed step names, timings and numeric metadata.
             # Exception strings may contain form values, cookies or URLs.
             trace.setdefault("reason", "timeout" if "Timeout" in info["error"] else "step_failed")
+            if trace.get("stage") in ("launch","entry") or trace.get("http") in STOP_HTTP:
+                if "pause_until" not in trace:
+                    _pause(trace)
+            else:
+                info["failures"] = min(1000,failures+1)
         trace["elapsed_ms"] = round((time.monotonic()-probe_started)*1000)
         write()
         target_dates={d:slots for d,slots in info["dates"].items() if d in targets}
@@ -418,8 +560,9 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=Non
                 "cached_dates":len(info["dates"]),"reused":reused})
         state=merge_state(state,{venue:info},now)
         if (time.monotonic()-probe_started >= 15 or info.get("error") in ("TimeoutError","TimeoutException")
-                or trace.get("http") in (403,429,502,503,504) or trace.get("reason")=="navigation_rejected"):
-            print("DESKTOP_SLOW_SWITCH_TO_MOBILE",venue,flush=True)
+                or trace.get("pause_until") or len(trace.get("entry_attempts",())) > 1
+                or trace.get("reason")=="navigation_rejected"):
+            print("DESKTOP_STOP_FURTHER_PROBES",venue,flush=True)
             break
     if not results:
         if reused["slots"]:
@@ -428,12 +571,30 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=Non
     primary=next((v for v in results if v["state"]=="EVIDENCE"),results[0])
     return {**primary,"probes":results,"slow_switch":time.monotonic()-probe_started >= 15 or info.get("error") in ("TimeoutError","TimeoutException")}
 
+def probe_summary(info):
+    """Count a recovery only after validating a calendar, never for a bare HTTP 200."""
+    stats = dict(probes=0,calendars=0,retries=0,recovered=0,entry_503=0,
+                 entry_timeouts=0,paused=int((info or {}).get("state")=="SERVICE_PAUSED"))
+    for probe in (info or {}).get("probes",[]):
+        attempts = probe.get("diagnostic",{}).get("entry_attempts",[])
+        verified = probe.get("state")=="EVIDENCE" and bool(probe.get("comparison_dates") or probe.get("dates"))
+        stats["probes"] += 1
+        stats["calendars"] += verified
+        stats["retries"] += len(attempts)>1
+        stats["recovered"] += len(attempts)>1 and verified
+        stats["entry_503"] += sum(a.get("http")==503 for a in attempts)
+        stats["entry_timeouts"] += sum(bool(a.get("timeout")) for a in attempts)
+    return stats
+
+
 def report(info):
     if not info:
         return ""
     reused=info.get("reused",{})
     reuse_line=(f"\n♻️ 电脑版近期缓存：{reused.get('venue_days',0)}个场馆日期、"
                 f"{reused.get('slots',0)}个时段（30分钟内历史观察，非本轮确认）")
+    if info["state"]=="SERVICE_PAUSED":
+        return "\n🖥️ 电脑版入口冷却中，手机全区查询照常执行"+reuse_line
     if info["state"]=="CACHE_ONLY":
         return reuse_line+"｜本轮无符合冷却与缺口条件的补查目标"
     if info["state"] != "EVIDENCE":

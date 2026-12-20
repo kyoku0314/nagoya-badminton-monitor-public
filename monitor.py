@@ -1285,7 +1285,7 @@ def main(*, snapshot_only=False):
         desktop_date_session.close()
     if browser_session is not None:
         browser_session.close()
-    from monitor_desktop import run as desktop_probe, norm, relevant_slots
+    from monitor_desktop import run as desktop_probe, norm, relevant_slots, probe_summary
     gaps_to_probe = set(ambiguous) | partial | {d.isoformat() for d in dates if d.isoformat() not in responded}
     priorities = {(norm(v["venue"]),v["date"]):1 for k,v in found.items() if k not in previous}
     priorities.update({(norm(v["venue"]),v["date"]):0 for k,v in missing.items() if k not in found})
@@ -1455,6 +1455,7 @@ def main(*, snapshot_only=False):
         }
         health_report = {
             "slot_audit": audit, "comparison_queue": followups,
+            "desktop_service": probe_summary(desktop_info),
             "single_first_since": single_first,
             "timestamp": timestamp, "started_at": int(now.timestamp()), "http_errors": http_errors,
             "run_id": os.environ.get("GITHUB_RUN_ID"),
@@ -1473,6 +1474,7 @@ def main(*, snapshot_only=False):
             "confirmed": len(verified_dates), "planned": len(dates),
             "elapsed_seconds": elapsed}
         health_path = Path("monitor_channel_health_run.json")
+        print("DESKTOP_SERVICE_SUMMARY",json.dumps(health_report["desktop_service"]),flush=True)
         health_path.write_text(json.dumps(health_report, sort_keys=True) + "\n")
     print("MONITOR_DIAGNOSTICS", json.dumps({
         "http_errors":http_errors,"browser_recovered":browser_recovered,

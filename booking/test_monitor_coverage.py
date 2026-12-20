@@ -153,6 +153,18 @@ class ShowaTests(unittest.TestCase):
 
 
 class HistoryTests(unittest.TestCase):
+    def test_desktop_counts_last_day_and_deduplicates_run(self):
+        stats=cov.Counter()
+        service=dict(probes=1,calendars=1,retries=1,recovered=1,entry_503=1,entry_timeouts=0,paused=0)
+        sample=dict(desktop_service=service)
+        history=[(T-86400,"a",sample,{}),(T-86399,"b",sample,{}),(T-86000,"b",sample,{}),
+                 (T-100,"c",{},{}),(T,"d",dict(desktop_service={"paused":1}),{})]
+        events,runs,first=cov.timeline(history,T,stats)
+        self.assertEqual((stats["calendars"],stats["probes"],stats["paused"]),(1,1,1))
+        report,_,metrics=cov.build_report(health(),[],events,runs,first,stats)
+        self.assertIn("重试 1 次，其中 1 次拿到有效日历",report)
+        self.assertEqual(metrics["desktop_24h"]["entry_503"],1)
+
     def test_cutoff_baseline_short_reappearance_expiry_and_deduplication(self):
         before=T-cov.WEEK
         expired={"past":dict(date="2026-12-12",area=AREA,venue=A,time=NIGHT)}

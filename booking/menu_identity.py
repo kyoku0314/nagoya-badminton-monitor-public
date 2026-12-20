@@ -279,7 +279,9 @@ def targeted(history,catalog,names,menu_facilities=()):
     coverage_path=Path("public_probe_coverage.json")
     coverage=json.loads(coverage_path.read_text()) if coverage_path.exists() else {}
     from connection_circuit import Circuit,CircuitOpen,selftest as circuit_selftest
+    from monitor_desktop import open_entry, check_form_response, share_desktop_pause
     circuit_selftest()
+    share_desktop_pause(coverage,time.time())
     desktop_circuit=Circuit(coverage,"desktop",lambda:coverage_path.write_text(json.dumps(coverage,ensure_ascii=False,indent=2)))
     active_mobile=json.loads(mobile_path.read_text())
     plans=slot_evidence_plan(today.isoformat(),wanted,active_mobile,archive,verified_records,facility_names)
@@ -297,10 +299,17 @@ def targeted(history,catalog,names,menu_facilities=()):
         result_keys=set("sisetu syumoku page month day time virtline tran_div system1 system2 sisetunm syumokunm timenm rimon riday sub0".split())
         selected=None
         phase="entry"
+        trace={}
+        started=time.monotonic()
+        deadline=started+25
+        def limit():
+            ms=int((deadline-time.monotonic())*1000)
+            if ms<=0: raise TimeoutError("DESKTOP_DIAGNOSTIC_BUDGET")
+            return ms
         with sync_playwright() as p:
-            browser=p.chromium.launch()
+            browser=p.chromium.launch(timeout=limit())
             try:
-                ctx=browser.new_context(service_workers="block")
+                ctx=browser.new_context(service_workers="block",locale="ja-JP",timezone_id="Asia/Tokyo")
                 def intercept(route):
                     req=route.request
                     allowed=False
@@ -319,19 +328,19 @@ def targeted(history,catalog,names,menu_facilities=()):
                         except Exception as e:
                             print("REQUEST VALIDATION FAILED",type(e).__name__,flush=True)
                     if allowed: route.continue_()
-                    else: route.abort()
+                    else:
+                        if req.is_navigation_request(): trace["reason"]="navigation_rejected"
+                        route.abort()
                 ctx.route("**/*",intercept)
-                page=ctx.new_page()
-                page.set_default_timeout(25000)
-                started=time.monotonic()
-                page.on("requestfailed",lambda req: print("PUBLIC CONNECTION FAILURE",phase,urlsplit(req.url).path,req.failure,flush=True) if req.is_navigation_request() and req.url in (entry,result_url) else None)
-                page.goto(entry,wait_until="domcontentloaded",timeout=25000)
+                page=open_entry(ctx,deadline,trace)
+                page.set_default_timeout(limit())
                 desktop_circuit.success()
                 print("PUBLIC CONNECTION ENTRY",venue,round(time.monotonic()-started,2),"cookie_count",len(ctx.cookies()),flush=True)
                 phase="filter"
-                with page.expect_navigation(url=entry,wait_until="domcontentloaded",timeout=25000) as nav:
-                    page.locator("form[name=user] select[name=syumoku]").select_option("024")
-                if not nav.value or nav.value.status!=200: raise RuntimeError("FILTER_HTTP_FAILED")
+                with page.expect_navigation(url=entry,wait_until="domcontentloaded",timeout=limit()) as nav:
+                    page.locator("form[name=user] select[name=syumoku]").select_option("024",timeout=limit())
+                check_form_response(nav.value,trace)
+                page.set_default_timeout(limit())
                 print("PUBLIC CONNECTION FILTER",venue,round(time.monotonic()-started,2),flush=True)
                 user=page.locator("form[name=user]")
                 if user.locator("select[name=syumoku]").input_value()!="024": raise RuntimeError("FILTER_UNVERIFIED")
@@ -343,17 +352,18 @@ def targeted(history,catalog,names,menu_facilities=()):
                 months=user.locator("select[name=month] option:enabled").evaluate_all("xs=>xs.map(o=>o.value)")
                 if d.strftime("%m") not in months: raise RuntimeError("MONTH_NOT_OFFERED")
                 for name,value in (("sisetu",selected),("month",d.strftime("%m")),("day",d.strftime("%d")),("time","1")):
-                    user.locator("select[name="+name+"]").select_option(value)
+                    user.locator("select[name="+name+"]").select_option(value,timeout=limit())
                 phase="result"
-                with page.expect_navigation(url=result_url,wait_until="domcontentloaded",timeout=25000) as nav:
+                with page.expect_navigation(url=result_url,wait_until="domcontentloaded",timeout=limit()) as nav:
                     page.evaluate("()=>Check()")
-                if not nav.value or nav.value.status!=200: raise RuntimeError("RESULT_HTTP_FAILED")
+                check_form_response(nav.value,trace)
+                page.set_default_timeout(limit())
                 print("PUBLIC CONNECTION RESULT",venue,round(time.monotonic()-started,2),flush=True)
                 # Anonymous public query only. Keep evidence even when parsing fails.
                 evidence={"response_html":nav.value.text(),"dom_html":page.content()}
                 try:
                     import base64
-                    evidence["screenshot_png_base64"]=base64.b64encode(page.screenshot(full_page=True,timeout=10000)).decode("ascii")
+                    evidence["screenshot_png_base64"]=base64.b64encode(page.screenshot(full_page=True,timeout=min(10000,limit()))).decode("ascii")
                 except Exception:
                     evidence["screenshot_error"]=traceback.format_exc()
                 diagnostics.append({"public_evidence":evidence})
@@ -384,6 +394,8 @@ def targeted(history,catalog,names,menu_facilities=()):
                 return rows
             except Exception as exc:
                 if phase=="entry": desktop_circuit.failure(type(exc).__name__=="TimeoutError")
+                if share_desktop_pause(coverage,time.time(),trace):
+                    desktop_circuit.save()
                 print("PUBLIC CONNECTION DIAGNOSTIC",venue,day,phase,type(exc).__name__,flush=True)
                 raise
             finally: browser.close()
@@ -485,16 +497,12 @@ def targeted(history,catalog,names,menu_facilities=()):
         try:
             key=(day,normalized(venue))
             if key not in calendar_cache:
-                for attempt in range(2):
-                    query_counts["network_attempts"]+=1
-                    try:
-                        facility_query(day,venue,slot)
-                        break
-                    except Exception as exc:
-                        calendar_cache.pop(key,None)
-                        if type(exc).__name__!="TimeoutError" or attempt==1 or not desktop_circuit.allow(): raise
-                        print("PUBLIC SESSION RETRY",attempt+1,flush=True)
-                        time.sleep(2)
+                query_counts["network_attempts"]+=1
+                try:
+                    facility_query(day,venue,slot)
+                except Exception:
+                    calendar_cache.pop(key,None)
+                    raise
                 query_counts["network_queries"]+=1
             else:
                 query_counts["cache_hits"]+=1

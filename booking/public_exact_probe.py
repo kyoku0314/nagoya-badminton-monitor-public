@@ -9,7 +9,7 @@ import urllib.request
 
 from site_calendar import JST, query_days, year_end_closed
 from monitor_identity_export import validate, validate_row
-from monitor_desktop import TARGETS, SLOTS, SHOWA, query_calendar, summarize
+from monitor_desktop import TARGETS, SLOTS, SHOWA, query_calendar, summarize, share_desktop_pause
 from public_identity import normalized, extract, NoRedirect, sync_playwright
 from mobile_bridge import (fetch_public, merge_cache, desktop_probe_allowed, record_slot_probe,
                            evidence_gaps, import_shared)
@@ -290,6 +290,8 @@ def main(plan_only=False):
     old=read(MOBILE,[])
     if not coverage or not archive or not old:
         raise RuntimeError("MISSING_PUBLIC_CACHE")
+    if share_desktop_pause(coverage,now.timestamp()):
+        print("DESKTOP_SERVICE_PAUSED using monitor cooldown",flush=True)
     if plan_only:
         needed=not automatic or bool(auto_plan(now,coverage,archive,old)[0])
         with open(os.environ["GITHUB_OUTPUT"],"a") as f:
@@ -313,8 +315,10 @@ def main(plan_only=False):
         old=active
         if not target:
             gaps=publish_gaps(now,old,archive,coverage)
-            write(REPORT,{"booking_authorized":False,"desktop_state":"NO_CURRENT_TARGET","night_links":gaps})
-            print("SKIP no live target with an eligible desktop gap")
+            held=coverage.get("_connection_circuits",{}).get("desktop",{}).get("until",0)>now.timestamp()
+            state="CIRCUIT_COOLDOWN" if held else "NO_CURRENT_TARGET"
+            write(REPORT,{"booking_authorized":False,"desktop_state":state,"night_links":gaps})
+            print("SKIP",state)
             return
         day,venue=target
     if venue not in TARGETS or dt.date.fromisoformat(day) not in query_days(now,lead=0 if automatic else 2):
@@ -345,8 +349,9 @@ def main(plan_only=False):
         for slot in SLOTS:
             coverage.setdefault("_slot_desktop_attempt",{})[normalized(venue)+"|"+slot]={"date":today,"epoch":stamp}
         write(COVERAGE,coverage)
+        trace={}
         try:
-            selected,cells=query_calendar(venue,dt.date.fromisoformat(day),time.monotonic()+25)
+            selected,cells=query_calendar(venue,dt.date.fromisoformat(day),time.monotonic()+25,diagnostic=trace)
             flat=[dict(v,date=d,slot=s) for (d,s),v in cells.items()]
             for slot in SLOTS:
                 if public_pairs(flat,slot,selected):
@@ -356,6 +361,8 @@ def main(plan_only=False):
             write(ANCHORS,archive)
             report.update(desktop_state="EXACT_CALENDAR" if any(d==day for d,s in cells) else "NO_EXACT_CALENDAR",desktop_facility=selected)
         except Exception as exc:
+            if share_desktop_pause(coverage,time.time(),trace):
+                write(COVERAGE,coverage)
             report.update(desktop_state="QUERY_FAILED",desktop_error=type(exc).__name__)
     else:
         report["desktop_state"]="DAILY_COOLDOWN"

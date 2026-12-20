@@ -242,6 +242,21 @@ class Offline(unittest.TestCase):
         e = json.loads(Path("monitor_date_evidence_run.json").read_text())
         self.assertEqual(e[DAY]["reason"],"compound_empty")
 
+    def test_desktop_pause_does_not_block_mobile_or_discord(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        os.environ["GITHUB_STEP_SUMMARY"]="step.md"
+        t=int(time.time())
+        desktop.STATE.write_text(json.dumps({ROW["venue"]:dict(at=t-30,state="QUERY_FAILED",
+                                   diagnostic=dict(stage="entry",pause_until=t+280))}))
+        with patch.object(desktop,"query_calendar",side_effect=AssertionError("desktop should wait")):
+            self.scan(lambda _: COMPOUND)
+        health=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertTrue(health["slot_audit"]["report_sent"])
+        self.assertEqual(health["confirmed"],1)
+        self.assertEqual(health["desktop_service"]["paused"],1)
+        self.assertIn("SERVICE_PAUSED",Path("step.md").read_text())
+        self.assertFalse(desktop.RUN_STATE.exists())
+
     def test_desktop_priority_budget_and_safe_failure(self):
         now=20000
         venue=ROW["venue"]
@@ -264,6 +279,194 @@ class Offline(unittest.TestCase):
         self.assertNotIn("sensitive raw data",saved)
         self.assertEqual(desktop.merge_state({},json.loads(saved),now)[venue]["diagnostic"],
                          result["diagnostic"])
+
+
+class EntryRecovery(unittest.TestCase):
+    """No live network. Timings and server responses are controlled here."""
+    def setUp(self):
+        self.t=0
+        self.start=1800000000
+        self.context=MagicMock()
+        self.trace={}
+        self.waits=[]
+        self.pages=[]
+        self.calls=[]
+        stack=contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(contextlib.chdir(stack.enter_context(tempfile.TemporaryDirectory())))
+        stack.enter_context(patch("socket.socket",side_effect=AssertionError("network forbidden")))
+        stack.enter_context(patch.object(desktop.time,"time",side_effect=lambda:self.start+self.t))
+        stack.enter_context(patch.object(desktop.time,"monotonic",side_effect=lambda:self.t))
+        stack.enter_context(patch.object(desktop.time,"sleep",side_effect=self.wait))
+
+    def wait(self,seconds):
+        self.waits.append(seconds)
+        self.t+=seconds
+
+    def entry(self,status,*,hint=None,url=desktop.ENTRY):
+        page=MagicMock()
+        page.url=url
+        def goto(address,**kwargs):
+            self.assertEqual(address,desktop.ENTRY)
+            self.assertGreater(kwargs["timeout"],0)
+            self.assertLessEqual(self.t+kwargs["timeout"]/1000,25)
+            self.calls.append(kwargs["timeout"])
+            if isinstance(status,Exception):
+                self.t+=kwargs["timeout"]/1000
+                raise status
+            headers={"retry-after":hint} if hint is not None else {}
+            return MagicMock(status=status,url=url,headers=headers)
+        page.goto.side_effect=goto
+        self.pages.append(page)
+        return page
+
+    def run_entry(self,deadline=25):
+        self.context.new_page.side_effect=self.pages
+        return desktop.open_entry(self.context,deadline,self.trace)
+
+    def test_503_retries_only_entry_and_preserves_time_for_forms(self):
+        first=self.entry(503)
+        second=self.entry(200)
+        self.assertIs(self.run_entry(),second)
+        self.assertEqual(self.waits,[2])
+        first.close.assert_called_once_with()
+        self.assertEqual([a["http"] for a in self.trace["entry_attempts"]],[503,200])
+        self.assertNotIn("pause_until",self.trace)
+        self.assertNotIn("reason",self.trace)
+
+    def test_timeout_then_recovery_inside_one_budget(self):
+        self.entry(desktop.BrowserTimeout("private diagnostic"))
+        ok=self.entry(200)
+        self.assertIs(self.run_entry(),ok)
+        self.assertEqual(self.calls,[10000,10000])
+        self.assertTrue(self.trace["entry_attempts"][0]["timeout"])
+        self.assertNotIn("private",json.dumps(self.trace))
+
+    def test_exhausted_timeout_opens_only_the_desktop_circuit(self):
+        self.entry(TimeoutError())
+        self.entry(TimeoutError())
+        with self.assertRaises(TimeoutError):
+            self.run_entry()
+        self.assertEqual(self.t,22)
+        self.assertEqual(self.trace["reason"],"timeout")
+        self.assertEqual(self.trace["pause_until"],self.start+22+300)
+        coverage={"_connection_circuits":{"mobile":{"until":42}}}
+        desktop.share_desktop_pause(coverage,time.time(),self.trace)
+        self.assertEqual(coverage["_connection_circuits"]["mobile"],{"until":42})
+        self.assertEqual(coverage["_connection_circuits"]["desktop"]["until"],self.trace["pause_until"])
+
+    def test_502_504_no_third_request_or_hidden_form_retry(self):
+        self.entry(502)
+        self.entry(504)
+        self.entry(200)
+        with self.assertRaises(RuntimeError):
+            self.run_entry()
+        self.assertEqual(len(self.calls),2)
+        self.assertEqual(self.trace["http"],504)
+        self.assertGreater(self.trace["pause_until"],time.time())
+
+    def test_retry_after_seconds_and_http_date(self):
+        from email.utils import formatdate
+        self.entry(503,hint="4")
+        self.entry(503,hint=formatdate(self.start+900,usegmt=True))
+        with self.assertRaises(RuntimeError):
+            self.run_entry()
+        self.assertEqual(self.waits,[4])
+        self.assertEqual(self.trace["pause_until"],self.start+900)
+
+    def test_long_retry_after_never_consumes_scan_budget(self):
+        self.entry(503,hint="3600")
+        with self.assertRaises(RuntimeError):
+            self.run_entry()
+        self.assertEqual(self.waits,[])
+        self.assertEqual(self.trace["pause_until"],self.start+3600)
+        self.assertEqual(len(self.calls),1)
+
+    def test_insufficient_remaining_budget_skips_recovery(self):
+        self.entry(503)
+        with self.assertRaises(RuntimeError):
+            self.run_entry(deadline=7)
+        self.assertEqual(self.waits,[])
+        self.assertEqual(len(self.calls),1)
+
+    def test_invalid_retry_after_fails_closed(self):
+        self.entry(503,hint="later")
+        with self.assertRaises(RuntimeError):
+            self.run_entry()
+        self.assertFalse(self.waits)
+
+    def test_403_429_and_wrong_url_do_not_retry(self):
+        for status,url in ((403,desktop.ENTRY),(429,desktop.ENTRY),(503,desktop.RESULT),(200,desktop.RESULT)):
+            with self.subTest(status=status,url=url):
+                self.trace={}
+                self.pages=[]
+                self.entry(status,hint="700",url=url)
+                with self.assertRaises(RuntimeError):
+                    self.run_entry()
+                if status in (403,429):
+                    self.assertEqual(self.trace["pause_until"],self.start+700)
+        self.assertEqual(self.waits,[])
+        self.assertEqual(len(self.calls),4)
+
+    def test_failure_after_post_does_not_trigger_entry_retry(self):
+        self.entry(200)
+        self.run_entry()
+        with self.assertRaises(RuntimeError):
+            desktop.check_form_response(MagicMock(status=503,headers={"retry-after":"3600"}),self.trace)
+        self.assertEqual(self.trace["pause_until"],self.start+3600)
+        self.assertFalse(self.waits)
+        self.assertEqual(len(self.calls),1)
+
+    def test_outage_does_not_penalize_venue_or_erase_evidence(self):
+        venue=ROW["venue"]
+        old={venue:dict(at=self.start-1850,failures=23,state="QUERY_FAILED",diagnostic={"stage":"entry"},
+                        dates={DAY:{ROW["time"]:dict(status="NO_VACANCY",count=0)}})}
+        desktop.STATE.write_text(json.dumps(old))
+        def down(name,day,deadline,*,diagnostic):
+            self.assertEqual(name,venue)
+            diagnostic.update(stage="entry",http=503,entry_attempts=[{"http":503},{"http":503}])
+            raise RuntimeError("hide this text")
+        def scan():
+            return desktop.run({DAY},{},date(2026,12,20),2200,priority={(venue,DAY):0},max_probes=3)
+        with patch.object(desktop,"query_calendar",side_effect=down) as get:
+            result=scan()
+            self.assertEqual(result["state"],"QUERY_FAILED")
+            self.assertEqual(result["failures"],0)
+            self.assertNotIn("hide this text",desktop.RUN_STATE.read_text())
+            new=desktop.merge_state(old,json.loads(desktop.RUN_STATE.read_text()),time.time())
+            self.assertEqual(new[venue]["calendar"][DAY][ROW["time"]]["count"],0)
+            desktop.STATE.write_text(json.dumps(new))
+            self.t+=299
+            self.assertEqual(scan()["state"],"SERVICE_PAUSED")
+            get.assert_called_once()
+            coverage={}
+            self.assertEqual(desktop.share_desktop_pause(coverage,time.time()),self.start+300)
+            self.t+=1
+            self.assertFalse(desktop.service_pause_until(new,time.time()))
+            self.assertNotEqual(desktop.plan({DAY},{},new,date(2026,12,20),time.time(),
+                                            priority={(venue,DAY):0})[0],venue)
+            self.t+=1500
+            self.assertEqual(desktop.plan({DAY},{},new,date(2026,12,20),time.time(),
+                                         priority={(venue,DAY):0})[0],venue)
+
+    def test_only_a_valid_calendar_counts_as_recovered(self):
+        def calendar(venue,start,deadline,*,diagnostic):
+            diagnostic.update(entry_attempts=[{"http":503},{"http":200}])
+            return "1401",{(DAY,ROW["time"]):dict(status="NO_VACANCY",count=0)}
+        with patch.object(desktop,"query_calendar",side_effect=calendar) as get:
+            info=desktop.run({DAY},{},date(2026,12,20),200,max_probes=3)
+            self.assertEqual(get.call_count,1)
+        summary=desktop.probe_summary(info)
+        self.assertEqual((summary["entry_503"],summary["retries"],summary["recovered"]),(1,1,1))
+        info["probes"][0]["state"]="NO_EXACT_EVIDENCE"
+        self.assertEqual(desktop.probe_summary(info)["recovered"],0)
+
+    def test_venue_parse_errors_keep_separate_backoff(self):
+        venue=ROW["venue"]
+        old={venue:dict(at=self.start-1900,failures=3,state="QUERY_FAILED",diagnostic={"stage":"venue"})}
+        self.assertNotEqual(desktop.plan({DAY},{},old,date(2026,12,20),time.time(),
+                                        priority={(venue,DAY):0})[0],venue)
+        self.assertFalse(desktop.service_pause_until(old,time.time()))
 
 
 class DesktopBrowserReplay(unittest.TestCase):
@@ -316,6 +519,35 @@ class DesktopBrowserReplay(unittest.TestCase):
         exact = desktop.summarize(cells,selected,{"2026-12-04"})
         self.assertEqual(exact["2026-12-04"]["09:00-12:00"], {"status":"AVAILABLE","count":3})
         print("OFFLINE DESKTOP CHROMIUM REPLAY PASSED",flush=True)
+
+        # An actual Chromium navigation must recover without resubmitting
+        # either form. A 503 on the POST must end the attempt immediately.
+        for failure in ("entry","filter"):
+            with self.subTest(failure=failure):
+                requests.clear()
+                trace={}
+                def transient(route):
+                    n=len(requests)
+                    requests.append((route.request.method,route.request.url))
+                    if n==(0 if failure=="entry" else 1):
+                        route.fulfill(status=503,content_type="text/html",body="<p>Busy</p>")
+                    else:
+                        index=n-1 if failure=="entry" else n
+                        route.fulfill(content_type="text/html; charset=utf-8",body=[entry,form,result][index])
+                with patch.object(BrowserType,"launch",local_browser), patch.object(Route,"continue_",transient):
+                    if failure=="entry":
+                        selected,cells=desktop.query_calendar(venue,date(2026,12,4),time.monotonic()+25,diagnostic=trace)
+                        self.assertEqual(requests,[("GET",desktop.ENTRY)]*2+[
+                            ("POST",desktop.ENTRY),("POST",desktop.RESULT)])
+                        self.assertEqual([a["http"] for a in trace["entry_attempts"]],[503,200])
+                        self.assertEqual(desktop.summarize(cells,selected,{"2026-12-04"}),exact)
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            desktop.query_calendar(venue,date(2026,12,4),time.monotonic()+25,diagnostic=trace)
+                        self.assertEqual(requests,[("GET",desktop.ENTRY),("POST",desktop.ENTRY)])
+                        self.assertEqual(trace["http"],503)
+                        self.assertIn("pause_until",trace)
+        print("OFFLINE CHROMIUM ENTRY RECOVERY AND NO POST REPLAY PASSED",flush=True)
 
 
 if __name__ == "__main__":

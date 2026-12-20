@@ -175,7 +175,7 @@ def snapshots(stamp):
             yield int(commit_at),sha[:10],health if isinstance(health,dict) else {},seen
 
 
-def timeline(history, stamp):
+def timeline(history, stamp, desktop_totals=None):
     """Report transitions and observable disagreements, not inferred bookings."""
     events=[]
     processed=set()
@@ -200,6 +200,10 @@ def timeline(history, stamp):
         if visible:
             first = first or t
             runs+=1
+        if desktop_totals is not None and t>stamp-86400:
+            service=health.get("desktop_service")
+            if isinstance(service,dict):
+                desktop_totals.update({k:v for k,v in service.items() if type(v) is int and v>=0})
         audit=health.get("slot_audit")
         def emit(kind, key, origin):
             day,area,venue,slot=key
@@ -301,7 +305,7 @@ def grid(by_venue):
     return lines
 
 
-def build_report(health, rows, events, runs, first):
+def build_report(health, rows, events, runs, first, desktop_totals=None):
     stamp=health["timestamp"]
     by_venue=defaultdict(lambda:defaultdict(list))
     for r in rows:
@@ -333,6 +337,13 @@ def build_report(health, rows, events, runs, first):
         f"单日补查找回 {counts['双日缺项补查找回']} 条，消失复查找回 {counts['消失复查找回']} 条。"
         "仅统计已保存的快照及本轮结果。旧版缺少逐馆复查和回执记录，短时再现也可能是场地重新放出。","",
     ]
+    if desktop_totals:
+        stats=desktop_totals
+        summary += ["### 电脑版补查 · 近 24 小时","",
+                    f"已取得有效日历 **{stats['calendars']}/{stats['probes']} 次**。"
+                    f"入口返回 503 共 {stats['entry_503']} 次，超时 {stats['entry_timeouts']} 次。"
+                    f"重试 {stats['retries']} 次，其中 {stats['recovered']} 次拿到有效日历。"
+                    f"冷却跳过 {stats['paused']} 轮。仅统计启用此记录后的补查。",""]
     if health.get("single_first_since"):
         days="、".join(sorted(health["single_first_since"]))
         summary += [f"近期有空场经复查找回，本轮优先单独查询 {days}，仍按原时段筛选。",""]
@@ -375,6 +386,7 @@ def build_report(health, rows, events, runs, first):
         details.append("")
     metrics=dict(planned=health["planned"],confirmed=health["confirmed"],venues=len(by_venue),
                  slots=len(rows),direct=direct,states=dict(states),queued=queue,
+                 desktop_24h=dict(desktop_totals or {}),
                  snapshots=runs,events=dict(counts),first_jst=stamp_text(first))
     return "\n".join(summary), "\n".join(details), metrics
 
@@ -391,8 +403,9 @@ def main():
     rows=matrix(health,read_json("monitor_date_evidence_run.json",{}),
                 read_json("monitor_desktop_probe_run.json",{}),read_json("monitor_desktop_probe.json",{}))
     current=(stamp,str(health.get("run_id") or "local"),health,read_json("seen.json",{}))
-    events,runs,first=timeline(chain(snapshots(stamp),[current]),stamp)
-    summary,details,metrics=build_report(health,rows,events,runs,first)
+    totals=Counter()
+    events,runs,first=timeline(chain(snapshots(stamp),[current]),stamp,totals)
+    summary,details,metrics=build_report(health,rows,events,runs,first,totals)
     REPORT.mkdir(exist_ok=True)
     export(rows,events)
     (REPORT/"monitor_coverage.md").write_text(f"<!-- scan {stamp} -->\n"+summary+"\n"+details, encoding="utf-8")

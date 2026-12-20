@@ -195,6 +195,9 @@ def supplemental_calendar_regression():
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp), ExitStack() as stack:
         pw=MagicMock()
         page=pw.return_value.__enter__.return_value.chromium.launch.return_value.new_context.return_value.new_page.return_value
+        from monitor_desktop import ENTRY
+        page.url=page.goto.return_value.url=ENTRY
+        page.goto.return_value.status=200
         page.expect_navigation.return_value.__enter__.return_value.value.status=200
         page.locator.return_value.locator.return_value.input_value.return_value="024"
         page.locator.return_value.locator.return_value.evaluate_all.side_effect=[
