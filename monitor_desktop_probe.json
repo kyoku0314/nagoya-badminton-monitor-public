@@ -4987,5 +4987,12 @@
     "failures": 0,
     "start": "2027-01-04",
     "state": "EVIDENCE"
+  },
+  "露橋SC競技場": {
+    "at": 1797731380,
+    "error": "RuntimeError",
+    "failures": 1,
+    "start": "2027-01-10",
+    "state": "QUERY_FAILED"
   }
 }
