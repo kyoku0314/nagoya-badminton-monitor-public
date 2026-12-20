@@ -5031,10 +5031,15 @@
     "state": "EVIDENCE"
   },
   "庄内緑地室内広場": {
-    "at": 1797646643,
+    "at": 1797763408,
+    "diagnostic": {
+      "elapsed_ms": 25041,
+      "reason": "timeout",
+      "stage": "entry"
+    },
     "error": "TimeoutError",
-    "failures": 22,
-    "start": "2027-01-18",
+    "failures": 23,
+    "start": "2027-02-11",
     "state": "QUERY_FAILED"
   },
   "志段味SL競技場": {
