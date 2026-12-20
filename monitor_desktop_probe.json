@@ -1806,7 +1806,7 @@
     "state": "EVIDENCE"
   },
   "市体育館競技場": {
-    "at": 1797559624,
+    "at": 1797727963,
     "calendar": {
       "2027-01-23": {
         "09:00-12:00": {
@@ -2095,9 +2095,10 @@
         }
       }
     },
-    "failures": 0,
-    "start": "2027-01-23",
-    "state": "EVIDENCE"
+    "error": "RuntimeError",
+    "failures": 1,
+    "start": "2027-02-14",
+    "state": "QUERY_FAILED"
   },
   "庄内緑地室内広場": {
     "at": 1797646643,
