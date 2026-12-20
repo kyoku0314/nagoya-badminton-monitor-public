@@ -7,6 +7,7 @@ on:
       - 'monitor.py'
       - 'monitor_delivery.py'
       - 'monitor_desktop.py'
+      - 'monitor_coverage.py'
       - 'desktop_date.py'
       - 'monitor_evidence.py'
       - 'browser_fallback.py'
@@ -44,6 +45,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: true
+          fetch-depth: 768
       - name: Install matching Playwright Python package
         run: |
           python -m pip install --retries 3 --timeout 20 playwright==1.58.0
@@ -95,6 +97,18 @@ jobs:
       - name: Remove temporary shared snapshot
         if: always()
         run: rm -f booking_shared_run.json
+      - name: Build venue coverage and seven-day history offline
+        if: always() && hashFiles('monitor_channel_health_run.json') != ''
+        run: python3 monitor_coverage.py
+      - name: Publish public venue and slot evidence
+        if: always() && hashFiles('coverage/monitor_coverage.md') != ''
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: venue-coverage
+          path: coverage/
+          if-no-files-found: error
+          retention-days: 7
       - name: Save notified slots and failed-date backlog
         if: always()
         run: python3 save_monitor_state.py

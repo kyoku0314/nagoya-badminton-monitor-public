@@ -9,7 +9,7 @@ import urllib.request
 
 from site_calendar import JST, query_days, year_end_closed
 from monitor_identity_export import validate, validate_row
-from monitor_desktop import TARGETS, SLOTS, query_calendar, summarize
+from monitor_desktop import TARGETS, SLOTS, SHOWA, query_calendar, summarize
 from public_identity import normalized, extract, NoRedirect, sync_playwright
 from mobile_bridge import (fetch_public, merge_cache, desktop_probe_allowed, record_slot_probe,
                            evidence_gaps, import_shared)
@@ -130,6 +130,41 @@ def public_gaps(now, mobile, archive):
     return {name:{k:v[k] for k in ("mobile","desktop","conflict")} for name,v in gaps.items()}
 
 
+def showa_audit(now, mobile, archive, coverage, gaps):
+    """Explain the two public links. An archive date is a court date, not a fetch time."""
+    today = now.astimezone(JST).date()
+    active = merge_cache(mobile, [], today.isoformat())
+    result = {}
+    for venue in SHOWA:
+        gap = gaps[venue]
+        items = [i for i in active if validate_row(i["row"]) and i["row"][1] == venue
+                 and i["row"][4] == NIGHT and i["row"][6] == TARGETS[venue]]
+        pairs = {tuple(i["row"][2:4]) for i in items}
+        mobile_days = {i["row"][0] for i in items}
+        desktop_days = {day for sh, day, slot, code in archive
+                        if slot == NIGHT and (sh, code) in pairs}
+        observed = max((i["observed"] for i in items), default=None)
+        probe = coverage.get("_slot_last_probe", {}).get(venue+"|"+NIGHT, {}).get("desktop")
+        def age(stamp):
+            try:
+                value = (today-dt.date.fromisoformat(stamp)).days
+                return value if value >= 0 else None
+            except (TypeError, ValueError):
+                return None
+        matched = (not gap["conflict"] and gap["mobile"] == gap["desktop"] == 1
+                   and len(pairs) == 1 and bool(desktop_days))
+        due = [side for side, stamp in (("mobile",observed),("desktop",probe))
+               if age(stamp) is None or age(stamp) >= 6]
+        result[venue] = {
+            "state": "CONFLICT" if gap["conflict"] else "MATCH" if matched else "GAP",
+            "pair": list(next(iter(pairs))) if matched else None,
+            "mobile_observed": observed, "last_desktop_probe": probe if age(probe) is not None else None,
+            "mobile_court_dates": sorted(mobile_days), "desktop_court_dates": sorted(desktop_days),
+            "same_court_dates": sorted(mobile_days & desktop_days), "review_due": due,
+        }
+    return result
+
+
 def select_night_gap(now, rows, mobile, archive, coverage):
     """One missing desktop link at most, requiring exact current mobile evidence."""
     if (not 8<=now.hour<24 or year_end_closed(now.date())
@@ -137,18 +172,28 @@ def select_night_gap(now, rows, mobile, archive, coverage):
         return None
     today=now.date().isoformat()
     gaps=public_gaps(now,mobile,archive)
+    showa=showa_audit(now,mobile,archive,coverage,gaps)
     candidates=[]
     for day,name,sh,code,slot,raw,area in rows:
         g=gaps.get(name)
-        if not g or g["conflict"] or g["mobile"]!=1 or g["desktop"]!=0:
+        if not g or g["conflict"] or g["mobile"]!=1:
+            continue
+        renew = g["desktop"] != 0
+        if renew:
+            audit=showa.get(name)
+            last=coverage.get("_slot_desktop_attempt",{}).get(name+"|"+slot,{})
+            if (not audit or audit["state"]!="MATCH" or "desktop" not in audit["review_due"]
+                    or last.get("date")==today):
+                continue
+        if slot != NIGHT or area != TARGETS.get(name):
             continue
         if not desktop_probe_allowed(coverage,today,name,slot,now.timestamp()):
             continue
         if not any(i["observed"]==today and tuple(i["row"])==(day,name,sh,code,slot,raw,area)
                    for i in mobile):
             continue
-        candidates.append((day,name))
-    return min(candidates,default=None)
+        candidates.append((renew, name not in SHOWA, day, name))
+    return min(candidates)[2:] if candidates else None
 
 
 def auto_plan(now, coverage, archive, old):
@@ -161,10 +206,14 @@ def auto_plan(now, coverage, archive, old):
     return select_night_gap(now,current_night_rows(now),active,archive,coverage),active
 
 
-def publish_gaps(now, mobile, archive):
+def publish_gaps(now, mobile, archive, coverage):
     gaps=public_gaps(now,mobile,archive)
     matched=sum(g["mobile"]==g["desktop"]==1 and not g["conflict"] for g in gaps.values())
     print("PUBLIC_NIGHT_LINKS",matched,"of",len(gaps),json.dumps(gaps,ensure_ascii=False),flush=True)
+    showa = showa_audit(now,mobile,archive,coverage,gaps)
+    write(Path("showa_night_evidence.json"), {"at":now.isoformat(),"sport":"024","slot":NIGHT,
+                                             "booking_authorized":False,"venues":showa})
+    print("SHOWA_NIGHT_AUDIT",json.dumps(showa,ensure_ascii=False),flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
             f.write(f"## 18–21 点公开编号核对 · {matched}/{len(gaps)} 馆双端一致\n\n")
@@ -173,6 +222,13 @@ def publish_gaps(now, mobile, archive):
                 state="冲突待核对" if g["conflict"] else "一致" if g["mobile"]==g["desktop"]==1 else "待补查"
                 f.write(f"{name} | {g['mobile']} | {g['desktop']} | {state}\n")
             f.write("\n仅用于公开场馆编号核对。历史链接不代表当前有空场，也不授权预约。\n")
+            f.write("\n### 昭和两馆夜间证据\n\n|场馆|双端公开编号|手机观察日|电脑复核日|共同场次日期数|待复核端|\n"
+                    "|---|---|---|---|---:|---|\n")
+            for name, value in showa.items():
+                link="/".join(value["pair"]) if value["pair"] else value["state"]
+                sides="、".join("手机" if s=="mobile" else "电脑" for s in value["review_due"])
+                f.write(f"|{name}|{link}|{value['mobile_observed'] or '未知'}|"
+                        f"{value['last_desktop_probe'] or '未知'}|{len(value['same_court_dates'])}|{sides or '无'}|\n")
     return gaps
 
 
@@ -256,7 +312,7 @@ def main(plan_only=False):
             DIRTY.write_text("changed")
         old=active
         if not target:
-            gaps=publish_gaps(now,old,archive)
+            gaps=publish_gaps(now,old,archive,coverage)
             write(REPORT,{"booking_authorized":False,"desktop_state":"NO_CURRENT_TARGET","night_links":gaps})
             print("SKIP no live target with an eligible desktop gap")
             return
@@ -304,7 +360,7 @@ def main(plan_only=False):
     else:
         report["desktop_state"]="DAILY_COOLDOWN"
     report["slots"]=slot_report(day,venue,rows,selected,cells)
-    report["night_links"]=publish_gaps(now,read(MOBILE,old),archive)
+    report["night_links"]=publish_gaps(now,read(MOBILE,old),archive,coverage)
     write(REPORT,report)
     print("EXACT_PUBLIC_TARGET",json.dumps(report,ensure_ascii=False),flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

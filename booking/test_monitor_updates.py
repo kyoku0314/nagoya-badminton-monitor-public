@@ -101,6 +101,10 @@ class Offline(unittest.TestCase):
         self.assertEqual(json.loads(edit.data)["allowed_mentions"],{"parse":[]})
         self.assertIn("市体育館競技場",json.loads(edit.data)["embeds"][0]["description"])
         self.assertIn(KEY,json.loads(Path("seen.json").read_text()))
+        audit=json.loads(Path("monitor_channel_health_run.json").read_text())["slot_audit"]
+        self.assertTrue(audit["report_sent"])
+        self.assertEqual(audit["listed"],[list(ROW.values())])
+        self.assertGreaterEqual(audit["first_alert_ack_ms"],0)
 
     def test_pair_and_multi_venue_preview_deduplicate(self):
         header = "<p>バドミントン 全地域 希望日：12月23日とその翌日 供用区分1：全供用 供用区分2：－－</p>"
@@ -130,6 +134,7 @@ class Offline(unittest.TestCase):
             self.scan(lambda _:SLOT,old={})
         self.assertEqual([c.args[0].method for c in self.open.call_args_list],["POST","PATCH","PATCH"])
         self.assertEqual(json.loads(Path("seen.json").read_text()),{})
+        self.assertFalse(json.loads(Path("monitor_channel_health_run.json").read_text())["slot_audit"]["report_sent"])
         self.assertFalse(Path("snapshot_ready_run.json").exists())
 
     def test_uncertain_preview_does_not_duplicate_or_mark_seen(self):
@@ -165,6 +170,9 @@ class Offline(unittest.TestCase):
         report=json.loads(self.open.call_args.args[0].data)
         self.assertIn("新增 0 条｜已消失 0 条",report["content"])
         self.assertIn(KEY,json.loads(Path("seen.json").read_text()))
+        audit=json.loads(Path("monitor_channel_health_run.json").read_text())["slot_audit"]
+        self.assertEqual(audit["recovered"],[list(ROW.values())])
+        self.assertFalse(audit["new"])
 
     def test_two_compounds_or_partial_response_cannot_erase_slots(self):
         other={**ROW,"venue":"第2体育館"}
@@ -191,6 +199,9 @@ class Offline(unittest.TestCase):
         report=json.loads(self.open.call_args.args[0].data)
         self.assertIn("市体育館競技場 · 2面",report["embeds"][0]["description"])
         self.assertIn("消失待复核 1 条",report["content"])
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertEqual(h["comparison_queue"][0]["venue"],ROW["venue"])
+        self.assertEqual(h["slot_audit"]["pending"],[list(ROW.values())])
 
     def test_healthy_date_sweep_still_checks_compound_evidence(self):
         os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
@@ -214,7 +225,8 @@ class Offline(unittest.TestCase):
              patch.object(desktop.time,"monotonic",return_value=100):
             self.assertIsNone(desktop.run({DAY},{},date(2026,12,20),124))
             q.assert_not_called()
-            result=desktop.run({DAY},{},date(2026,12,20),130,priority={(venue,DAY):0},max_probes=1)
+            result=desktop.run({DAY},{},date(2026,12,20),200,priority={(venue,DAY):0},max_probes=3)
+            self.assertEqual(q.call_count,1)
         self.assertEqual(result["state"],"QUERY_FAILED")
         self.assertEqual(result["diagnostic"]["stage"],"sport_filter")
         self.assertEqual(result["diagnostic"]["http"],503)

@@ -32,6 +32,8 @@ def main():
     attempted = json.loads(attempt_file.read_text())
     health_path = Path("monitor_channel_health_run.json")
     health_run = json.loads(health_path.read_text()) if health_path.exists() else {}
+    report_path = Path("coverage/monitor_coverage.md")
+    report = report_path.read_text(encoding="utf-8") if report_path.is_file() else None
     response_file = Path("monitor_responses_run.json")
     responses = json.loads(response_file.read_text()) if response_file.exists() else {}
     if not isinstance(responses, dict):
@@ -81,7 +83,8 @@ def main():
         progress.update({day: attempted[day] for day in current})
         progress = {day: stamp for day, stamp in progress.items() if day in allowed}
         health = read_remote("monitor_channel_health.json")
-        if health_run.get("timestamp", 0) > health.get("timestamp", 0):
+        newest = health_run.get("timestamp", 0) > health.get("timestamp", 0)
+        if newest:
             health = health_run
         git("reset", "--hard", "origin/main")
         Path("monitor_channel_health.json").write_text(json.dumps(health, sort_keys=True, indent=2) + "\n")
@@ -93,6 +96,9 @@ def main():
         Path("monitor_desktop_probe.json").write_text(json.dumps(desktop_state, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
         Path("monitor_date_evidence.json").write_text(json.dumps(date_evidence,ensure_ascii=False,sort_keys=True,indent=2)+"\n")
         git("add", *FILES)
+        if newest and report and report.startswith(f"<!-- scan {health_run['timestamp']} -->\n"):
+            Path("monitor_coverage.md").write_text(report, encoding="utf-8")
+            git("add", "monitor_coverage.md")
         if git("diff", "--cached", "--quiet", check=False).returncode:
             committed = git("commit", "-m", "Update monitor state [skip ci]", check=False)
             if committed.returncode:

@@ -21,6 +21,7 @@ CACHE_TTL_SECONDS = 1800
 CACHE_HISTORY_SECONDS = 172800
 FOCUS_AREAS = {'昭和区','東区','中区','千種区','熱田区'}
 PROBE_SECONDS = 25
+SHOWA = ("昭和SC第1競技場", "昭和SC第2競技場")
 # Names and areas from the existing verified public venue catalog. IDs are
 # deliberately absent and must be selected from the live official menu.
 TARGETS = {
@@ -162,6 +163,29 @@ def merge_state(old, new, now):
 def relevant_slots(day):
     return SLOTS if all_day_monitor(day) else {"18:00-21:00"}
 
+
+def comparison_queue(previous, allowed, now, conflicts=(), agreed=()):
+    """Carry only public coordinates to recheck, never old availability or counts."""
+    queue = {}
+    for item in previous if isinstance(previous,list) else ():
+        if not isinstance(item,dict):
+            continue
+        day, venue, slot = (item.get(k) for k in ("date","venue","time"))
+        if (not _date_key(day) or day not in allowed or not isinstance(venue,str)
+                or venue not in TARGETS or not isinstance(slot,str)
+                or slot not in relevant_slots(dt.date.fromisoformat(day))
+                or not _valid_stamp(item.get("at"),now.timestamp(),86400)
+                or (day==now.date().isoformat() and slot[-5:]<=now.strftime("%H:%M"))):
+            continue
+        queue[(day, venue, slot)] = item["at"]
+    for key in agreed:
+        queue.pop(key,None)
+    for day, slot, venue, _ in conflicts:
+        if day in allowed and venue in TARGETS:
+            queue[day, venue, slot] = int(now.timestamp())
+    return [dict(date=d,venue=v,time=s,at=stamp) for (d,v,s),stamp in sorted(queue.items())]
+
+
 def _candidates(ambiguous,today):
     return sorted(d for d in (dt.date.fromisoformat(v) for v in ambiguous if _date_key(v))
                   if d>=today)
@@ -178,7 +202,7 @@ def cache_stats(ambiguous,state,today,now):
             days+=bool(found)
     return {"slots":slots,"venue_days":days}
 
-def plan(ambiguous, previous, state, today, now, *, priority=None):
+def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False):
     candidates=_candidates(ambiguous,today)
     if not candidates:
         return None
@@ -218,8 +242,11 @@ def plan(ambiguous, previous, state, today, now, *, priority=None):
                     score += 1 if venue in {"天白SC第2競技場","昭和SC第2競技場","東SC第1競技場"} else 0
             if gap_count:
                 # Prefer an exact venue/date that changed over an unrelated large window.
-                rank = min((priority.get((norm(venue), d.isoformat()), 2)
-                            for d in window), default=2) if priority else 2
+                # Use the ordinary rotation only. Changes and unresolved
+                # disagreements have priority over periodic Showa checks.
+                ordinary = 2 if rotate and venue in SHOWA and now-stamp(venue)>=4*3600 else 3
+                rank = min((priority.get((norm(venue), d.isoformat()), ordinary)
+                            for d in window), default=ordinary) if priority else ordinary
                 choices.append((rank,-score,-gap_count,area not in FOCUS_AREAS,stamp(venue),order,start,venue,
                                 {d.isoformat() for d in window}))
     if not choices:
@@ -345,7 +372,7 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=Non
         if deadline-time.monotonic() < PROBE_SECONDS:
             break
         now=int(time.time())
-        target=plan(targets,previous,state,today,now,priority=priority)
+        target=plan(targets,previous,state,today,now,priority=priority,rotate=max_probes==1)
         if not target:
             break
         venue,start,window = target
@@ -391,7 +418,7 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=Non
                 "cached_dates":len(info["dates"]),"reused":reused})
         state=merge_state(state,{venue:info},now)
         if (time.monotonic()-probe_started >= 15 or info.get("error") in ("TimeoutError","TimeoutException")
-                or trace.get("http") in (403,429) or trace.get("reason")=="navigation_rejected"):
+                or trace.get("http") in (403,429,502,503,504) or trace.get("reason")=="navigation_rejected"):
             print("DESKTOP_SLOW_SWITCH_TO_MOBILE",venue,flush=True)
             break
     if not results:

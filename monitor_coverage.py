@@ -1,0 +1,403 @@
+"""Post-delivery coverage and history audit of public slots. No HTTP or account access."""
+import csv
+import html
+import io
+import json
+import os
+import re
+import subprocess
+from collections import Counter, defaultdict
+from datetime import date, datetime
+from itertools import chain
+from pathlib import Path
+
+from monitor_desktop import (TARGETS, SHOWA, CACHE_TTL_SECONDS, norm, relevant_slots,
+                             _observations, _valid_cell, _valid_stamp)
+from site_calendar import JST, is_holiday
+
+WEEK = 7 * 86400
+REPORT = Path("coverage")
+CODES = {"有空场":"有", "明确无场":"零", "范围外":"外", "未开放":"未", "查询失败":"错", "待复核":"?"}
+DESK = {"AVAILABLE":"有空场", "NO_VACANCY":"明确无场", "UNPUBLISHED":"未开放",
+        "UNAVAILABLE_MARK":"不可用符号", "QUERY_FAILED":"补查失败", "":"未实测"}
+MOBILE = {"listed":"列出", "not_listed":"全区未列出", "compound_empty":"无场或范围外",
+          "pending_removal":"消失待复核", "outside_range":"范围外", "transport":"查询失败",
+          "deferred":"未执行", "incomplete":"结果不完整", "ambiguous":"待复核"}
+ISSUES = {"电脑有空，手机未列出", "手机有空，电脑为零", "汇总未确认送达"}
+CLOCK = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d|(?:[01]\d|2[0-3]):[0-5]\d-24:00")
+REPO = "https://github.com/kyoku0314/nagoya-badminton-monitor-public"
+
+
+def local(stamp):
+    return datetime.fromtimestamp(stamp, JST)
+
+
+def stamp_text(stamp):
+    return local(stamp).strftime("%Y-%m-%d %H:%M:%S") if stamp else ""
+
+
+def coordinates(rows):
+    """Never derive a court, time, count or code from a missing or partial row."""
+    for row in rows:
+        if not isinstance(row,(tuple,list)) or len(row)!=4:
+            continue
+        if not all(isinstance(s,str) and 0<len(s)<=120 and not any(ord(c)<32 for c in s) for s in row):
+            continue
+        day, area, venue, slot = row
+        try:
+            if date.fromisoformat(day).isoformat()!=day:
+                continue
+        except ValueError:
+            continue
+        if CLOCK.fullmatch(slot) and slot[:5]<slot[-5:]:
+            yield day, norm(area), norm(venue), slot
+
+
+def mobile_status(key, listed, pending, evidence):
+    if key in listed:
+        return "listed"
+    if key in pending:
+        return "pending_removal"
+    entry = evidence.get(key[0])
+    if not entry:
+        return "deferred"
+    reason = entry["reason"]
+    if reason in ("confirmed_matching","confirmed_empty"):
+        return "not_listed"
+    if reason == "pending_removal":
+        return "ambiguous"
+    return reason if reason in MOBILE else "ambiguous"
+
+
+def classify(mobile, desktop):
+    # A city search lists matching positives. Silence is not a measured
+    # facility zero. A dash never proves that a venue is closed.
+    if (mobile == "listed" and desktop in ("NO_VACANCY","UNPUBLISHED","UNAVAILABLE_MARK")
+            or mobile == "pending_removal"
+            or desktop == "AVAILABLE" and mobile in ("outside_range","not_listed","compound_empty")):
+        return "待复核"
+    if mobile == "listed" or desktop == "AVAILABLE":
+        return "有空场"
+    if mobile == "outside_range":
+        return "范围外"
+    if desktop == "NO_VACANCY":
+        return "明确无场"
+    if desktop == "UNPUBLISHED":
+        return "未开放"
+    if mobile == "transport" or desktop == "QUERY_FAILED":
+        return "查询失败"
+    return "待复核"
+
+
+def matrix(health, evidence, probes, cache, targets=TARGETS):
+    stamp = health["timestamp"]
+    now = local(stamp)
+    audit = health["slot_audit"]
+    listed = set(coordinates(audit["listed"]))
+    pending = set(coordinates(audit["pending"]))
+    days = sorted(set(evidence) | set(health["deferred_dates"]))
+    if len(days) != health["planned"]:
+        raise ValueError("Date plan and run evidence disagree")
+    venues = {(norm(a),norm(n)) for n,a in targets.items()}
+    extra = defaultdict(set)
+    for d, area, venue, slot in listed | pending:
+        if d in days:
+            venues.add((area,venue))
+            extra[d,area,venue].add(slot)
+    output = []
+    for area, venue in sorted(venues):
+        known = targets.get(venue)==area
+        historical = _observations(cache.get(venue,{}),stamp) if known else {}
+        probe = probes.get(venue,{}) if known else {}
+        current = (_valid_stamp(probe.get("at"), stamp, CACHE_TTL_SECONDS)
+                   and probe["at"] >= health["started_at"])
+        for d in days:
+            day = date.fromisoformat(d)
+            for slot in sorted(relevant_slots(day) | extra[d,area,venue]):
+                if day<now.date() or (day==now.date() and slot[-5:]<=now.strftime("%H:%M")):
+                    continue
+                key = d,area,venue,slot
+                mobile = mobile_status(key,listed,pending,evidence)
+                desk, count, checked = "", None, None
+                cell = probe.get("dates",{}).get(d,{}).get(slot)
+                if current and probe.get("state")=="EVIDENCE" and _valid_cell(cell):
+                    desk, count, checked = cell["status"], cell["count"], probe["at"]
+                elif current and probe.get("state")=="QUERY_FAILED" and probe.get("start"):
+                    if 0 <= (day-date.fromisoformat(probe["start"])).days < 14:
+                        desk, checked = "QUERY_FAILED", probe["at"]
+                old = historical.get(d,{}).get(slot,{})
+                # Keep the prior measurement in separate columns. It can never
+                # set the current classification or supply a current count.
+                output.append(dict(day=d,area=area,venue=venue,slot=slot,mobile=mobile,
+                    mobile_at=evidence.get(d,{}).get("at"),desktop=desk,desktop_at=checked,
+                    count=count,state=classify(mobile,desk),direct=mobile=="listed" or desk in ("AVAILABLE","NO_VACANCY"),
+                    prior=old.get("status",""),prior_at=old.get("at")))
+    return output
+
+
+def read_json(path, default=None):
+    p = Path(path)
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
+
+
+def git(*args, data=None):
+    return subprocess.run(["git", *args], check=True, input=data, stdout=subprocess.PIPE).stdout
+
+
+def snapshots(stamp):
+    """Read the last week in one local Git batch, including a baseline before the cutoff."""
+    paths = ("monitor_channel_health.json","seen.json")
+    lines = git("log","--first-parent",f"--since=@{int(stamp-WEEK-86400)}",
+                "--format=%H %ct", "--", *paths).decode().splitlines()
+    commits = [l.split() for l in reversed(lines)]
+    if not commits:
+        return
+    refs = "".join(f"{sha}:{p}\n" for sha,_ in commits for p in paths)
+    stream = io.BytesIO(git("cat-file","--batch",data=refs.encode()))
+    for sha, commit_at in commits:
+        values=[]
+        for _ in paths:
+            header=stream.readline().split()
+            if header[-1:]==[b"missing"]:
+                values.append(None)
+                continue
+            if len(header)!=3 or header[1]!=b"blob":
+                raise ValueError("Invalid public history entry")
+            raw=stream.read(int(header[2]))
+            if stream.read(1)!=b"\n":
+                raise ValueError("Truncated public history")
+            try:
+                values.append(json.loads(raw))
+            except (ValueError,TypeError):
+                values.append(None)
+        health, seen = values
+        if isinstance(seen,dict):
+            yield int(commit_at),sha[:10],health if isinstance(health,dict) else {},seen
+
+
+def timeline(history, stamp):
+    """Report transitions and observable disagreements, not inferred bookings."""
+    events=[]
+    processed=set()
+    prior=None
+    removed_at={}
+    runs=0
+    first=None
+    for commit_at, ref, health, seen in history:
+        t = health.get("timestamp",commit_at)
+        if type(t) is not int or t>stamp:
+            continue
+        run = str(health.get("run_id") or ref)
+        attempt = str(health.get("run_attempt") or "1")
+        if (run,attempt) in processed:
+            continue
+        processed.add((run,attempt))
+        snapshot=set(coordinates([[v.get(k) for k in ("date","area","venue","time")]
+                                  for v in seen.values() if isinstance(v,dict)]))
+        before=prior
+        prior=snapshot
+        visible=t>stamp-WEEK
+        if visible:
+            first = first or t
+            runs+=1
+        audit=health.get("slot_audit")
+        def emit(kind, key, origin):
+            day,area,venue,slot=key
+            if visible:
+                events.append((t,run,attempt,kind,day,area,venue,slot,origin))
+        # Diff only acknowledged snapshots. A retained pending slot is not
+        # considered a fresh sighting. Ignore natural expiry and day rollovers.
+        if before is not None:
+            for key in sorted(before - snapshot):
+                if key[0]+" "+key[-1][-5:] <= local(t).strftime("%Y-%m-%d %H:%M"):
+                    continue
+                removed_at[key]=t
+                emit("不再显示",key,"通知快照")
+            for key in sorted(snapshot - before):
+                if key[0]+" "+key[-1][-5:] <= local(t).strftime("%Y-%m-%d %H:%M"):
+                    continue
+                recent = key in removed_at and 0<=t-removed_at[key]<=1800
+                emit("30 分钟内再现" if recent else "新增",key,"通知快照")
+        if not visible:
+            continue
+        for row in health.get("desktop_conflicts",[]):
+            if not isinstance(row,list) or len(row)!=4:
+                continue
+            day,slot,venue,kind=row
+            label={"desktop_positive_mobile_not_listed":"电脑有空，手机未列出",
+                   "mobile_positive_desktop_zero":"手机有空，电脑为零"}.get(kind)
+            if label and venue in TARGETS:
+                for key in coordinates([[day,TARGETS[venue],venue,slot]]):
+                    emit(label,key,"同轮两端对比")
+        if audit:
+            for field,kind in (("recovered","消失复查找回"),("pair_recovered","双日缺项补查找回"),
+                               ("pending","消失待复核")):
+                for key in coordinates(audit.get(field,[])):
+                    emit(kind,key,"本轮复查")
+            if not audit.get("report_sent"):
+                for key in coordinates(audit.get("listed",[])):
+                    emit("汇总未确认送达",key,"汇总回执")
+        elif health.get("pair_missing_check_summary",{}).get("matching_positive"):
+            emit("双日缺项补查找回",("","","",""),"旧版仅有汇总")
+    return list(reversed(events)),runs,first
+
+
+def safe(value):
+    value = "" if value is None else str(value)
+    return "'"+value if value.lstrip().startswith(("=","+","-","@")) else value
+
+
+def csv_file(path, header, rows):
+    with path.open("w",newline="",encoding="utf-8-sig") as f:
+        w=csv.writer(f)
+        w.writerow(header)
+        for row in rows:
+            w.writerow([safe(v) for v in row])
+
+
+def export(rows,events):
+    csv_file(REPORT/"slots.csv",["场次日期","星期","祝日","区域","场馆","时段","本轮状态","手机全区",
+            "手机查询时间 JST","电脑日历","电脑查询时间 JST","本轮电脑面数","此前电脑标记","此前观察时间 JST"],
+        ((r["day"],"一二三四五六日"[date.fromisoformat(r["day"]).weekday()],
+          "祝" if is_holiday(date.fromisoformat(r["day"])) else "",r["area"],r["venue"],r["slot"],r["state"],
+          MOBILE[r["mobile"]],stamp_text(r["mobile_at"]),DESK[r["desktop"]],stamp_text(r["desktop_at"]),
+          r["count"],DESK.get(r["prior"],"") if r["prior"] else "",stamp_text(r["prior_at"])) for r in rows))
+    csv_file(REPORT/"changes.csv",["观察时间 JST","运行或提交","尝试","事件","场次日期","区域","场馆","时段","证据"],
+             ((stamp_text(t),*rest) for t,*rest in events))
+
+
+def cell_code(row):
+    if row["state"]!="待复核":
+        return CODES[row["state"]]
+    if row["direct"]:
+        return "!"
+    if not row["desktop"]:
+        return {"compound_empty":"合","not_listed":"·"}.get(row["mobile"],"?")
+    return "?"
+
+
+def md(value):
+    return html.escape(str(value)).replace("|","&#124;").replace("[","&#91;").replace("]","&#93;")
+
+
+def grid(by_venue):
+    days=sorted({d for v in by_venue.values() for d in v})
+    lines=[]
+    for month in sorted({d[:7] for d in days}):
+        lines += [f"<details><summary>{month} 逐日明细</summary>",""]
+        dates=[d for d in days if d.startswith(month)]
+        for i in range(0,len(dates),7):
+            batch=dates[i:i+7]
+            labels=[]
+            for d in batch:
+                day=date.fromisoformat(d)
+                labels.append(d[-2:]+"一二三四五六日"[day.weekday()]+("祝" if is_holiday(day) else ""))
+            lines += ["|场馆|"+"|".join(labels)+"|","|---|"+"---|"*len(batch)]
+            for (_,venue),by_date in by_venue.items():
+                codes=["".join(cell_code(r) for r in by_date[d]) or "—" for d in batch]
+                lines.append("|"+md(venue)+"|"+"|".join(codes)+"|")
+            lines.append("")
+        lines += ["</details>",""]
+    return lines
+
+
+def build_report(health, rows, events, runs, first):
+    stamp=health["timestamp"]
+    by_venue=defaultdict(lambda:defaultdict(list))
+    for r in rows:
+        by_venue[r["area"],r["venue"]][r["day"]].append(r)
+    states=Counter(r["state"] for r in rows)
+    codes=Counter(map(cell_code,rows))
+    counts=Counter(e[3] for e in events)
+    issues=[e for e in events if e[3] in ISSUES]
+    direct=sum(r["direct"] for r in rows)
+    run=health.get("run_id")
+    link=f"[运行 {run}]({REPO}/actions/runs/{run})" if str(run).isdigit() else "本地回放"
+    queue=len(health.get("comparison_queue",[]))
+    summary=[
+        "## 名古屋羽毛球场馆覆盖与近 7 天变化","",
+        f"{stamp_text(stamp)} JST · {link} · 在运行页下载 venue-coverage 可查看两个 CSV 明细表。","",
+        f"全区查询已确认 **{health['confirmed']}/{health['planned']} 天**，"
+        f"其中 {len(health.get('compound_dates',[]))} 天出现过“无场或范围外”合并提示。"
+        f"另有 {health.get('unavailable_month_count',0)} 天官网未提供月份选项。","",
+        f"共 **{len(by_venue)} 馆，{len(rows)} 个未结束的场馆时段**。"
+        f"本轮 {direct} 个有逐馆空场记录或明确零面，其中 {codes['!']} 个有分歧或待复查。"
+        f"跨轮复查队列 {queue} 项。","",
+        " · ".join(f"{k} {states[k]}" for k in CODES),"",
+        "全区未列出和合并提示都归到待复核。只有本轮电脑日历明确显示 0 面才记为零。"
+        "历史记录只供对照，不参与本轮判定。","",
+        f"近 7 天可回读 **{runs} 份快照**，最早一份为 {stamp_text(first) or '未知'} JST。"
+        f"新增 {counts['新增']}，不再显示 {counts['不再显示']}，30 分钟内再现 {counts['30 分钟内再现']}。"
+        f"两端结果不同 {counts['电脑有空，手机未列出']+counts['手机有空，电脑为零']} 条，"
+        f"汇总回执未确认 {counts['汇总未确认送达']} 条。","",
+        f"单日补查找回 {counts['双日缺项补查找回']} 条，消失复查找回 {counts['消失复查找回']} 条。"
+        "仅统计已保存的快照及本轮结果。旧版缺少逐馆复查和回执记录，短时再现也可能是场地重新放出。","",
+    ]
+    details=["### 本轮空场与分歧",""]
+    positives=sorted((r for r in rows if r["state"]=="有空场" or cell_code(r)=="!"),
+                     key=lambda r:(r["day"],r["slot"],r["area"],r["venue"]))
+    if positives:
+        details += ["|日期|时段|场馆|结论|手机全区|电脑日历|","|---|---|---|---|---|---|"]
+        for r in positives:
+            d=date.fromisoformat(r["day"])
+            label=r["day"]+" 周"+"一二三四五六日"[d.weekday()]+("祝" if is_holiday(d) else "")
+            desktop=DESK[r["desktop"]] if r["count"] is None else f'{r["count"]} 面'
+            details.append(f"|{label}|{r['slot']}|{md(r['area'])} {md(r['venue'])}|{r['state']}|"
+                           f"{MOBILE[r['mobile']]}|{desktop}|")
+        details.append("")
+    else:
+        details+=["本轮没有直接观察到的空场。如有未查完的日期或复查项，请参考下表。",""]
+    details+=["### 本轮场馆明细","","|区域|场馆|有空场|明确零面|全区未列出¹|合并提示¹|其余待复核|查询失败|未开放或范围外|",
+              "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+    order=sorted(by_venue,key=lambda k:(k[1] not in SHOWA,k))
+    for area,venue in order:
+        counter=Counter(cell_code(r) for batch in by_venue[area,venue].values() for r in batch)
+        stats=[counter[x] for x in ("有","零","·","合")]+[
+            counter["?"]+counter["!"],counter["错"],counter["未"]+counter["外"]]
+        details.append(f"|{md(area)}|{md(venue)}|"+"|".join(map(str,stats))+"|")
+    details+=["","¹ 这两列只统计没有本轮电脑日历结论的时段。电脑补查失败时，手机全区结果仍保留在 slots.csv。","",
+              "### 逐日矩阵","",
+              "工作日看 18–21 点，周末和日本祝日按 09、12、15、18 点顺序排列。"
+              "今天已结束的时段省略，官网额外列出的时段按开始时间插入，准确起止时间见 slots.csv。","",
+              "有为空场，零为明确零面，外为范围外，未为未开放，错为查询失败。"
+              "待复核细分为 · 全区未列出，合 无场或范围外，! 结果有分歧或待复查，? 其他证据不足。",""]
+    details+=grid({k:by_venue[k] for k in order})
+    for heading,subset in (("近期需要核对的记录",issues[:8]),("最近变化",events[:12])):
+        if not subset:
+            continue
+        details += ["### "+heading,"","|观察时间 JST|事件|场次日期|场馆|时段|",
+                    "|---|---|---|---|---|"]
+        for t,_,_,kind,d,_,venue,slot,_ in subset:
+            details.append(f"|{stamp_text(t)[5:]}|{kind}|{d or '旧版汇总'}|{md(venue)}|{slot}|")
+        details.append("")
+    metrics=dict(planned=health["planned"],confirmed=health["confirmed"],venues=len(by_venue),
+                 slots=len(rows),direct=direct,states=dict(states),queued=queue,
+                 snapshots=runs,events=dict(counts),first_jst=stamp_text(first))
+    return "\n".join(summary), "\n".join(details), metrics
+
+
+def main():
+    health=read_json("monitor_channel_health_run.json")
+    if not health:
+        print("No complete scan to audit")
+        return
+    run=os.environ.get("GITHUB_RUN_ID")
+    if run and (run!=health.get("run_id") or os.environ.get("GITHUB_RUN_ATTEMPT")!=health.get("run_attempt")):
+        raise ValueError("Report does not belong to this run")
+    stamp=health["timestamp"]
+    rows=matrix(health,read_json("monitor_date_evidence_run.json",{}),
+                read_json("monitor_desktop_probe_run.json",{}),read_json("monitor_desktop_probe.json",{}))
+    current=(stamp,str(health.get("run_id") or "local"),health,read_json("seen.json",{}))
+    events,runs,first=timeline(chain(snapshots(stamp),[current]),stamp)
+    summary,details,metrics=build_report(health,rows,events,runs,first)
+    REPORT.mkdir(exist_ok=True)
+    export(rows,events)
+    (REPORT/"monitor_coverage.md").write_text(f"<!-- scan {stamp} -->\n"+summary+"\n"+details, encoding="utf-8")
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as out:
+            out.write("\n"+summary+"\n")
+    print("VENUE_COVERAGE",json.dumps(metrics,ensure_ascii=False),flush=True)
+
+
+if __name__=="__main__":
+    main()

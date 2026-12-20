@@ -669,6 +669,10 @@ def main(*, snapshot_only=False):
     for field in ("deferred_dates", "pending_removal_dates"):
         if isinstance(health.get(field), list):
             priority.update(k for k in health[field] if isinstance(k, str))
+    from monitor_desktop import comparison_queue
+    offered_days = {d.isoformat() for d in query_days(now) if d.month in first.months}
+    followups = comparison_queue(health.get("comparison_queue", []), offered_days, now)
+    priority.update(row["date"] for row in followups)
     attempts = read_progress("monitor_date_progress.json")
     successes = read_progress("monitor_date_success.json")
     responses = read_progress("monitor_date_response.json")
@@ -1260,6 +1264,7 @@ def main(*, snapshot_only=False):
     gaps_to_probe = set(ambiguous) | partial | {d.isoformat() for d in dates if d.isoformat() not in responded}
     priorities = {(norm(v["venue"]),v["date"]):1 for k,v in found.items() if k not in previous}
     priorities.update({(norm(v["venue"]),v["date"]):0 for k,v in missing.items() if k not in found})
+    priorities.update({(norm(v["venue"]),v["date"]):0 for v in followups})
     desktop_targets = gaps_to_probe | {key for _,key in priorities}
     if not gaps_to_probe:
         desktop_targets.update(compound_dates)
@@ -1282,6 +1287,7 @@ def main(*, snapshot_only=False):
     for key in partial:
         diagnostics[key]["reason"] = "incomplete"
     all_conflicts=[]
+    agreed = set()
     desktop_positive = set()
     mobile_keys = {(v["date"],norm(v["venue"]),v["time"]) for v in found.values()}
     for probe in (desktop_info or {}).get("probes",[desktop_info] if desktop_info else []):
@@ -1302,11 +1308,15 @@ def main(*, snapshot_only=False):
                     conflicts.append((day,slot,probe["venue"],"desktop_positive_mobile_not_listed"))
                     desktop_positive.add((day,desktop_venue,slot))
                     probe.setdefault("dates",{}).setdefault(day,{})[slot] = cell
+                elif ((present and cell["status"] == "AVAILABLE") or
+                      (not present and cell["status"] == "NO_VACANCY" and day not in compound_dates)):
+                    agreed.add((day,probe["venue"],slot))
         if conflicts:
             print("PUBLIC_SOURCE_DISCREPANCIES",json.dumps({"venue":probe["venue"],"items":conflicts},ensure_ascii=False),flush=True)
             all_conflicts.extend(conflicts)
     if desktop_info:
         desktop_info["comparison_conflicts"] = all_conflicts
+    followups = comparison_queue(followups, offered_days, finished, all_conflicts, agreed)
     pending_removals = {k:v for k,v in missing.items() if k in previous and k not in found
                         and (rechecks.get(v["date"]) != "checked" or
                              (v["date"],norm(v["venue"]),v["time"]) in desktop_positive)}
@@ -1405,8 +1415,22 @@ def main(*, snapshot_only=False):
               f"missing month options for {unavailable_month_count} days; gaps {json.dumps(gaps,ensure_ascii=False)}",
               flush=True)
     if not snapshot_only:
-        Path("monitor_channel_health_run.json").write_text(json.dumps({
-            "timestamp": timestamp, "http_errors": http_errors,
+        # Keep only public slot facts for offline review. Historical entries
+        # never enter found, seen, the vacancy artifact or a booking workflow.
+        def coordinates(rows):
+            return sorted([v["date"],v["area"],v["venue"],v["time"]] for v in rows)
+        pair_recovered_days = {c["date"] for c in pair_missing_checks if c["matching_slots"]}
+        audit = {
+            "listed": coordinates(found.values()),
+            "pending": coordinates(pending_removals.values()),
+            "recovered": coordinates(v for k,v in found.items() if k in missing),
+            "pair_recovered": coordinates(v for v in found.values() if v["date"] in pair_recovered_days),
+            "new": coordinates(new.values()), "removed": coordinates(removed.values()),
+            "report_sent": False,
+        }
+        health_report = {
+            "slot_audit": audit, "comparison_queue": followups,
+            "timestamp": timestamp, "started_at": int(now.timestamp()), "http_errors": http_errors,
             "run_id": os.environ.get("GITHUB_RUN_ID"),
             "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
             "interval_seconds": interval, "deferred_dates": deferred_dates,
@@ -1421,7 +1445,9 @@ def main(*, snapshot_only=False):
             "submit_attempts": submit_stats,
             "pair_missing_check_summary": missing_stats,
             "confirmed": len(verified_dates), "planned": len(dates),
-            "elapsed_seconds": elapsed}, sort_keys=True) + "\n")
+            "elapsed_seconds": elapsed}
+        health_path = Path("monitor_channel_health_run.json")
+        health_path.write_text(json.dumps(health_report, sort_keys=True) + "\n")
     print("MONITOR_DIAGNOSTICS", json.dumps({
         "http_errors":http_errors,"browser_recovered":browser_recovered,
         "browser_errors":browser_errors,"refresh_errors":refresh_errors,
@@ -1442,6 +1468,9 @@ def main(*, snapshot_only=False):
     for report in reports:
         if not (updates.finish(report) if updates else send_discord(report, "monthly monitoring report")):
             report_sent = False
+    audit["report_sent"] = bool(webhook and report_sent)
+    audit["first_alert_ack_ms"] = updates.first_ack_ms if updates else None
+    health_path.write_text(json.dumps(health_report, sort_keys=True) + "\n")
     if not report_sent:
         print("WARNING: Discord monitoring report was not delivered", flush=True)
     # Only mark notified slots as seen; retain history for 65 days.
