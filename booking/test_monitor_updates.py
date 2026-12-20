@@ -257,6 +257,44 @@ class Offline(unittest.TestCase):
         self.assertIn("SERVICE_PAUSED",Path("step.md").read_text())
         self.assertFalse(desktop.RUN_STATE.exists())
 
+    def test_mobile_recovery_does_not_depend_on_failing_homepage(self):
+        # The form remains available when the official static home page is down.
+        pages=[]
+        submissions=[]
+        clock=[100.0]
+        def advance(delay):
+            clock[0]+=delay
+        def fetch(opener,path,fields=None):
+            if path=="sps04001":
+                pages.append("form")
+                return ('<form name="user"><input name="syumoku" value="024"></form>'
+                        '<select name="month"><option value="12">12</option></select>')
+            if path==monitor.browser_fallback.HOME:
+                pages.append("home")
+                raise HTTPError(path,503,"busy",{},None)
+            self.assertEqual(path,"sps04002")
+            submissions.append(fields["day"])
+            if len(submissions)==1:
+                raise TimeoutError()
+            return "<p>空き検索結果</p>"+EMPTY
+        self.browser.side_effect=None
+        self.browser.return_value.query.side_effect=RuntimeError("Public homepage HTTP 503")
+        days=[date(2026,12,d) for d in (23,24,25,26)]
+        with patch.object(monitor,"coverage_plan",return_value=days), \
+             patch.object(monitor,"fetch",side_effect=fetch), \
+             patch.object(monitor.time,"monotonic",side_effect=lambda:clock[0]), \
+             patch.object(monitor.time,"sleep",side_effect=advance):
+            monitor.main()
+        self.assertEqual(pages,["form","home","form"])
+        self.assertEqual([x.kwargs["home_first"] for x in self.browser.call_args_list],[True,False])
+        self.assertEqual(set(submissions[1:]),{"23","24","25","26"})
+        health=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertEqual(health["direct_refreshes"],1)
+        self.assertEqual(health["confirmed"],4)
+        self.assertFalse(health["retry_dates"])
+        self.assertGreaterEqual(health["recovery_wait_seconds"],monitor.channel_cooldown(2))
+        self.assertTrue(health["slot_audit"]["report_sent"])
+
     def test_desktop_priority_budget_and_safe_failure(self):
         now=20000
         venue=ROW["venue"]

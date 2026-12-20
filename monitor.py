@@ -662,6 +662,7 @@ def main(*, snapshot_only=False):
         if additions and updates:
             updates.add(additions)
     http_errors = browser_recovered = refresh_errors = browser_errors = 0
+    direct_refreshes = 0
     http_streak = browser_streak = 0
     # A deliberately selected browser is not evidence of an HTTP failure.
     browser_first_healthy = prefer_initial_browser and browser_session is not None and first is not None
@@ -742,13 +743,20 @@ def main(*, snapshot_only=False):
         return status, candidate, html
 
     def refresh_http(day):
-        nonlocal fields, http_ready, refresh_errors
+        nonlocal fields, http_ready, refresh_errors, direct_refreshes
         if http_ready:
             return
         jar.clear()
         try:
-            print("HTTP_HOME_REENTRY",day,flush=True)
-            fetch(opener, "https://www.net.city.nagoya.jp/sporec/index.html")
+            # The static home page sometimes fails independently. After
+            # one failed refresh, load the same public form as at startup
+            # without making the home page mandatory on each half-open probe.
+            if not refresh_errors:
+                print("HTTP_HOME_REENTRY",day,flush=True)
+                fetch(opener, "https://www.net.city.nagoya.jp/sporec/index.html")
+            else:
+                direct_refreshes += 1
+                print("HTTP_DIRECT_FORM_RECOVERY",day,flush=True)
             fresh = fetch_initial_form(opener, jar, attempts=1)
         except (*NETWORK_ERRORS, RuntimeError):
             refresh_errors += 1
@@ -757,6 +765,13 @@ def main(*, snapshot_only=False):
             raise RuntimeError("Month no longer offered")
         fields = dict(fresh.fields)
         http_ready = True
+
+    def recovery_browser():
+        # A new session must not restart a failing home-first loop. The
+        # existing search_page guard can still use the official menu if needed.
+        home_first = bool(http_errors and not browser_errors and not refresh_errors)
+        print("BROWSER_RECOVERY_ENTRY","home" if home_first else "form",flush=True)
+        return BrowserSession(home_first=home_first)
 
     def query(day, *, all_day=False):
         nonlocal fields, http_ready, http_errors, refresh_errors, http_streak, http_until
@@ -788,7 +803,7 @@ def main(*, snapshot_only=False):
                     desktop_date_session.close()
                     desktop_date_session = None
                 if browser_session is None:
-                    browser_session = BrowserSession(home_first=bool(http_errors or browser_errors))
+                    browser_session = recovery_browser()
                 attempted[day.isoformat()] = int(time.time())
                 html = browser_session.query(day, requested(day, all_day),
                             deadline=min(deadline, time.monotonic()+BROWSER_QUERY_SECONDS))
@@ -1011,7 +1026,7 @@ def main(*, snapshot_only=False):
                         desktop_date_session.close()
                         desktop_date_session = None
                     if browser_session is None:
-                        browser_session = BrowserSession(home_first=True)
+                        browser_session = recovery_browser()
                     print("PAIR_QUERY_BROWSER",day,other,flush=True)
                     for target in (day, other):
                         attempted[target.isoformat()] = int(time.time())
@@ -1467,6 +1482,8 @@ def main(*, snapshot_only=False):
             "removal_rechecks": rechecks, "pending_removal_dates": pending_days,
             "desktop_conflicts": all_conflicts,
             "browser_errors": browser_errors, "browser_recovered": browser_recovered,
+            "refresh_errors": refresh_errors, "direct_refreshes": direct_refreshes,
+            "recovery_wait_seconds": circuit_wait_seconds,
             "pair_browser_attempts": pair_browser_attempts,
             "pair_efficiency": pair_efficiency,
             "submit_attempts": submit_stats,
