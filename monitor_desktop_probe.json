@@ -9007,10 +9007,28 @@
     "state": "EVIDENCE"
   },
   "露橋SC競技場": {
-    "at": 1797731380,
+    "at": 1797769948,
+    "diagnostic": {
+      "elapsed_ms": 3653,
+      "entry_attempts": [
+        {
+          "elapsed_ms": 556,
+          "http": 503,
+          "wait_seconds": 2
+        },
+        {
+          "elapsed_ms": 554,
+          "http": 503
+        }
+      ],
+      "http": 503,
+      "pause_until": 1797770253,
+      "reason": "unexpected_response",
+      "stage": "entry"
+    },
     "error": "RuntimeError",
     "failures": 1,
-    "start": "2027-01-10",
+    "start": "2027-01-08",
     "state": "QUERY_FAILED"
   }
 }
