@@ -6513,16 +6513,23 @@
     "state": "EVIDENCE"
   },
   "庄内緑地室内広場": {
-    "at": 1797763408,
+    "at": 1797815232,
     "diagnostic": {
-      "elapsed_ms": 25041,
-      "reason": "timeout",
-      "stage": "entry"
+      "cells": 42,
+      "elapsed_ms": 2105,
+      "entry_attempts": [
+        {
+          "elapsed_ms": 792,
+          "http": 200
+        }
+      ],
+      "http": 200,
+      "reason": "no_exact_cells",
+      "stage": "validate_cells"
     },
-    "error": "TimeoutError",
-    "failures": 23,
+    "failures": 1,
     "start": "2027-02-11",
-    "state": "QUERY_FAILED"
+    "state": "NO_EXACT_EVIDENCE"
   },
   "志段味SL競技場": {
     "at": 1797769116,
