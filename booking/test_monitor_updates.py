@@ -439,6 +439,57 @@ class Offline(unittest.TestCase):
         self.assertTrue(h["slot_audit"]["report_sent"])
         self.assertEqual(h["confirmed"],3)
 
+    def test_persistently_missing_inae_gets_one_early_calendar_without_prior_outage(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        t=int(Clock.now(JST).timestamp())
+        venue="稲永SC第1競技場"
+        self.assertEqual(desktop.TARGETS[venue],"港区")
+        row=dict(ROW,venue=venue,area="港区")
+        prior=dict(timestamp=t-900,desktop_service={"calendars":1},pending_removal_dates=[DAY])
+        Path("monitor_channel_health.json").write_text(json.dumps(prior))
+        order=[]
+        def calendar(name,start,deadline,**kwargs):
+            order.append(name)
+            return "9901",{(DAY,ROW["time"]):dict(status="NO_VACANCY",count=0)}
+        def mobile(calls):
+            order.append(calls[-1][0])
+            return COMPOUND if calls[-1][0]=="23" else EMPTY
+        with patch.object(monitor.time,"time",return_value=t), \
+             patch.object(desktop,"query_calendar",side_effect=calendar):
+            self.scan(mobile,days=(24,23,25),old={"|".join(row.values()):row})
+        self.assertEqual(order,["23",venue,"24","25","23"])
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertTrue(h["desktop_early_attempt"])
+        self.assertEqual((h["confirmed"],h["desktop_service"]["probes"]),(3,1))
+        self.assertEqual(h["slot_audit"]["desktop_zero_removals"],[list(row.values())])
+
+    def test_cooled_or_relisted_pending_slot_does_not_trigger_unrelated_early_probe(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        t=int(Clock.now(JST).timestamp())
+        for listed,age in ((False,900),(True,900),(False,1801)):
+            with self.subTest(listed=listed,age=age):
+                prior=dict(timestamp=t-age,desktop_service={"calendars":1},pending_removal_dates=[DAY])
+                Path("monitor_channel_health.json").write_text(json.dumps(prior))
+                cooled=not listed and age==900
+                desktop.STATE.write_text(json.dumps({ROW["venue"]:dict(at=t-30)} if cooled else {}))
+                order=[]
+                def calendar(name,start,deadline,**kwargs):
+                    order.append(name)
+                    return "9901",{(DAY,ROW["time"]):dict(status="NO_VACANCY",count=0)}
+                def mobile(calls):
+                    order.append(calls[-1][0])
+                    return SLOT if listed and calls[-1][0]=="23" else COMPOUND
+                with patch.object(monitor.time,"time",return_value=t), \
+                     patch.object(desktop,"query_calendar",side_effect=calendar) as query:
+                    self.scan(mobile,days=(24,23),old={KEY:ROW})
+                self.assertEqual(order[:2],["23","24"])
+                self.assertEqual(query.call_count,1)
+                if cooled:
+                    self.assertNotEqual(order[-1],ROW["venue"])
+                h=json.loads(Path("monitor_channel_health_run.json").read_text())
+                self.assertFalse(h["desktop_early_attempt"])
+                self.assertEqual(h["confirmed"],2)
+
     def test_recent_success_or_old_outage_keeps_ordinary_probe_order(self):
         os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
         for age,calendars in ((300,1),(1801,0)):

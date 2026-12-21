@@ -317,6 +317,8 @@ def build_report(health, rows, events, runs, first, desktop_totals=None):
     issues=[e for e in events if e[3] in ISSUES]
     direct=sum(r["direct"] for r in rows)
     pending=sum(r["mobile"]=="pending_removal" for r in rows)
+    unmapped=sorted({(area,venue) for _,area,venue,_ in coordinates(health.get("slot_audit",{}).get("listed",[]))
+                     if TARGETS.get(venue)!=area})
     run=health.get("run_id")
     link=f"[运行 {run}]({REPO}/actions/runs/{run})" if str(run).isdigit() else "本地回放"
     queue=len(health.get("comparison_queue",[]))
@@ -339,6 +341,9 @@ def build_report(health, rows, events, runs, first, desktop_totals=None):
         f"单日补查找回 {counts['双日缺项补查找回']} 条，消失复查找回 {counts['消失复查找回']} 条。"
         "仅统计已保存的快照及本轮结果。旧版缺少逐馆复查和回执记录，短时再现也可能是场地重新放出。","",
     ]
+    if unmapped:
+        names="、".join(f"{md(area)} {md(venue)}" for area,venue in unmapped)
+        summary += [f"手机版列出但尚未匹配电脑版补查名单的场馆有 {names}。空场提醒已保留。",""]
     if health.get("final_retries"):
         summary += [f"最后一轮手机补查 {health['final_retries']} 天，"
                     f"补齐 {health['final_retry_confirmed']} 天。",""]
@@ -391,6 +396,7 @@ def build_report(health, rows, events, runs, first, desktop_totals=None):
         details.append("")
     metrics=dict(planned=health["planned"],confirmed=health["confirmed"],venues=len(by_venue),
                  slots=len(rows),direct=direct,states=dict(states),queued=queue,pending_removals=pending,
+                 unmapped_venues=len(unmapped),
                  desktop_24h=dict(desktop_totals or {}),
                  snapshots=runs,events=dict(counts),first_jst=stamp_text(first))
     return "\n".join(summary), "\n".join(details), metrics

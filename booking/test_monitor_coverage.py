@@ -109,6 +109,20 @@ class MatrixTests(unittest.TestCase):
         self.assertTrue(all(r["mobile"]=="deferred" and not r["desktop"] for r in result[1:]))
         self.assertEqual(cov.classify("listed","QUERY_FAILED"),"有空场")
 
+    def test_unmapped_mobile_listing_is_visible_without_granting_a_desktop_identity(self):
+        unknown=[DAY,"港区","テスト競技場",NIGHT]
+        known=[DAY,"港区","稲永SC第1競技場",NIGHT]
+        h=health(listed=[unknown,known])
+        rows=cov.matrix(h,evidence(),{unknown[2]:probe()[A]},{})
+        unverified=next(r for r in rows if r["venue"]==unknown[2])
+        self.assertEqual((unverified["state"],unverified["desktop"]),("有空场",""))
+        summary,details,metrics=cov.build_report(h,rows,[],1,T)
+        self.assertEqual(metrics["unmapped_venues"],1)
+        self.assertIn(unknown[2],summary)
+        self.assertNotIn(known[2],summary)
+        self.assertIn(known[2],details)
+        self.assertNotIn(unknown[2],desktop.TARGETS)
+
     def test_conflicts_aged_resolved_and_removed_from_scope(self):
         conflict=[(DAY,NIGHT,A,"mobile_positive_desktop_zero")]
         queue=desktop.comparison_queue([],{DAY},NOW,conflict)

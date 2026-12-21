@@ -967,13 +967,17 @@ def main(*, snapshot_only=False):
     print("FAILED_DATE_PRIORITY", sorted(d.isoformat() for d in urgent), flush=True)
     deferred_pair_singles = []
     deferred_pair_pause = set()
-    # After an entry outage, move one existing check to the first useful
-    # mobile results. Do not pair it with a second, end-of-scan attempt.
+    # Move one existing check forward after an entry outage or while an
+    # unresolved slot is still missing. Never add a second end-of-scan probe.
     service = health.get("desktop_service") or {}
     last_scan = health.get("timestamp")
-    recovering = (desktop_enabled and isinstance(service,dict) and type(last_scan) is int
-                  and 0 <= now.timestamp()-last_scan <= 1800 and not service.get("calendars")
+    recent = desktop_enabled and type(last_scan) is int and 0 <= now.timestamp()-last_scan <= 1800
+    recovering = (recent and isinstance(service,dict) and not service.get("calendars")
                   and (service.get("entry_503") or service.get("entry_timeouts") or service.get("paused")))
+    followup_days = {v["date"] for v in followups}
+    if isinstance(health.get("pending_removal_dates"), list):
+        followup_days.update(d for d in health["pending_removal_dates"] if isinstance(d,str))
+    try_early = recovering or (recent and bool(followup_days & offered_days))
     early_attempt = False
     planned_days = {d.isoformat() for d in dates}
     def desktop_priorities(missing_rows):
@@ -988,20 +992,26 @@ def main(*, snapshot_only=False):
         if not budget_left(25):
             print("Scan budget reached; deferring untouched dates", flush=True)
             break
-        if (recovering and not early_attempt and day != now.date() and day not in urgent
+        if (try_early and not early_attempt and day != now.date() and day not in urgent
                 and verified_dates and desktop_date_session is None and not http_streak and not browser_streak
                 and budget_left(SCAN_BUDGET_SECONDS-120)):
             ranks = desktop_priorities({k:v for k,v in previous.items() if v["date"] in verified_dates})
             early_days = verified_dates & (compound_dates | priority | {d for _,d in ranks})
+            if not recovering:
+                # Only move a confirmed mobile date with an outstanding
+                # comparison or missing slot. A relisted slot needs no probe.
+                try_early = False
+                early_days &= followup_days & {d for (_,d),rank in ranks.items() if rank == 0}
             if early_days and not service_pause_until(load_desktop_state(),time.time()):
-                recovering = False
+                try_early = False
                 early_attempt = True
                 try:
                     desktop_info = desktop_probe(early_days,previous,now.date(),deadline-10,
                         allowed_days=planned_days,priority=ranks,max_probes=1,
+                        priority_only=not recovering,
                         shared_browser=getattr(browser_session,"browser",None))
                     early_attempt = bool((desktop_info or {}).get("probes"))
-                    print("DESKTOP_EARLY_RECOVERY",sorted(early_days),
+                    print("DESKTOP_EARLY_RECOVERY" if recovering else "DESKTOP_EARLY_RECHECK",sorted(early_days),
                           (desktop_info or {}).get("state","NO_TARGET"),flush=True)
                 except Exception as exc:
                     print("DESKTOP_EARLY_RECOVERY_FAILED",type(exc).__name__,flush=True)

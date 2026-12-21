@@ -31,7 +31,7 @@ SERVICE_PAUSE_SECONDS = 300
 TRANSIENT_HTTP = {502,503,504}
 STOP_HTTP = TRANSIENT_HTTP | {403,429}
 SHOWA = ("昭和SC第1競技場", "昭和SC第2競技場")
-# Names and areas from the existing verified public venue catalog. IDs are
+# Names and areas from the public catalog or observed vacancy rows. IDs are
 # deliberately absent and must be selected from the live official menu.
 TARGETS = {
     "東SC第1競技場": "東区",
@@ -43,6 +43,8 @@ TARGETS = {
     "瑞穂アリーナ第1競技場": "瑞穂区",
     "天白SC第1競技場": "天白区",
     "天白SC第2競技場": "天白区",
+    # Public sps04002 result for Jan 6, 18–21, in run 50783341663.
+    "稲永SC第1競技場": "港区",
 }
 # Extend coverage using historical names only; live menu still validates IDs.
 def extend_targets():
@@ -503,7 +505,7 @@ def summarize(cells, selected, window):
     return by_day
 
 def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=None, max_probes=3,
-        shared_browser=None):
+        shared_browser=None, priority_only=False):
     now = int(time.time())
     # Mobile policy controls the allowable dates (including annual closures and
     # actual month selector). Never expand outside that policy.
@@ -526,6 +528,10 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=Non
         if not target:
             break
         venue,start,window = target
+        # During an early recheck, keep the ordinary rotation for after the
+        # mobile sweep if all unresolved venues are still cooling down.
+        if priority_only and not any((priority or {}).get((norm(venue),d)) == 0 for d in window):
+            break
         # Cache all verified cells returned within the actual policy-approved 14-day
         # window, not just the subset that happened to be ambiguous this run.
         full_window={d for d in allowed if _date_key(d) and start<=dt.date.fromisoformat(d)<start+dt.timedelta(days=14)}
