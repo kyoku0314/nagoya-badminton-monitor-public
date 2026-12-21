@@ -11912,28 +11912,199 @@
     "state": "EVIDENCE"
   },
   "露橋SC競技場": {
-    "at": 1797769948,
+    "at": 1797826863,
+    "calendar": {
+      "2026-12-22": {
+        "09:00-12:00": {
+          "at": 1797826863,
+          "count": 4,
+          "status": "AVAILABLE"
+        },
+        "12:00-15:00": {
+          "at": 1797826863,
+          "count": 4,
+          "status": "AVAILABLE"
+        },
+        "15:00-18:00": {
+          "at": 1797826863,
+          "count": 4,
+          "status": "AVAILABLE"
+        },
+        "18:00-21:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-23": {
+        "09:00-12:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797826863,
+          "count": 2,
+          "status": "AVAILABLE"
+        },
+        "15:00-18:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-24": {
+        "09:00-12:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-25": {
+        "09:00-12:00": {
+          "at": 1797826863,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "12:00-15:00": {
+          "at": 1797826863,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "15:00-18:00": {
+          "at": 1797826863,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "18:00-21:00": {
+          "at": 1797826863,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        }
+      },
+      "2026-12-26": {
+        "09:00-12:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-27": {
+        "09:00-12:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-28": {
+        "09:00-12:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2027-01-04": {
+        "09:00-12:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797826863,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      }
+    },
     "diagnostic": {
-      "elapsed_ms": 3653,
+      "cells": 52,
+      "elapsed_ms": 1748,
       "entry_attempts": [
         {
-          "elapsed_ms": 556,
-          "http": 503,
-          "wait_seconds": 2
-        },
-        {
-          "elapsed_ms": 554,
-          "http": 503
+          "elapsed_ms": 896,
+          "http": 200
         }
       ],
-      "http": 503,
-      "pause_until": 1797770253,
-      "reason": "unexpected_response",
-      "stage": "entry"
+      "http": 200,
+      "stage": "complete"
     },
-    "error": "RuntimeError",
-    "failures": 1,
-    "start": "2027-01-08",
-    "state": "QUERY_FAILED"
+    "failures": 0,
+    "start": "2026-12-22",
+    "state": "EVIDENCE"
   }
 }
