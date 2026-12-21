@@ -1,27 +1,26 @@
 {
   "NGKスポーツ第2競技場": {
-    "at": 1797765343,
+    "at": 1797821268,
     "diagnostic": {
-      "elapsed_ms": 3641,
+      "elapsed_ms": 22034,
       "entry_attempts": [
         {
-          "elapsed_ms": 555,
+          "elapsed_ms": 563,
           "http": 503,
           "wait_seconds": 2
         },
         {
-          "elapsed_ms": 554,
-          "http": 503
+          "elapsed_ms": 18957,
+          "timeout": true
         }
       ],
-      "http": 503,
-      "pause_until": 1797765648,
-      "reason": "unexpected_response",
+      "pause_until": 1797821591,
+      "reason": "timeout",
       "stage": "entry"
     },
-    "error": "RuntimeError",
+    "error": "TimeoutError",
     "failures": 2,
-    "start": "2027-02-19",
+    "start": "2027-02-11",
     "state": "QUERY_FAILED"
   },
   "中SC第1競技場": {
