@@ -11078,7 +11078,7 @@
     "state": "QUERY_FAILED"
   },
   "枇杷島SC第1競技場": {
-    "at": 1797835683,
+    "at": 1797848252,
     "calendar": {
       "2026-12-20": {
         "09:00-12:00": {
@@ -11588,7 +11588,7 @@
       }
     },
     "diagnostic": {
-      "elapsed_ms": 13089,
+      "elapsed_ms": 22040,
       "entry_attempts": [
         {
           "elapsed_ms": 10002,
@@ -11596,18 +11596,17 @@
           "wait_seconds": 2
         },
         {
-          "elapsed_ms": 542,
-          "http": 503
+          "elapsed_ms": 9368,
+          "timeout": true
         }
       ],
-      "http": 503,
-      "pause_until": 1797835997,
-      "reason": "unexpected_response",
+      "pause_until": 1797848575,
+      "reason": "timeout",
       "stage": "entry"
     },
-    "error": "RuntimeError",
+    "error": "TimeoutError",
     "failures": 0,
-    "start": "2027-01-04",
+    "start": "2026-12-23",
     "state": "QUERY_FAILED"
   },
   "瑞穂アリーナ第1競技場": {
