@@ -1564,7 +1564,7 @@
     "state": "EVIDENCE"
   },
   "千種SC第1競技場": {
-    "at": 1797856651,
+    "at": 1797859363,
     "calendar": {
       "2026-12-20": {
         "09:00-12:00": {
@@ -2382,25 +2382,26 @@
       }
     },
     "diagnostic": {
-      "cells": 52,
-      "elapsed_ms": 14226,
+      "elapsed_ms": 22040,
       "entry_attempts": [
         {
-          "elapsed_ms": 10002,
+          "elapsed_ms": 10004,
           "timeout": true,
           "wait_seconds": 2
         },
         {
-          "elapsed_ms": 808,
-          "http": 200
+          "elapsed_ms": 9378,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1797859686,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
     "start": "2026-12-21",
-    "state": "EVIDENCE"
+    "state": "QUERY_FAILED"
   },
   "名東SC第1競技場": {
     "at": 1797840976,
