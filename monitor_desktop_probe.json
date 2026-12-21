@@ -10876,15 +10876,26 @@
     "state": "QUERY_FAILED"
   },
   "瑞穂アリーナ第2競技場": {
-    "at": 1797764108,
+    "at": 1797818454,
     "diagnostic": {
-      "elapsed_ms": 1100,
-      "http": 503,
-      "reason": "unexpected_response",
+      "elapsed_ms": 22036,
+      "entry_attempts": [
+        {
+          "elapsed_ms": 10002,
+          "timeout": true,
+          "wait_seconds": 2
+        },
+        {
+          "elapsed_ms": 9455,
+          "timeout": true
+        }
+      ],
+      "pause_until": 1797818777,
+      "reason": "timeout",
       "stage": "entry"
     },
-    "error": "RuntimeError",
-    "failures": 3,
+    "error": "TimeoutError",
+    "failures": 0,
     "start": "2027-02-11",
     "state": "QUERY_FAILED"
   },
