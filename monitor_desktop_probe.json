@@ -12684,7 +12684,7 @@
     "state": "EVIDENCE"
   },
   "露橋SC競技場": {
-    "at": 1797826863,
+    "at": 1797851543,
     "calendar": {
       "2026-12-22": {
         "09:00-12:00": {
@@ -12864,19 +12864,26 @@
       }
     },
     "diagnostic": {
-      "cells": 52,
-      "elapsed_ms": 1748,
+      "elapsed_ms": 13037,
       "entry_attempts": [
         {
-          "elapsed_ms": 896,
-          "http": 200
+          "elapsed_ms": 10003,
+          "timeout": true,
+          "wait_seconds": 2
+        },
+        {
+          "elapsed_ms": 390,
+          "http": 503
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "http": 503,
+      "pause_until": 1797851857,
+      "reason": "unexpected_response",
+      "stage": "entry"
     },
+    "error": "RuntimeError",
     "failures": 0,
-    "start": "2026-12-22",
-    "state": "EVIDENCE"
+    "start": "2027-02-11",
+    "state": "QUERY_FAILED"
   }
 }
