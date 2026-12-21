@@ -66,6 +66,8 @@ class Offline(unittest.TestCase):
             Path("seen.json").write_text(json.dumps(old))
         calls = []
         def fetch(opener, path, fields=None):
+            if path == monitor.browser_fallback.HOME:
+                return "<html></html>"
             if path == "sps04001":
                 radio = ('<input type="radio" name="joken" value="1">'
                          '<input type="radio" name="joken" value="2">') if pair else ""
@@ -233,6 +235,80 @@ class Offline(unittest.TestCase):
         self.assertEqual(h["comparison_queue"][0]["venue"],ROW["venue"])
         self.assertEqual(h["slot_audit"]["pending"],[list(ROW.values())])
 
+    def test_same_run_zero_resolves_only_exact_pending_slot_and_reopening_alerts(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        stamp=int(Clock.now(JST).timestamp())
+        night=dict(date="2026-12-27",area="守山区",venue="守山SC第2競技場",time=ROW["time"])
+        morning=dict(night,time="09:00-12:00")
+        other=dict(night,venue="守山SC第1競技場")
+        old={"|".join(r.values()):r for r in (night,morning,other)}
+        key="|".join(night.values())
+        desktop.STATE.write_text(json.dumps({other["venue"]:dict(at=stamp-60)}))
+        queue=[dict(date=r["date"],venue=r["venue"],time=r["time"],at=stamp-600)
+               for r in (night,morning)]
+        Path("monitor_channel_health.json").write_text(json.dumps({"comparison_queue":queue}))
+        cells={(night["date"],night["time"]):dict(status="NO_VACANCY",count=0)}
+        with patch.object(monitor.time,"time",return_value=stamp), \
+             patch.object(desktop,"query_calendar",return_value=("9901",cells)) as get:
+            self.assertEqual(len(self.scan(lambda _:COMPOUND,days=(27,),old=old)),2)
+        self.assertEqual(get.call_count,1)
+        self.assertEqual(get.call_args.args[0],night["venue"])
+        report=json.loads(self.open.call_args.args[0].data)
+        self.assertIn("已消失 1 条｜消失待复核 2 条",report["content"])
+        self.assertIn("电脑版确认 0 面",report["embeds"][0]["description"])
+        self.assertEqual(json.loads(Path("seen.json").read_text()),{k:v for k,v in old.items() if k!=key})
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertEqual(h["comparison_queue"],[queue[1]])
+        self.assertEqual(h["slot_audit"]["desktop_zero_removals"],[list(night.values())])
+        self.assertEqual(h["slot_audit"]["removed"],[list(night.values())])
+        self.assertEqual(h["pending_removal_dates"],[night["date"]])
+        self.assertEqual(h["compound_dates"],[night["date"]])
+        # A later listing must trigger a fresh preview, exactly once.
+        listing=SLOT.replace("23日","27日").replace(ROW["area"],night["area"]).replace(ROW["venue"],night["venue"])
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="NO"
+        self.open.reset_mock()
+        self.scan(lambda _:listing,days=(27,))
+        self.assertEqual([c.args[0].method for c in self.open.call_args_list],["POST","PATCH"])
+        self.assertIn("新增空场 1 条",json.loads(self.open.call_args_list[0].args[0].data)["content"])
+
+    def test_unproven_zero_or_incomplete_mobile_recheck_cannot_clear_history(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        t=int(Clock.now(JST).timestamp())
+        zero=dict(status="NO_VACANCY",count=0)
+        def probe(cell=zero, **kw):
+            return dict({"venue":ROW["venue"],"at":t,"state":"EVIDENCE",
+                         "dates":{DAY:{ROW["time"]:cell}}},**kw)
+        desktop.STATE.write_text(json.dumps({ROW["venue"]:probe(at=t-1)}))
+        for p in (None,probe(at=t-1),probe(at=t+1),probe(at=None),probe(state="QUERY_FAILED"),
+                  probe(dict(zero,count=False)),probe(dict(zero,count=1)),
+                  probe(dict(status="UNAVAILABLE_MARK",count=None)),probe(dict(status="UNPUBLISHED",count=None)),
+                  probe(venue="東SC第1競技場"),probe(dates={DAY:{"09:00-12:00":zero}})):
+            with self.subTest(probe=p), patch.object(desktop,"run",return_value=p):
+                self.scan(lambda _:COMPOUND,old={KEY:ROW})
+                self.assertEqual(json.loads(Path("seen.json").read_text()),{KEY:ROW})
+        for second in (EMPTY+"<a>次へ</a>","<p>空き照会可能期間外です。</p>",SLOT):
+            with self.subTest(second=second), patch.object(desktop,"run",return_value=probe()):
+                self.scan(lambda calls:COMPOUND if len(calls)==1 else second,old={KEY:ROW})
+                self.assertIn(KEY,json.loads(Path("seen.json").read_text()))
+        wrong=dict(ROW,area="西区")
+        with patch.object(desktop,"run",return_value=probe()):
+            self.scan(lambda _:COMPOUND,old={"wrong":wrong})
+            self.assertEqual(json.loads(Path("seen.json").read_text()),{"wrong":wrong})
+
+    def test_zero_does_not_retire_seen_before_discord_receipt(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        t=int(Clock.now(JST).timestamp())
+        cells={DAY:{ROW["time"]:dict(status="NO_VACANCY",count=0)}}
+        desk=dict(at=t,venue=ROW["venue"],state="EVIDENCE",dates=cells)
+        with patch.object(desktop,"run",return_value=desk), patch.object(monitor,"send_discord",return_value=False):
+            with self.assertRaisesRegex(RuntimeError,"delivery failed"):
+                self.scan(lambda _:COMPOUND,old={KEY:ROW})
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertFalse(h["slot_audit"]["report_sent"])
+        self.assertEqual(h["slot_audit"]["desktop_zero_removals"],[list(ROW.values())])
+        self.assertEqual(json.loads(Path("seen.json").read_text()),{KEY:ROW})
+        self.assertFalse(Path("snapshot_ready_run.json").exists())
+
     def test_healthy_date_sweep_still_checks_compound_evidence(self):
         os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
         with patch.object(desktop,"run",return_value=None) as probe:
@@ -294,6 +370,36 @@ class Offline(unittest.TestCase):
         self.assertFalse(health["retry_dates"])
         self.assertGreaterEqual(health["recovery_wait_seconds"],monitor.channel_cooldown(2))
         self.assertTrue(health["slot_audit"]["report_sent"])
+
+    def test_last_retry_waits_for_cooldown_once_only_when_budget_allows(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        self.browser.side_effect=None
+        self.browser.return_value.query.side_effect=TimeoutError()
+        for budget,recovers in ((660,True),(660,False),(60,True)):
+            with self.subTest(budget=budget,recovers=recovers):
+                monitor.FAILED_STATE.write_text("[]")
+                elapsed=[0.]
+                def advance(seconds):
+                    elapsed[0]+=seconds
+                def respond(calls):
+                    if calls[-1][0]=="23":
+                        return EMPTY
+                    if recovers and elapsed[0]>=monitor.channel_cooldown(2):
+                        return EMPTY
+                    raise TimeoutError()
+                with patch.object(monitor,"SCAN_BUDGET_SECONDS",budget), \
+                     patch.object(monitor.time,"monotonic",side_effect=lambda:100+elapsed[0]), \
+                     patch.object(monitor.time,"sleep",side_effect=advance), \
+                     patch.object(desktop,"run",return_value=None):
+                    calls=self.scan(respond,days=(23,24))
+                h=json.loads(Path("monitor_channel_health_run.json").read_text())
+                waited=budget==660
+                self.assertEqual([c[0] for c in calls],["23","24","24"]+(["24"] if waited else []))
+                self.assertEqual(h["confirmed"],2 if waited and recovers else 1)
+                self.assertEqual(h["retry_dates"],[] if waited and recovers else ["2026-12-24"])
+                self.assertEqual(h["final_retry_confirmed"],int(waited and recovers))
+                self.assertGreaterEqual(elapsed[0],30 if waited else 0)
+                self.assertLess(elapsed[0],31 if waited else 1)
 
     def test_move_one_desktop_probe_after_priority_before_regular_dates(self):
         os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"

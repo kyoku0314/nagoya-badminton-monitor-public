@@ -78,6 +78,28 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(cov.classify("not_listed","UNAVAILABLE_MARK"),"待复核")
         self.assertEqual(cov.classify("outside_range",""),"范围外")
 
+    def test_unresolved_slot_does_not_hide_other_slots_on_same_day(self):
+        h=health(pending=[ROW])
+        h["compound_dates"]=[DAY]
+        rows=cov.matrix(h,evidence("pending_removal"),{},{},{A:AREA,B:AREA})
+        a,b=sorted(rows,key=lambda row:row["venue"])
+        self.assertEqual((cov.cell_code(a),cov.cell_code(b)),("!","合"))
+        self.assertFalse(a["direct"] or b["direct"])
+        summary,details,_=cov.build_report(h,rows,[],1,T)
+        self.assertIn("消失待复核 1",summary)
+        self.assertIn(f"|{AREA} {A}|待复核|消失待复核|未实测|",details)
+
+    def test_zero_resolution_is_a_single_acknowledged_transition(self):
+        h=health()
+        h["slot_audit"]["desktop_zero_removals"]=[ROW]
+        for sent in (True,False):
+            h["slot_audit"]["report_sent"]=sent
+            events=cov.timeline([(T-60,"1",{},SEEN),(T,"2",h,{} if sent else SEEN)],T)[0]
+            removed=[e for e in events if e[3]=="不再显示"]
+            self.assertEqual(len(removed),int(sent))
+            if sent:
+                self.assertIn("电脑版确认 0 面",removed[0][-1])
+
     def test_failure_limited_to_window_and_deferred_is_visible(self):
         h=health(days=2)
         h["deferred_dates"]=[HOLIDAY]

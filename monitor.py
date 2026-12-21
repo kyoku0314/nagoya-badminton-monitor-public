@@ -401,7 +401,8 @@ def coverage_gaps(dates, attempted, responded, verified, outside, partial):
 def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_info,
                           now, available_end, elapsed, excluded_count,
                           unavailable_month_count, discord_user_id="", *,
-                          gaps=None, interval=None, compound_dates=(), pending_removals=None):
+                          gaps=None, interval=None, compound_dates=(), pending_removals=None,
+                          desktop_zero_removals=()):
     """Compact, month-exclusive Discord messages. No historical vacancy is
     promoted to a current result, and desktop evidence stays supplemental."""
     from monitor_desktop import TARGETS, relevant_slots
@@ -535,9 +536,10 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         for v in sorted(pending_removals.values(), key=lambda r: (r["date"],r["time"],r["venue"])):
             if v["date"][:7] == month:
                 blocks.append(f"🔎 消失待复核 · {v['date'][5:]} {hours_label(v['time'])} · {venue(v)}")
-        for v in sorted(removed.values(), key=lambda r: (r["date"],r["time"],r["venue"])):
+        for key,v in sorted(removed.items(), key=lambda item: (item[1]["date"],item[1]["time"],item[1]["venue"])):
             if v["date"][:7] == month:
-                blocks.append(f"已消失 · {v['date'][5:]} {hours_label(v['time'])} · {venue(v)}")
+                source = "（电脑版确认 0 面）" if key in desktop_zero_removals else ""
+                blocks.append(f"已消失 · {v['date'][5:]} {hours_label(v['time'])} · {venue(v)}{source}")
         if coverage["planned"] == 0 and unavailable_month_count:
             blocks = ["官网未提供该月查询选项。"]
         description += "\n\n" + "\n\n".join(blocks)
@@ -688,7 +690,8 @@ def main(*, snapshot_only=False):
     for field in ("deferred_dates", "pending_removal_dates"):
         if isinstance(health.get(field), list):
             priority.update(k for k in health[field] if isinstance(k, str))
-    from monitor_desktop import (comparison_queue, run as desktop_probe, norm, relevant_slots,
+    from monitor_desktop import (TARGETS, _valid_cell, current_probe, comparison_queue,
+                                 run as desktop_probe, norm, relevant_slots,
                                  probe_summary, service_pause_until, load_state as load_desktop_state)
     offered_days = {d.isoformat() for d in query_days(now) if d.month in first.months}
     single_first = single_first_dates(health, offered_days, now)
@@ -1215,25 +1218,31 @@ def main(*, snapshot_only=False):
     def retry_order(d):
         k = d.isoformat()
         return (k in attempted, d not in urgent, successes.get(k, 0), d)
+
+    def wait_for_retry(day, reserve, *, allow_pause=True):
+        """Respect channel backoffs and leave time to finish the scan."""
+        nonlocal circuit_pauses, circuit_wait_seconds
+        earliest = min(http_until, browser_until, desktop_date_until)
+        pause = earliest - time.monotonic()
+        if pause <= 0:
+            return True
+        if (not allow_pause or circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES
+                or not budget_left(pause+BROWSER_QUERY_SECONDS+reserve)):
+            print("FINAL_RECOVERY_WAIT_BUDGET_STOP", circuit_wait_seconds, flush=True)
+            return False
+        circuit_pauses += 1
+        circuit_wait_seconds += int(pause+1.05)
+        print("FINAL_RESPONSE_RECOVERY_WAIT",day,round(pause,1),flush=True)
+        time.sleep(pause+0.05)
+        return time.monotonic() >= earliest
+
     unresolved = sorted((d for d in dates if d.isoformat() not in responded), key=retry_order)
     retried = 0
     retry_success = 0
     untouched_count = sum(d.isoformat() not in attempted for d in unresolved)
     for day in unresolved[:untouched_count + MAX_FINAL_RETRIES]:
-        if not budget_left(35):
+        if not budget_left(35) or not wait_for_retry(day, 10):
             break
-        pause = max(0, min(http_until, browser_until, desktop_date_until)-time.monotonic())
-        if pause:
-            if (circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES
-                    or not budget_left(pause+BROWSER_QUERY_SECONDS+10)):
-                print("FINAL_RECOVERY_WAIT_BUDGET_STOP", circuit_wait_seconds, flush=True)
-                break
-            circuit_pauses += 1
-            circuit_wait_seconds += int(pause+1.05)
-            print("FINAL_RESPONSE_RECOVERY_WAIT",day,round(pause,1),flush=True)
-            time.sleep(pause+0.05)
-            if time.monotonic() < min(http_until, browser_until, desktop_date_until):
-                break
         retried += 1
         result = query(day)
         record(day, result)
@@ -1284,14 +1293,22 @@ def main(*, snapshot_only=False):
         else:
             record(day,result)
 
-    if desktop_enabled and any(d.isoformat() not in responded for d in dates):
+    # One final wait if both mobile channels are cooling down. Do not
+    # restart the wait on another outage or retry a date that responded.
+    final_retries = final_retry_confirmed = 0
+    if not snapshot_only and any(d.isoformat() not in responded for d in dates):
         first_retries = set(unresolved[:retried])
+        before_final = circuit_pauses
+        reserve = 40 if desktop_enabled and not early_attempt else 10
         for day in sorted((d for d in dates if d.isoformat() not in responded),
                           key=lambda d:(d in first_retries, retry_order(d)))[:MAX_FINAL_RETRIES]:
-            if not budget_left(30) or time.monotonic()<min(http_until,browser_until):
+            if (not budget_left(30) or not wait_for_retry(day, reserve,
+                    allow_pause=circuit_pauses == before_final)):
                 break
             print("MOBILE_FINAL_RESPONSE_RETRY",day,flush=True)
-            record(day,query(day))
+            final_retries += 1
+            if record(day,query(day)):
+                final_retry_confirmed += 1
 
     # One fresh single-date check per affected date, never per court. A failed
     # or compound check must not overwrite the primary observation or remove a slot.
@@ -1358,17 +1375,20 @@ def main(*, snapshot_only=False):
     all_conflicts=[]
     agreed = set()
     desktop_positive = set()
+    desktop_zeros = {}
     mobile_keys = {(v["date"],norm(v["venue"]),v["time"]) for v in found.values()}
     for probe in (desktop_info or {}).get("probes",[desktop_info] if desktop_info else []):
         if probe.get("state") != "EVIDENCE":
             continue
         desktop_venue = norm(probe["venue"])
+        current = current_probe(probe, int(now.timestamp()), finished.timestamp())
         conflicts = []
         for day, slots in probe.get("comparison_dates",probe.get("dates",{})).items():
             if day not in verified_dates:
                 continue
             for slot, cell in slots.items():
-                if slot not in relevant_slots(dt.date.fromisoformat(day)) or not slot_active(day, slot, finished):
+                if (slot not in relevant_slots(dt.date.fromisoformat(day))
+                        or not slot_active(day, slot, finished) or not _valid_cell(cell)):
                     continue
                 present = (day,desktop_venue,slot) in mobile_keys
                 if present and cell["status"] == "NO_VACANCY":
@@ -1377,18 +1397,36 @@ def main(*, snapshot_only=False):
                     conflicts.append((day,slot,probe["venue"],"desktop_positive_mobile_not_listed"))
                     desktop_positive.add((day,desktop_venue,slot))
                     probe.setdefault("dates",{}).setdefault(day,{})[slot] = cell
-                elif ((present and cell["status"] == "AVAILABLE") or
-                      (not present and cell["status"] == "NO_VACANCY" and day not in compound_dates)):
+                elif present and cell["status"] == "AVAILABLE":
                     agreed.add((day,probe["venue"],slot))
+                elif cell["status"] == "NO_VACANCY" and current and probe["venue"] in TARGETS:
+                    area = norm(TARGETS[probe["venue"]])
+                    desktop_zeros[day,area,desktop_venue,slot] = probe["venue"]
+                    if day not in compound_dates:
+                        agreed.add((day,probe["venue"],slot))
         if conflicts:
             print("PUBLIC_SOURCE_DISCREPANCIES",json.dumps({"venue":probe["venue"],"items":conflicts},ensure_ascii=False),flush=True)
             all_conflicts.extend(conflicts)
     if desktop_info:
         desktop_info["comparison_conflicts"] = all_conflicts
+    # A compound mobile recheck cannot settle a disappearance by itself.
+    # Only the matching current calendar cell can resolve that one slot.
+    # Failed, deferred or partial rechecks always keep the prior notification.
+    pending_removals, desktop_zero_removals = {}, {}
+    for key, row in missing.items():
+        if key not in previous or key in found:
+            continue
+        day, venue, slot = row["date"], norm(row["venue"]), row["time"]
+        check = rechecks.get(day)
+        confirmed_venue = desktop_zeros.get((day,norm(row["area"]),venue,slot))
+        if (day,venue,slot) in desktop_positive:
+            pending_removals[key] = row
+        elif check == "compound" and confirmed_venue:
+            desktop_zero_removals[key] = row
+            agreed.add((day,confirmed_venue,slot))
+        elif check != "checked":
+            pending_removals[key] = row
     followups = comparison_queue(followups, offered_days, finished, all_conflicts, agreed)
-    pending_removals = {k:v for k,v in missing.items() if k in previous and k not in found
-                        and (rechecks.get(v["date"]) != "checked" or
-                             (v["date"],norm(v["venue"]),v["time"]) in desktop_positive)}
     pending_days = sorted({v["date"] for v in pending_removals.values()})
     for key in compound_dates:
         if diagnostics[key]["reason"] == "confirmed_empty" and rechecks.get(key) != "checked":
@@ -1492,6 +1530,7 @@ def main(*, snapshot_only=False):
         audit = {
             "listed": coordinates(found.values()),
             "pending": coordinates(pending_removals.values()),
+            "desktop_zero_removals": coordinates(desktop_zero_removals.values()),
             "recovered": coordinates(v for k,v in found.items() if k in missing),
             "pair_recovered": coordinates(v for v in found.values() if v["date"] in pair_recovered_days),
             "new": coordinates(new.values()), "removed": coordinates(removed.values()),
@@ -1514,6 +1553,7 @@ def main(*, snapshot_only=False):
             "browser_errors": browser_errors, "browser_recovered": browser_recovered,
             "refresh_errors": refresh_errors, "direct_refreshes": direct_refreshes,
             "recovery_wait_seconds": circuit_wait_seconds,
+            "final_retries": final_retries, "final_retry_confirmed": final_retry_confirmed,
             "pair_browser_attempts": pair_browser_attempts,
             "pair_efficiency": pair_efficiency,
             "submit_attempts": submit_stats,
@@ -1527,6 +1567,7 @@ def main(*, snapshot_only=False):
         "http_errors":http_errors,"browser_recovered":browser_recovered,
         "browser_errors":browser_errors,"refresh_errors":refresh_errors,
         "retry_success":retry_success,"retried":retried,
+        "final_retries":final_retries,"final_retry_confirmed":final_retry_confirmed,
         "alternate_confirmed":alternate_confirmed,"wide_probes":probes,
         "failed_dates":failed_dates,"removed":list(removed.values()),
         "excluded_count":excluded_count,"unavailable_month_count":unavailable_month_count,
@@ -1538,7 +1579,8 @@ def main(*, snapshot_only=False):
     reports=build_monthly_reports(monthly,found,new,removed,diagnostics,desktop_info,
         dt.datetime.now(JST),query_end(now),elapsed,excluded_count,
         unavailable_month_count,discord_user_id, gaps=gaps, interval=interval,
-        compound_dates=compound_dates, pending_removals=pending_removals)
+        compound_dates=compound_dates, pending_removals=pending_removals,
+        desktop_zero_removals=desktop_zero_removals)
     report_sent = bool(reports)
     for report in reports:
         if not (updates.finish(report) if updates else send_discord(report, "monthly monitoring report")):

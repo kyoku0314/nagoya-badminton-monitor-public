@@ -151,6 +151,11 @@ def _date_key(value):
 def _valid_stamp(value, now, ttl):
     return type(value) in (int,float) and 0 <= now-value <= ttl
 
+def current_probe(probe, started_at, finished_at):
+    """Only a probe from this scan can corroborate a current slot."""
+    return (_valid_stamp(probe.get("at"), finished_at, CACHE_TTL_SECONDS)
+            and probe["at"] >= started_at)
+
 def _observations(info, now):
     """Read version-1 latest window and version-2 per-slot history safely."""
     result={}
@@ -491,7 +496,7 @@ def summarize(cells, selected, window):
             if not exact or len({f["kyocd"] for f in exact}) != 1 or type(count) is not int or count <= 0:
                 continue
             by_day.setdefault(day,{})[slot] = {"status":"AVAILABLE","count":count}
-        elif status == "NO_VACANCY" and count == 0:
+        elif status == "NO_VACANCY" and _valid_cell(item):
             by_day.setdefault(day,{})[slot] = {"status":"NO_VACANCY","count":0}
         elif status in ("UNPUBLISHED","UNAVAILABLE_MARK"):
             by_day.setdefault(day,{})[slot] = {"status":status,"count":None}

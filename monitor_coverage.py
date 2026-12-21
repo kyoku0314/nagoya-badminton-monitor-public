@@ -11,8 +11,8 @@ from datetime import date, datetime
 from itertools import chain
 from pathlib import Path
 
-from monitor_desktop import (TARGETS, SHOWA, CACHE_TTL_SECONDS, norm, relevant_slots,
-                             _observations, _valid_cell, _valid_stamp)
+from monitor_desktop import (TARGETS, SHOWA, current_probe, norm, relevant_slots,
+                             _observations, _valid_cell)
 from site_calendar import JST, is_holiday
 
 WEEK = 7 * 86400
@@ -53,7 +53,7 @@ def coordinates(rows):
             yield day, norm(area), norm(venue), slot
 
 
-def mobile_status(key, listed, pending, evidence):
+def mobile_status(key, listed, pending, evidence, compound_dates=()):
     if key in listed:
         return "listed"
     if key in pending:
@@ -65,7 +65,8 @@ def mobile_status(key, listed, pending, evidence):
     if reason in ("confirmed_matching","confirmed_empty"):
         return "not_listed"
     if reason == "pending_removal":
-        return "ambiguous"
+        # The date-level flag concerns only the exact slots in pending.
+        return "compound_empty" if key[0] in compound_dates else "not_listed"
     return reason if reason in MOBILE else "ambiguous"
 
 
@@ -95,6 +96,7 @@ def matrix(health, evidence, probes, cache, targets=TARGETS):
     audit = health["slot_audit"]
     listed = set(coordinates(audit["listed"]))
     pending = set(coordinates(audit["pending"]))
+    compound_dates = set(health.get("compound_dates",[]))
     days = sorted(set(evidence) | set(health["deferred_dates"]))
     if len(days) != health["planned"]:
         raise ValueError("Date plan and run evidence disagree")
@@ -109,15 +111,14 @@ def matrix(health, evidence, probes, cache, targets=TARGETS):
         known = targets.get(venue)==area
         historical = _observations(cache.get(venue,{}),stamp) if known else {}
         probe = probes.get(venue,{}) if known else {}
-        current = (_valid_stamp(probe.get("at"), stamp, CACHE_TTL_SECONDS)
-                   and probe["at"] >= health["started_at"])
+        current = current_probe(probe,health["started_at"],stamp)
         for d in days:
             day = date.fromisoformat(d)
             for slot in sorted(relevant_slots(day) | extra[d,area,venue]):
                 if day<now.date() or (day==now.date() and slot[-5:]<=now.strftime("%H:%M")):
                     continue
                 key = d,area,venue,slot
-                mobile = mobile_status(key,listed,pending,evidence)
+                mobile = mobile_status(key,listed,pending,evidence,compound_dates)
                 desk, count, checked = "", None, None
                 cell = probe.get("dates",{}).get(d,{}).get(slot)
                 if current and probe.get("state")=="EVIDENCE" and _valid_cell(cell):
@@ -212,11 +213,12 @@ def timeline(history, stamp, desktop_totals=None):
         # Diff only acknowledged snapshots. A retained pending slot is not
         # considered a fresh sighting. Ignore natural expiry and day rollovers.
         if before is not None:
+            zero_removals = set(coordinates((audit or {}).get("desktop_zero_removals",[])))
             for key in sorted(before - snapshot):
                 if key[0]+" "+key[-1][-5:] <= local(t).strftime("%Y-%m-%d %H:%M"):
                     continue
                 removed_at[key]=t
-                emit("不再显示",key,"通知快照")
+                emit("不再显示",key,"手机复查合并提示，电脑版确认 0 面" if key in zero_removals else "通知快照")
             for key in sorted(snapshot - before):
                 if key[0]+" "+key[-1][-5:] <= local(t).strftime("%Y-%m-%d %H:%M"):
                     continue
@@ -273,7 +275,7 @@ def export(rows,events):
 def cell_code(row):
     if row["state"]!="待复核":
         return CODES[row["state"]]
-    if row["direct"]:
+    if row["direct"] or row["mobile"]=="pending_removal":
         return "!"
     if not row["desktop"]:
         return {"compound_empty":"合","not_listed":"·"}.get(row["mobile"],"?")
@@ -311,10 +313,10 @@ def build_report(health, rows, events, runs, first, desktop_totals=None):
     for r in rows:
         by_venue[r["area"],r["venue"]][r["day"]].append(r)
     states=Counter(r["state"] for r in rows)
-    codes=Counter(map(cell_code,rows))
     counts=Counter(e[3] for e in events)
     issues=[e for e in events if e[3] in ISSUES]
     direct=sum(r["direct"] for r in rows)
+    pending=sum(r["mobile"]=="pending_removal" for r in rows)
     run=health.get("run_id")
     link=f"[运行 {run}]({REPO}/actions/runs/{run})" if str(run).isdigit() else "本地回放"
     queue=len(health.get("comparison_queue",[]))
@@ -325,8 +327,8 @@ def build_report(health, rows, events, runs, first, desktop_totals=None):
         f"其中 {len(health.get('compound_dates',[]))} 天出现过“无场或范围外”合并提示。"
         f"另有 {health.get('unavailable_month_count',0)} 天官网未提供月份选项。","",
         f"共 **{len(by_venue)} 馆，{len(rows)} 个未结束的场馆时段**。"
-        f"本轮 {direct} 个有逐馆空场记录或明确零面，其中 {codes['!']} 个有分歧或待复查。"
-        f"跨轮复查队列 {queue} 项。","",
+        f"本轮 {direct} 个有逐馆空场记录或明确零面。"
+        f"消失待复核 {pending} 个，两端差异复查队列 {queue} 项。","",
         " · ".join(f"{k} {states[k]}" for k in CODES),"",
         "全区未列出和合并提示都归到待复核。只有本轮电脑日历明确显示 0 面才记为零。"
         "历史记录只供对照，不参与本轮判定。","",
@@ -337,6 +339,9 @@ def build_report(health, rows, events, runs, first, desktop_totals=None):
         f"单日补查找回 {counts['双日缺项补查找回']} 条，消失复查找回 {counts['消失复查找回']} 条。"
         "仅统计已保存的快照及本轮结果。旧版缺少逐馆复查和回执记录，短时再现也可能是场地重新放出。","",
     ]
+    if health.get("final_retries"):
+        summary += [f"最后一轮手机补查 {health['final_retries']} 天，"
+                    f"补齐 {health['final_retry_confirmed']} 天。",""]
     if desktop_totals:
         stats=desktop_totals
         summary += ["### 电脑版补查 · 近 24 小时","",
@@ -385,7 +390,7 @@ def build_report(health, rows, events, runs, first, desktop_totals=None):
             details.append(f"|{stamp_text(t)[5:]}|{kind}|{d or '旧版汇总'}|{md(venue)}|{slot}|")
         details.append("")
     metrics=dict(planned=health["planned"],confirmed=health["confirmed"],venues=len(by_venue),
-                 slots=len(rows),direct=direct,states=dict(states),queued=queue,
+                 slots=len(rows),direct=direct,states=dict(states),queued=queue,pending_removals=pending,
                  desktop_24h=dict(desktop_totals or {}),
                  snapshots=runs,events=dict(counts),first_jst=stamp_text(first))
     return "\n".join(summary), "\n".join(details), metrics
