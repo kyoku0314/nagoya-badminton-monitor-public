@@ -81,6 +81,116 @@ class Offline(unittest.TestCase):
             monitor.main(snapshot_only=snapshot)
         return calls
 
+    def test_scan_status_and_start_to_start_interval(self):
+        self.assertEqual(monitor.scan_status(64,64),"HEALTHY")
+        self.assertEqual(monitor.scan_status(64,64,1),"PARTIAL")
+        self.assertEqual(monitor.scan_status(54,64),"PARTIAL")
+        self.assertEqual(monitor.scan_status(0,64),"CRITICAL")
+        self.assertEqual(monitor.scan_status(31,64),"CRITICAL")
+        self.assertEqual(monitor.scan_status(64,64,delivered=False),"CRITICAL")
+        now=Clock.now(JST)
+        t=int(now.timestamp())
+        for bad in (t+1, t-86400, "yesterday", True, t-40):
+            self.assertIsNone(monitor.scan_interval(dict(started_at=bad,timestamp=t-120),now))
+        Path("monitor_channel_health.json").write_text(json.dumps({"started_at":t-3311,"timestamp":t-3250}))
+        self.scan(lambda _: EMPTY)
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertEqual(h["scan_interval_seconds"],3311)
+        report=json.loads(self.open.call_args.args[0].data)
+        self.assertIn("55分11秒",report["content"])
+        self.assertIn("启动间隔 55分11秒",report["embeds"][0]["footer"]["text"])
+
+    def test_repeated_503s_cannot_spend_wait_budget_twice(self):
+        clock=[100.]
+        self.browser.side_effect=None
+        self.browser.return_value.query.side_effect=monitor.browser_fallback.PublicPageError(
+            "search", MagicMock(status=503,headers={}))
+        def failure(calls):
+            if calls[-1][0]=="23":
+                return EMPTY
+            raise HTTPError("offline",503,"busy",{},None)
+        with patch.object(monitor.time,"monotonic",side_effect=lambda:clock[0]), \
+             patch.object(monitor.time,"sleep",side_effect=lambda delay:clock.__setitem__(0,clock[0]+delay)):
+            with self.assertRaisesRegex(RuntimeError,"Incomplete full-range"):
+                self.scan(failure,days=(23,24,25,26,27,28),old={KEY:ROW})
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertEqual(h["scan_status"],"CRITICAL")
+        self.assertGreater(h["mobile_503"],2)
+        self.assertGreater(h["recovery_wait_seconds"],0)
+        self.assertLessEqual(h["recovery_wait_seconds"],180)
+        self.assertLess(clock[0]-100,185)
+        self.assertEqual(h["recovery_stop"],"cooldown_limit")
+        self.assertEqual(h["retry_dates"],[f"2026-12-{i}" for i in range(24,29)])
+        self.assertTrue(h["deferred_dates"])
+        self.assertIn(KEY,json.loads(Path("seen.json").read_text()))
+        self.assertTrue(h["slot_audit"]["report_sent"])
+        self.assertIn("严重异常",json.loads(self.open.call_args.args[0].data)["content"])
+
+    def test_explicit_retry_after_keeps_both_mobile_clients_quiet(self):
+        def respond(calls):
+            if calls[-1][0]=="23":
+                return EMPTY
+            raise HTTPError("offline",503,"busy",{"Retry-After":"3600"},None)
+        with self.assertRaisesRegex(RuntimeError,"Incomplete full-range"):
+            self.scan(respond,days=(23,24,25))
+        self.browser.assert_not_called()
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertEqual(h["server_pauses"],1)
+        self.assertEqual(h["recovery_wait_seconds"],0)
+        self.assertEqual(h["transport_failed"],1)
+        self.assertEqual(h["deferred_dates"],["2026-12-25"])
+        self.assertEqual(h["retry_dates"],["2026-12-24","2026-12-25"])
+        self.assertEqual(h["attempted"],2)
+        Path("monitor_channel_health.json").write_text(json.dumps(h))
+        with self.assertRaisesRegex(RuntimeError,"pause still in effect"):
+            self.scan(lambda _:self.fail("request during hold"),days=(23,24,25),pair=True)
+        with patch.object(monitor.time,"time",return_value=h["mobile_pause_until"]+1):
+            calls=self.scan(lambda _:EMPTY,days=(23,24,25),pair=True)
+        self.assertEqual([d for d,_,_ in calls],["25","24","23"])
+        self.assertEqual(json.loads(Path("failed_dates.json").read_text()),[])
+
+    def test_actions_gate_uses_only_saved_current_attempt(self):
+        from save_monitor_state import require_complete_scan
+        require_complete_scan()
+        h={"run_id":os.getenv("GITHUB_RUN_ID"),"run_attempt":os.getenv("GITHUB_RUN_ATTEMPT"),
+           "confirmed":54,"planned":64,"scan_status":"PARTIAL","retry_dates":[DAY]}
+        path=Path("monitor_channel_health_run.json")
+        path.write_text(json.dumps(h))
+        with self.assertRaisesRegex(RuntimeError,"54/64"):
+            require_complete_scan()
+        # An explicitly out-of-range date alone never triggers an accelerated run.
+        path.write_text(json.dumps(dict(h,retry_dates=[],outside_range=[DAY])))
+        require_complete_scan()
+        path.write_text(json.dumps(dict(h,run_attempt="another-attempt")))
+        with self.assertRaisesRegex(RuntimeError,"another run"):
+            require_complete_scan()
+        path.write_text(json.dumps(dict(h,scan_status="CRITICAL",retry_dates=[])))
+        with self.assertRaisesRegex(RuntimeError,"CRITICAL"):
+            require_complete_scan()
+
+    def test_queued_refresh_suppresses_only_newer_complete_delivery(self):
+        import save_monitor_state as state
+        path=Path("monitor_channel_health.json")
+        t=int(Clock.now(JST).timestamp())
+        path.write_text(json.dumps({"timestamp":t-1800}))
+        good=dict(timestamp=t-40,started_at=t-120,planned=64,confirmed=64,retry_dates=[],
+                  slot_audit=dict(report_sent=True),run_id="99")
+        with patch.dict(os.environ,{"GITHUB_WORKFLOW":"Nagoya Badminton Monitor",
+                        "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REF":"refs/heads/main"}), \
+             patch.object(state.time,"time",return_value=t),patch.object(state.subprocess,"run"), \
+             patch.object(state,"git") as git:
+            for delta in ({},{"started_at":t-500},{"confirmed":63,"retry_dates":[DAY]},
+                          {"slot_audit":{"report_sent":False}},{"unavailable_month_count":3}):
+                git.reset_mock()
+                git.return_value.stdout=json.dumps({**good,**delta})
+                self.assertEqual(state.prepare_queued_scan(),bool(delta))
+                self.assertEqual(any(c.args[0]=="restore" for c in git.call_args_list),bool(delta))
+            os.environ["BOOKING_SHARED_TEST"]="YES"
+            git.return_value.stdout=json.dumps(good)
+            self.assertTrue(state.prepare_queued_scan())
+            git.side_effect=OSError("local fetch failed")
+            self.assertTrue(state.prepare_queued_scan())
+
     def test_delivers_before_next_slow_date_then_patches_same_message(self):
         sent = threading.Event()
         def send(req, timeout):

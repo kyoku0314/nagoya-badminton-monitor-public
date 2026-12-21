@@ -341,6 +341,16 @@ def build_report(health, rows, events, runs, first, desktop_totals=None):
         f"单日补查找回 {counts['双日缺项补查找回']} 条，消失复查找回 {counts['消失复查找回']} 条。"
         "仅统计已保存的快照及本轮结果。旧版缺少逐馆复查和回执记录，短时再现也可能是场地重新放出。","",
     ]
+    if health.get("scan_status"):
+        label={"HEALTHY":"🟢 正常","PARTIAL":"🟡 部分异常","CRITICAL":"🔴 严重异常"}.get(health["scan_status"],"未知")
+        delta=health.get("scan_interval_seconds")
+        interval=f"启动间隔 {delta//60} 分 {delta%60:02d} 秒" if type(delta) is int else "没有当天上一轮启动记录"
+        receipt="已送达" if health.get("slot_audit",{}).get("report_sent") else "未确认送达"
+        stop={"cooldown_limit":"达到累计等待上限","scan_deadline":"预留收尾时间"}.get(health.get("recovery_stop"))
+        line=(f"**本轮监控 {label}** · {interval} · Discord {receipt} · "
+              f"连接或页面异常 {health.get('transport_failed',0)} 天 · 未执行 {len(health.get('deferred_dates',[]))} 天 · "
+              f"待补查 {len(health.get('retry_dates',[]))} 天 · 冷却等待 {health.get('recovery_wait_seconds',0)} 秒")
+        summary[4:4]=[line+(f"（{stop}）" if stop else ""),""]
     if unmapped:
         names="、".join(f"{md(area)} {md(venue)}" for area,venue in unmapped)
         summary += [f"手机版列出但尚未匹配电脑版补查名单的场馆有 {names}。空场提醒已保留。",""]
@@ -395,6 +405,8 @@ def build_report(health, rows, events, runs, first, desktop_totals=None):
             details.append(f"|{stamp_text(t)[5:]}|{kind}|{d or '旧版汇总'}|{md(venue)}|{slot}|")
         details.append("")
     metrics=dict(planned=health["planned"],confirmed=health["confirmed"],venues=len(by_venue),
+                 scan_status=health.get("scan_status"),scan_interval_seconds=health.get("scan_interval_seconds"),
+                 retry_dates=health.get("retry_dates",[]),recovery_wait_seconds=health.get("recovery_wait_seconds"),
                  slots=len(rows),direct=direct,states=dict(states),queued=queue,pending_removals=pending,
                  unmapped_venues=len(unmapped),
                  desktop_24h=dict(desktop_totals or {}),

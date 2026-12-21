@@ -7,6 +7,14 @@ SUBMIT_ATTEMPTS = 0
 HOME = "https://www.net.city.nagoya.jp/sporec/index.html"
 SEARCH = "https://www.net.city.nagoya.jp/cgi-bin/sp/sps04001"
 
+
+class PublicPageError(RuntimeError):
+    def __init__(self, stage, response):
+        super().__init__(f"Public {stage} HTTP {response.status}")
+        self.code = response.status
+        self.retry_after = response.headers.get("retry-after")
+
+
 class BrowserSession:
     def __init__(self, *, home_first=False):
         self.home_first = home_first
@@ -27,15 +35,21 @@ class BrowserSession:
             self.home_first = False
         else:
             try:
-                page.goto(SEARCH, wait_until="domcontentloaded", timeout=limit(8000))
+                response = page.goto(SEARCH, wait_until="domcontentloaded", timeout=limit(8000))
+                if response is not None and type(response.status) is int and response.status >= 400:
+                    raise PublicPageError("search", response)
                 page.locator('form[name="user"]').wait_for(state="attached", timeout=limit(3000))
                 return
+            except PublicPageError as exc:
+                if exc.code in (403, 429) or exc.retry_after is not None:
+                    raise
+                print("Browser direct search HTTP", exc.code, flush=True)
             except Exception as exc:
                 print("Browser direct search unavailable:", type(exc).__name__, flush=True)
         print("BROWSER_HOME_REENTRY", flush=True)
         response = page.goto(HOME, wait_until="domcontentloaded", timeout=limit(8000))
         if response is not None and response.status >= 400:
-            raise RuntimeError(f"Public homepage HTTP {response.status}")
+            raise PublicPageError("homepage", response)
         link = page.locator('a:has-text("利用日ごとの検索・予約"), a:has(img[alt*="利用日ごと"]), a[href*="sps04001"]')
         try:
             link.first.wait_for(state="attached", timeout=limit(3000))
@@ -130,7 +144,7 @@ class BrowserSession:
             response = pending.value
             print("BROWSER_QUERY_RESPONSE", response.status, flush=True)
             if response.status != 200:
-                raise RuntimeError(f"Public query HTTP {response.status}")
+                raise PublicPageError("query", response)
             # A click can trigger a delayed navigation. Wait for the actual
             # results marker, not merely the previous page's load state.
             page.get_by_text("空き検索結果", exact=False).first.wait_for(

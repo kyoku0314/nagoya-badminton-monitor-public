@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Persist monitor state without overwriting concurrent repository changes."""
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -22,6 +23,52 @@ def merge_successes(previous, attempted, checked, allowed):
     for d in set(checked) & set(attempted) & allowed:
         merged[d] = max(merged.get(d, 0), attempted[d])
     return merged
+
+
+def prepare_queued_scan():
+    """Refresh only state files when another run saved results during queueing."""
+    if (os.getenv("GITHUB_WORKFLOW") != "Nagoya Badminton Monitor" or
+            os.getenv("GITHUB_EVENT_NAME") not in {"workflow_dispatch", "schedule"} or
+            os.getenv("GITHUB_REF") != "refs/heads/main"):
+        return True
+    from datetime import datetime
+    from site_calendar import JST
+    try:
+        local = json.loads(Path("monitor_channel_health.json").read_text())
+        subprocess.run(["git", "fetch", "--no-tags", "origin", "main"], timeout=12,
+                       check=True, capture_output=True)
+        ref = git("rev-parse", "FETCH_HEAD").stdout.strip()
+        latest = json.loads(git("show", ref + ":monitor_channel_health.json").stdout)
+        now = time.time()
+        end, start = latest["timestamp"], latest["started_at"]
+        if not (0 < start <= end <= now and end > local.get("timestamp", 0)):
+            return True
+        # A delayed copy of a workflow may wake after its replacement. Only a
+        # newer, complete, delivered scan can suppress a second site query.
+        if (now-start < 300 and datetime.fromtimestamp(start,JST).date() == datetime.fromtimestamp(now,JST).date()
+                and latest["confirmed"] == latest["planned"] > 0 and not latest["retry_dates"]
+                and latest["slot_audit"]["report_sent"] is True and not latest.get("unavailable_month_count")
+                and os.getenv("BOOKING_SHARED_TEST") != "YES"):
+            print("DUPLICATE_SCAN_SKIPPED", latest["run_id"], int(now-start), flush=True)
+            return False
+        git("restore", "--source=" + ref, "--worktree", "--", *FILES)
+        print("QUEUED_SCAN_STATE_REFRESHED", ref, flush=True)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError) as exc:
+        print("::warning::Could not refresh state before scan, using checkout", type(exc).__name__, flush=True)
+    return True
+
+
+def require_complete_scan():
+    """Apply the Actions gate after uploading artifacts and saving the retry queue."""
+    path = Path("monitor_channel_health_run.json")
+    if not path.is_file():
+        return  # Night, shutdown, or a redundant queued run.
+    h = json.loads(path.read_text())
+    if (h["run_id"], h["run_attempt"]) != (os.getenv("GITHUB_RUN_ID"), os.getenv("GITHUB_RUN_ATTEMPT")):
+        raise RuntimeError("Health belongs to another run")
+    if h.get("retry_dates") or h.get("scan_status") == "CRITICAL":
+        raise RuntimeError(f"Monitor {h.get('scan_status')}: {h['confirmed']}/{h['planned']} days, "
+                           f"{len(h['retry_dates'])} retryable gaps. State saved.")
 
 
 def main():
@@ -128,3 +175,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    require_complete_scan()

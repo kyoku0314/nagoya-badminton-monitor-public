@@ -307,10 +307,15 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False)
     return choice[7],choice[6],choice[8]
 
 def _retry_after(response):
+    return retry_after_seconds(response.headers.get("retry-after"))
+
+
+def retry_after_seconds(value):
     """Return seconds, or None if a supplied server hint cannot be interpreted."""
-    value = response.headers.get("retry-after")
     if value is None:
         return 0
+    if not isinstance(value, str):
+        return None
     value = value.strip()
     if re.fullmatch(r"[0-9]{1,10}",value):
         return int(value)

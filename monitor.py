@@ -4,6 +4,7 @@ from site_calendar import all_day_monitor, is_holiday
 import http.client
 import http.cookiejar
 import json
+from math import ceil
 from site_calendar import coverage_plan, coverage_stats, monthly_run_stats, query_days, query_end, year_end_closed
 import browser_fallback
 from browser_fallback import BrowserSession
@@ -30,7 +31,7 @@ def channel_cooldown(streak):
     return min(120, 30 * (2 ** min(2, max(0, streak-2))))
 
 MAX_CIRCUIT_RECOVERY_PAUSES = 32
-MAX_RECOVERY_WAIT_SECONDS = 60  # soft target; full-range coverage takes precedence
+MAX_RECOVERY_WAIT_SECONDS = 180  # shared by the first pass and both retry passes
 MAX_FINAL_RETRIES = 4
 MAX_AMBIGUOUS_PROBES = 12  # bounded by remaining scan budget and persistent cooldown
 BASE = "https://www.net.city.nagoya.jp/cgi-bin/sp/"
@@ -117,6 +118,20 @@ def network_detail(exc):
     return type(exc).__name__
 
 
+def mobile_hold_seconds(exc):
+    """Respect a server-requested pause across both clients of the mobile site."""
+    code = getattr(exc, "code", None)
+    if code not in (403, 429, 502, 503, 504):
+        return 0
+    from monitor_desktop import retry_after_seconds
+    headers = getattr(exc, "headers", None) or {}
+    value = getattr(exc, "retry_after", None) or headers.get("Retry-After") or headers.get("retry-after")
+    seconds = retry_after_seconds(value)
+    if code in (403, 429):
+        return max(SCAN_BUDGET_SECONDS, seconds or 0)
+    return SCAN_BUDGET_SECONDS if seconds is None else seconds
+
+
 def fetch_initial_form(opener, jar, attempts=3):
     for attempt in range(attempts):
         try:
@@ -127,7 +142,7 @@ def fetch_initial_form(opener, jar, attempts=3):
             return page
         except (*NETWORK_ERRORS, RuntimeError) as exc:
             print(f"Initial form attempt {attempt + 1}/{attempts} failed: {type(exc).__name__}", flush=True)
-            if attempt == attempts - 1:
+            if attempt == attempts - 1 or mobile_hold_seconds(exc):
                 raise
             jar.clear()
             time.sleep(min(2 ** attempt, 4))
@@ -398,11 +413,32 @@ def coverage_gaps(dates, attempted, responded, verified, outside, partial):
     return gaps
 
 
+STATUS_LABELS = {"HEALTHY": "🟢 正常", "PARTIAL": "🟡 部分异常", "CRITICAL": "🔴 严重异常"}
+
+
+def scan_status(confirmed, planned, unavailable=0, delivered=True):
+    """Classify the city date sweep independently of optional venue probes."""
+    if not delivered or planned <= 0 or confirmed * 2 < planned:
+        return "CRITICAL"
+    if confirmed < planned or unavailable:
+        return "PARTIAL"
+    return "HEALTHY"
+
+
+def scan_interval(health, now):
+    prior = health.get("started_at")
+    end = health.get("timestamp")
+    if (type(prior) is int and type(end) is int and 0 < prior <= end <= now.timestamp()
+            and dt.datetime.fromtimestamp(prior, JST).date() == now.date()):
+        return int(now.timestamp()) - prior
+    return None
+
+
 def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_info,
                           now, available_end, elapsed, excluded_count,
                           unavailable_month_count, discord_user_id="", *,
                           gaps=None, interval=None, compound_dates=(), pending_removals=None,
-                          desktop_zero_removals=()):
+                          desktop_zero_removals=(), start_interval=None):
     """Compact, month-exclusive Discord messages. No historical vacancy is
     promoted to a current result, and desktop evidence stays supplemental."""
     from monitor_desktop import TARGETS, relevant_slots
@@ -426,9 +462,13 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
     total = {key:sum(row[key] for row in monthly.values())
              for key in ("planned","attempted","responded","confirmed")}
     overall = f"🏸 空场 {len(found)} 条｜新增 {len(new)} 条｜已消失 {len(removed)} 条"
+    status = scan_status(total["confirmed"], total["planned"], unavailable_month_count)
     pending_removals = pending_removals or {}
     if pending_removals:
         overall += f"｜消失待复核 {len(pending_removals)} 条"
+    overall += "｜" + STATUS_LABELS[status]
+    if start_interval is not None and start_interval >= 1200:
+        overall += f"\n⚠️ 两轮扫描启动相隔 {start_interval//60}分{start_interval%60:02d}秒"
     from monitor_desktop import norm
     listed = {(v["date"], norm(v["venue"]), v["time"]) for v in found.values()}
     if unavailable_month_count:
@@ -563,11 +603,13 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
             for month,coverage in sorted(monthly.items()))
         combined["content"] += "\n完整分月空场见本消息附件。"
     combined["embeds"] = [{"title":"名古屋羽毛球空场｜全部月份","description":description,
-                           "color":0xE6A23C if total["confirmed"]<total["planned"] or unavailable_month_count or pending_removals or (desktop_info or {}).get("comparison_conflicts") else 0x2ECC71,
+                           "color":0xE74C3C if status == "CRITICAL" else 0xE6A23C if status == "PARTIAL" or pending_removals or (desktop_info or {}).get("comparison_conflicts") else 0x2ECC71,
                            "footer":{"text":f"更新 {now:%m/%d %H:%M} JST · ⭐️重点区域 · 仅监控"}}]
     combined["embeds"][0]["footer"]["text"] += f" · 查询 {total['attempted']}/{total['planned']}天 · 确认 {total['confirmed']}天 · 待确认 {max(0,total['planned']-total['confirmed'])}天 · {elapsed//60}分{elapsed%60:02d}秒"
     footer = combined["embeds"][0]["footer"]
-    if interval is not None:
+    if start_interval is not None:
+        footer["text"] += f" · 启动间隔 {start_interval//60}分{start_interval%60:02d}秒"
+    elif interval is not None:
         footer["text"] += f" · 距上轮 {interval//60}分{interval%60:02d}秒"
     if compound_dates:
         footer["text"] += f" · 含官网「无场或范围外」合并提示 {len(compound_dates)} 天"
@@ -615,6 +657,13 @@ def main(*, snapshot_only=False):
     except (OSError, ValueError, TypeError, AttributeError):
         health = {}
         prefer_initial_browser = False
+    prior_hold = health.get("mobile_pause_until")
+    if type(prior_hold) is int and time.time() < prior_hold:
+        print("::warning::MONITOR_STATUS CRITICAL mobile service hold until", prior_hold, flush=True)
+        if not snapshot_only:
+            send_discord("🔴 官网要求暂缓查询，保留历史记录。等待期结束后优先补查。", "service hold")
+        raise RuntimeError("Mobile service pause still in effect")
+    initial_hold = 0
     if prefer_initial_browser:
         try:
             browser_session = BrowserSession()
@@ -625,16 +674,21 @@ def main(*, snapshot_only=False):
             first = candidate
             print("CHANNEL_HEALTH_BROWSER_FIRST", flush=True)
         except Exception as exc:
+            initial_hold = mobile_hold_seconds(exc)
             print("CHANNEL_HEALTH_BROWSER_FALLBACK", type(exc).__name__, flush=True)
             if browser_session is not None:
                 browser_session.close()
             browser_session = None
     try:
+        if initial_hold:
+            raise RuntimeError("Mobile entry paused by service")
         if first is None:
             first = fetch_initial_form(opener, jar, attempts=2)
     except (*NETWORK_ERRORS, RuntimeError) as exc:
         print("HTTP entry unavailable:", network_detail(exc), flush=True)
         try:
+            if initial_hold or mobile_hold_seconds(exc):
+                raise RuntimeError("Mobile entry paused by service")
             browser_session = BrowserSession()
             first = Parser()
             first.feed(browser_session.initial_form(min(deadline, time.monotonic()+BROWSER_QUERY_SECONDS)))
@@ -644,7 +698,8 @@ def main(*, snapshot_only=False):
             if browser_session is not None:
                 browser_session.close()
             if not snapshot_only:
-                send_discord("⚠️ 官网查询入口连接失败，本轮未查询；历史空场与覆盖率保留，下轮自动恢复。", "entry failure")
+                send_discord("🔴 严重异常｜官网查询入口连接失败，本轮未查询。历史记录保留，下轮自动恢复。", "entry failure")
+                print("::error::MONITOR_STATUS CRITICAL entry unavailable", flush=True)
             raise RuntimeError("Both public search entry channels unavailable") from browser_error
 
     previous = json.loads(STATE.read_text()) if STATE.exists() else {}
@@ -687,7 +742,9 @@ def main(*, snapshot_only=False):
     priority = set(old_failed) if isinstance(old_failed, list) else set()
     # Dates skipped by the time budget have no attempted timestamp. Persist
     # them separately so they cannot be lost or inflate attempted coverage.
-    for field in ("deferred_dates", "pending_removal_dates"):
+    deferred_first = health.get("deferred_dates")
+    deferred_first = {k for k in deferred_first if isinstance(k,str)} if isinstance(deferred_first,list) else set()
+    for field in ("deferred_dates", "retry_dates", "pending_removal_dates"):
         if isinstance(health.get(field), list):
             priority.update(k for k in health[field] if isinstance(k, str))
     from monitor_desktop import (TARGETS, _valid_cell, current_probe, comparison_queue,
@@ -710,7 +767,8 @@ def main(*, snapshot_only=False):
         if browser_session is not None:
             browser_session.close()
         if not snapshot_only:
-            send_discord("⚠️ 官网日期选项无法确认，本轮没有执行查询；历史记录保留。", "no dates")
+            send_discord("🔴 严重异常｜官网日期选项无法确认，本轮没有执行查询。历史记录保留。", "no dates")
+            print("::error::MONITOR_STATUS CRITICAL no supported dates", flush=True)
         raise RuntimeError("No supported dates in official month selector")
     available_end = max(d for d in query_days(now) if d.month in first.months)
     print(f"Full-range date plan: {now.date()} through {available_end}; {horizon} dates, every run", flush=True)
@@ -777,6 +835,29 @@ def main(*, snapshot_only=False):
         print("BROWSER_RECOVERY_ENTRY","home" if home_first else "form",flush=True)
         return BrowserSession(home_first=home_first)
 
+    mobile_503 = 0
+    server_pauses = 0
+    mobile_pause_until = 0
+    def backoff(client, streak, exc):
+        nonlocal http_until, browser_until, mobile_503, server_pauses, mobile_pause_until
+        code = getattr(exc, "code", None)
+        mobile_503 += int(code == 503)
+        hold = mobile_hold_seconds(exc)
+        if hold:
+            server_pauses += 1
+            mobile_pause_until = max(mobile_pause_until, ceil(time.time()+hold))
+            until = time.monotonic() + hold
+            http_until = max(http_until, until)
+            browser_until = max(browser_until, until)
+            print("MOBILE_SERVICE_PAUSE", code, hold, flush=True)
+        if streak >= 2 or code in (502, 503, 504):
+            until = time.monotonic() + channel_cooldown(streak)
+            if client == "http":
+                http_until = max(http_until, until)
+            else:
+                browser_until = max(browser_until, until)
+            print("MOBILE_CHANNEL_COOLDOWN", client, channel_cooldown(streak), flush=True)
+
     def query(day, *, all_day=False):
         nonlocal fields, http_ready, http_errors, refresh_errors, http_streak, http_until
         nonlocal browser_session, browser_recovered, browser_streak, browser_until, browser_errors
@@ -797,9 +878,7 @@ def main(*, snapshot_only=False):
                 http_errors += 1
                 http_streak += 1
                 http_ready = False
-                if http_streak >= 2:
-                    http_until = time.monotonic()+channel_cooldown(http_streak)
-                    print("HTTP channel cooling down", channel_cooldown(http_streak), "seconds", flush=True)
+                backoff("http", http_streak, exc)
                 print(f"HTTP query failed for {day}: {network_detail(exc)}", flush=True)
         if time.monotonic() >= browser_until and budget_left(BROWSER_QUERY_SECONDS):
             try:
@@ -819,9 +898,7 @@ def main(*, snapshot_only=False):
             except Exception as exc:
                 browser_errors += 1
                 browser_streak += 1
-                if browser_streak >= 2:
-                    browser_until = time.monotonic()+channel_cooldown(browser_streak)
-                    print("Browser channel cooling down", channel_cooldown(browser_streak), "seconds", flush=True)
+                backoff("browser", browser_streak, exc)
                 print(f"Browser recovery failed for {day}: {type(exc).__name__}: {str(exc).splitlines()[0][:180] if str(exc) else ''}", flush=True)
                 if browser_session is not None:
                     browser_session.close()
@@ -962,7 +1039,7 @@ def main(*, snapshot_only=False):
     # paired result is partial again. Query both independently this round.
     urgent = {d for d in dates if d.isoformat() in priority}
     pair_map = {a:b for a,b in pair_map.items() if a not in urgent and b not in urgent}
-    scan_order.sort(key=lambda d: (d != now.date(), d not in urgent,
+    scan_order.sort(key=lambda d: (d != now.date(), d.isoformat() not in deferred_first, d not in urgent,
                                   successes.get(d.isoformat(), 0) if d in urgent else 0))
     print("FAILED_DATE_PRIORITY", sorted(d.isoformat() for d in urgent), flush=True)
     deferred_pair_singles = []
@@ -986,12 +1063,45 @@ def main(*, snapshot_only=False):
         ranks.update({(norm(v["venue"]),v["date"]):0 for v in followups})
         return ranks
 
+    wait_stop = None
+    def wait_for_retry(day, reserve, *, allow_pause=True):
+        """Use one wait allowance across every pass, never shorten a cooldown."""
+        nonlocal circuit_pauses, circuit_wait_seconds, wait_stop
+        earliest = min(http_until, browser_until, desktop_date_until)
+        pause = earliest - time.monotonic()
+        if pause <= 0:
+            return True
+        if not allow_pause:
+            return False
+        charge = ceil(pause + 0.05)
+        if circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES or circuit_wait_seconds + charge > MAX_RECOVERY_WAIT_SECONDS:
+            wait_stop = "cooldown_limit"
+        elif not budget_left(charge + BROWSER_QUERY_SECONDS + reserve):
+            wait_stop = "scan_deadline"
+        else:
+            circuit_pauses += 1
+            circuit_wait_seconds += charge
+            print("RECOVERY_WAIT", day, round(pause,1), "total", circuit_wait_seconds, flush=True)
+            time.sleep(pause+0.05)
+            return time.monotonic() >= earliest
+        print("RECOVERY_WAIT_BUDGET_STOP", wait_stop, circuit_wait_seconds, flush=True)
+        return False
+
+    postponed = set()
     for day in scan_order:
         if day.isoformat() in verified_dates:
             continue
         if not budget_left(25):
             print("Scan budget reached; deferring untouched dates", flush=True)
             break
+        # When little time remains, finish untouched dates before retrying
+        # members of an already attempted date pair.
+        untouched = planned_days - attempted.keys()
+        if (day.isoformat() in attempted and untouched and day not in postponed
+                and not budget_left(60 + 2*len(untouched))):
+            postponed.add(day)
+            scan_order.append(day)
+            continue
         if (try_early and not early_attempt and day != now.date() and day not in urgent
                 and verified_dates and desktop_date_session is None and not http_streak and not browser_streak
                 and budget_left(SCAN_BUDGET_SECONDS-120)):
@@ -1015,27 +1125,9 @@ def main(*, snapshot_only=False):
                           (desktop_info or {}).get("state","NO_TARGET"),flush=True)
                 except Exception as exc:
                     print("DESKTOP_EARLY_RECOVERY_FAILED",type(exc).__name__,flush=True)
-        pause = max(0, min(http_until, browser_until, desktop_date_until)-time.monotonic())
-        if pause:
-            # Wait for the earliest half-open channel instead of abandoning the
-            # scan on a short outage. Bound total pauses and keep query/report time.
-            if (circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES
-                    or not budget_left(pause+BROWSER_QUERY_SECONDS+20)):
-                print("RECOVERY_WAIT_BUDGET_STOP", circuit_wait_seconds, flush=True)
-                print("Both public query channels cooling down; deferring untouched dates", flush=True)
-                circuits_stopped = True
-                break
-            if circuit_wait_seconds + int(pause+1.05) > MAX_RECOVERY_WAIT_SECONDS:
-                print("RECOVERY_SOFT_TARGET_EXCEEDED_CONTINUE_COVERAGE", circuit_wait_seconds, flush=True)
-            circuit_pauses += 1
-            circuit_wait_seconds += int(pause+1.05)
-            print(f"Both public query channels cooling down; recovery probe in {pause:.1f}s", flush=True)
-            time.sleep(pause+0.05)
-            if time.monotonic() < min(http_until, browser_until, desktop_date_until):
-                print("Recovery clock did not reach cooldown expiry; deferring untouched dates", flush=True)
-                circuits_stopped = True
-                break
-            print("Public query circuit half-open; resuming scan", flush=True)
+        if not wait_for_retry(day, 20):
+            circuits_stopped = True
+            break
         other = pair_map.get(day) if day not in deferred_pair_singles else None
         # Give paused pairs one additional scheduling opportunity before
         # degrading to singles; bounded to one deferral per date.
@@ -1191,13 +1283,11 @@ def main(*, snapshot_only=False):
                     http_ready = False
                     http_errors += 1
                     http_streak += 1
-                    if http_streak >= 2:
-                        http_until = time.monotonic() + channel_cooldown(http_streak)
+                    backoff("http", http_streak, exc)
                 else:
                     browser_errors += 1
                     browser_streak += 1
-                    if browser_streak >= 2:
-                        browser_until = time.monotonic() + channel_cooldown(browser_streak)
+                    backoff("browser", browser_streak, exc)
                     if browser_session is not None:
                         browser_session.close()
                         browser_session = None
@@ -1228,23 +1318,6 @@ def main(*, snapshot_only=False):
     def retry_order(d):
         k = d.isoformat()
         return (k in attempted, d not in urgent, successes.get(k, 0), d)
-
-    def wait_for_retry(day, reserve, *, allow_pause=True):
-        """Respect channel backoffs and leave time to finish the scan."""
-        nonlocal circuit_pauses, circuit_wait_seconds
-        earliest = min(http_until, browser_until, desktop_date_until)
-        pause = earliest - time.monotonic()
-        if pause <= 0:
-            return True
-        if (not allow_pause or circuit_pauses >= MAX_CIRCUIT_RECOVERY_PAUSES
-                or not budget_left(pause+BROWSER_QUERY_SECONDS+reserve)):
-            print("FINAL_RECOVERY_WAIT_BUDGET_STOP", circuit_wait_seconds, flush=True)
-            return False
-        circuit_pauses += 1
-        circuit_wait_seconds += int(pause+1.05)
-        print("FINAL_RESPONSE_RECOVERY_WAIT",day,round(pause,1),flush=True)
-        time.sleep(pause+0.05)
-        return time.monotonic() >= earliest
 
     unresolved = sorted((d for d in dates if d.isoformat() not in responded), key=retry_order)
     retried = 0
@@ -1526,6 +1599,8 @@ def main(*, snapshot_only=False):
     last = health.get("timestamp", 0)
     interval = int(timestamp-last) if (type(last) in (int,float) and 0 < last <= timestamp
         and dt.datetime.fromtimestamp(last,JST).date() == now.date()) else None
+    start_interval = scan_interval(health, now)
+    status = scan_status(checked, horizon, unavailable_month_count)
     retry_dates = sorted(set(gaps) - outside_range)
     if gaps or unavailable_month_count:
         print(f"::warning::Confirmed {checked}/{horizon} offered days; "
@@ -1555,6 +1630,8 @@ def main(*, snapshot_only=False):
             "run_id": os.environ.get("GITHUB_RUN_ID"),
             "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
             "interval_seconds": interval, "deferred_dates": deferred_dates,
+            "scan_interval_seconds": start_interval, "scan_status": status,
+            "transport_failed": transport_failed, "attempted": len(attempted),
             "retry_dates": retry_dates, "outside_range": sorted(outside_range),
             "unavailable_month_count": unavailable_month_count,
             "compound_dates": sorted(compound_dates), "partial_dates": sorted(partial),
@@ -1562,7 +1639,10 @@ def main(*, snapshot_only=False):
             "desktop_conflicts": all_conflicts,
             "browser_errors": browser_errors, "browser_recovered": browser_recovered,
             "refresh_errors": refresh_errors, "direct_refreshes": direct_refreshes,
-            "recovery_wait_seconds": circuit_wait_seconds,
+            "mobile_503": mobile_503, "server_pauses": server_pauses,
+            "mobile_pause_until": mobile_pause_until if mobile_pause_until > timestamp else 0,
+            "recovery_wait_seconds": circuit_wait_seconds, "recovery_wait_limit": MAX_RECOVERY_WAIT_SECONDS,
+            "recovery_stop": wait_stop, "recovery_pauses": circuit_pauses,
             "final_retries": final_retries, "final_retry_confirmed": final_retry_confirmed,
             "pair_browser_attempts": pair_browser_attempts,
             "pair_efficiency": pair_efficiency,
@@ -1590,13 +1670,16 @@ def main(*, snapshot_only=False):
         dt.datetime.now(JST),query_end(now),elapsed,excluded_count,
         unavailable_month_count,discord_user_id, gaps=gaps, interval=interval,
         compound_dates=compound_dates, pending_removals=pending_removals,
-        desktop_zero_removals=desktop_zero_removals)
+        desktop_zero_removals=desktop_zero_removals, start_interval=start_interval)
     report_sent = bool(reports)
     for report in reports:
         if not (updates.finish(report) if updates else send_discord(report, "monthly monitoring report")):
             report_sent = False
     audit["report_sent"] = bool(webhook and report_sent)
     audit["first_alert_ack_ms"] = updates.first_ack_ms if updates else None
+    health_report["scan_status"] = scan_status(checked, horizon, unavailable_month_count, audit["report_sent"])
+    print("MONITOR_STATUS", health_report["scan_status"], "start_interval", start_interval,
+          "retryable", len(retry_dates), "delivered", audit["report_sent"], flush=True)
     health_path.write_text(json.dumps(health_report, sort_keys=True) + "\n")
     if not report_sent:
         print("WARNING: Discord monitoring report was not delivered", flush=True)
@@ -1639,4 +1722,6 @@ def main(*, snapshot_only=False):
         raise RuntimeError(f"Incomplete full-range scan: {deferred} untouched dates; marking workflow unsuccessful")
 
 if __name__ == "__main__":
-    main()
+    from save_monitor_state import prepare_queued_scan
+    if prepare_queued_scan():
+        main()
