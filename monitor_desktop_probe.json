@@ -2687,7 +2687,7 @@
     "state": "QUERY_FAILED"
   },
   "名東SC第2競技場": {
-    "at": 1797823782,
+    "at": 1797826164,
     "calendar": {
       "2026-12-20": {
         "09:00-12:00": {
@@ -3219,20 +3219,26 @@
       }
     },
     "diagnostic": {
-      "cells": 52,
-      "elapsed_ms": 2493,
+      "elapsed_ms": 22027,
       "entry_attempts": [
         {
-          "elapsed_ms": 903,
-          "http": 200
+          "elapsed_ms": 10002,
+          "timeout": true,
+          "wait_seconds": 2
+        },
+        {
+          "elapsed_ms": 9520,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1797826488,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
     "start": "2026-12-22",
-    "state": "EVIDENCE"
+    "state": "QUERY_FAILED"
   },
   "天白SC第1競技場": {
     "at": 1797814269,
