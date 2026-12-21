@@ -6989,23 +6989,29 @@
     "state": "EVIDENCE"
   },
   "庄内緑地室内広場": {
-    "at": 1797815232,
+    "at": 1797840230,
     "diagnostic": {
-      "cells": 42,
-      "elapsed_ms": 2105,
+      "elapsed_ms": 13154,
       "entry_attempts": [
         {
-          "elapsed_ms": 792,
-          "http": 200
+          "elapsed_ms": 10001,
+          "timeout": true,
+          "wait_seconds": 2
+        },
+        {
+          "elapsed_ms": 661,
+          "http": 503
         }
       ],
-      "http": 200,
-      "reason": "no_exact_cells",
-      "stage": "validate_cells"
+      "http": 503,
+      "pause_until": 1797840544,
+      "reason": "unexpected_response",
+      "stage": "entry"
     },
+    "error": "RuntimeError",
     "failures": 1,
     "start": "2027-02-11",
-    "state": "NO_EXACT_EVIDENCE"
+    "state": "QUERY_FAILED"
   },
   "志段味SL競技場": {
     "at": 1797821778,
