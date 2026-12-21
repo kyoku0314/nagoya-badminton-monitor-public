@@ -11938,28 +11938,28 @@
     "state": "EVIDENCE"
   },
   "瑞穂アリーナ第2競技場": {
-    "at": 1797820754,
+    "at": 1797842717,
     "diagnostic": {
-      "elapsed_ms": 3768,
+      "elapsed_ms": 3350,
       "entry_attempts": [
         {
-          "elapsed_ms": 565,
+          "elapsed_ms": 463,
           "http": 503,
           "wait_seconds": 2
         },
         {
-          "elapsed_ms": 564,
+          "elapsed_ms": 455,
           "http": 503
         }
       ],
       "http": 503,
-      "pause_until": 1797821058,
+      "pause_until": 1797843021,
       "reason": "unexpected_response",
       "stage": "entry"
     },
     "error": "RuntimeError",
     "failures": 0,
-    "start": "2027-01-04",
+    "start": "2027-02-11",
     "state": "QUERY_FAILED"
   },
   "緑SC第1競技場": {
