@@ -1,6 +1,9 @@
 name: Anonymous confirmation preview
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/confirmation-preview.yml']
 permissions:
   contents: read
 concurrency:
@@ -8,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'ebcbf67acc513593aa3a5c69988b5f7433567d44')
     runs-on: ubuntu-latest
     timeout-minutes: 6
     container:
@@ -23,4 +26,16 @@ jobs:
           BOOKING_MODE: "OFF"
           BOOKING_SUBMIT: "NO"
           BOOKING_SINGLE_TEST: "NO"
-        run: python booking/confirmation_preview.py
+        run: |
+          PYTHONPATH=booking python - <<'PY'
+          from datetime import date
+          import time
+          import monitor_desktop as desk
+          from confirmation_preview import preview
+          day,venue,slot="2027-01-06","稲永SC第1競技場","18:00-21:00"
+          selected,cells=desk.query_calendar(venue,date.fromisoformat(day),time.monotonic()+25)
+          item=desk.summarize(cells,selected,{day},include_pairs=True).get(day,{}).get(slot)
+          print("DESKTOP_COURT",item,flush=True)
+          if item and item["status"]=="AVAILABLE":
+              print("PREVIEW",preview(day,venue,slot))
+          PY
