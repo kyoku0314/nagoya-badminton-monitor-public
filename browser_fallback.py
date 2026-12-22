@@ -1,5 +1,5 @@
 """Fallback query using a real Chromium browser, without logging in or booking."""
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
 import time
 
 SUBMIT_ATTEMPTS = 0
@@ -41,7 +41,9 @@ class BrowserSession:
                 page.locator('form[name="user"]').wait_for(state="attached", timeout=limit(3000))
                 return
             except PublicPageError as exc:
-                if exc.code in (403, 429) or exc.retry_after is not None:
+                # A busy server needs the monitor's cooldown. Avoid another
+                # immediate GET to the same host, and preserve Retry-After.
+                if exc.code in (403,429,502,503,504) or exc.retry_after is not None:
                     raise
                 print("Browser direct search HTTP", exc.code, flush=True)
             except Exception as exc:

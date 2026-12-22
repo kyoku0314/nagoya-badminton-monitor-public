@@ -119,7 +119,12 @@ class MatrixTests(unittest.TestCase):
         summary,details,metrics=cov.build_report(h,rows,[],1,T)
         self.assertEqual(metrics["unmapped_venues"],1)
         self.assertIn(unknown[2],summary)
-        self.assertNotIn(known[2],summary)
+        unmapped=next(line for line in summary.splitlines() if "尚未匹配电脑版补查名单" in line)
+        waiting=next(line for line in summary.splitlines() if "尚无明确面数" in line)
+        self.assertNotIn(known[2],unmapped)
+        self.assertIn(known[2],waiting)
+        self.assertNotIn(unknown[2],waiting)
+        self.assertEqual(metrics["listed_venues_without_measurement"],1)
         self.assertIn(known[2],details)
         self.assertNotIn(unknown[2],desktop.TARGETS)
 
@@ -201,6 +206,48 @@ class MatrixTests(unittest.TestCase):
         allowed.clear()
         allowed.add(target)
         self.assertEqual(plan({}),(A,end,{target}))
+
+    def test_listed_venue_without_a_count_precedes_rotation_but_not_a_disagreement(self):
+        name = "天白SC第2競技場"
+        previous = {"observed":dict(area="天白区",venue=name,date=DAY,time=NIGHT)}
+        old = dict(at=T-3600,dates={DAY:{NIGHT:dict(status="UNPUBLISHED",count=None)}})
+        def select(state,priority=None):
+            return desktop.plan({DAY},previous,state,NOW.date(),T,priority=priority,rotate=True)[0]
+        self.assertEqual(select({name:old}),name)
+        self.assertEqual(select({name:old},{(B,DAY):-31}),B)
+        self.assertEqual(select({name:old},{("東SC第1競技場",DAY):1}),"東SC第1競技場")
+        self.assertNotEqual(select({name:dict(old,at=T-1600)}),name)
+        measured=dict(at=T-86399,dates={DAY:{NIGHT:dict(status="NO_VACANCY",count=0)}})
+        self.assertNotEqual(select({name:measured}),name)
+        self.assertEqual(select({name:dict(measured,at=T-86400)}),name)
+        previous["observed"]["area"]="中区"
+        self.assertNotEqual(select({name:old}),name)
+
+    def test_zero_coverage_window_must_include_matching_listing(self):
+        name = "中SC第2競技場"
+        last=date(2027,2,28)
+        allowed={(last-timedelta(days=i)).isoformat() for i in range(40)}
+        previous={"row":dict(area="中区",venue=name,date=last.isoformat(),time=NIGHT)}
+        venue,start,window=desktop.plan(allowed,previous,{},NOW.date(),T,rotate=True,allowed_days=allowed)
+        self.assertEqual(venue,name)
+        self.assertIn(last.isoformat(),window)
+        self.assertLess((last-start).days,14)
+        previous["row"]["date"]="2026-12-20"
+        previous["row"]["time"]="09:00-12:00"
+        today=NOW.date().isoformat()
+        self.assertNotEqual(desktop.plan({today},previous,{},NOW.date(),T,rotate=True)[0],name)
+
+    def test_recovered_desktop_tip_and_mobile_errors_reported_once(self):
+        h=health(listed=[ROW])
+        h.update(desktop_mobile_rechecks={DAY:"checked"},mobile_503=2,mobile_timeouts=1)
+        h["slot_audit"]["desktop_recovered"]=[ROW]
+        events,_,_=cov.timeline([(T,"1",h,SEEN),(T,"1",h,SEEN)],T)
+        self.assertEqual([e[3] for e in events],["电脑提示后手机补查找回"])
+        rows=cov.matrix(h,evidence(),probe("AVAILABLE",2),{},{A:AREA})
+        summary,_,m=cov.build_report(h,rows,events,1,T)
+        self.assertIn("503 共 2 次，超时 1 次",summary)
+        self.assertIn("电脑提示后手机补查找回 1 条",summary)
+        self.assertEqual((m["unmeasured_listings"],m["desktop_recovered"]),(0,1))
 
     def test_rotating_probe_yields_to_conflicts_and_respects_cooldown(self):
         other="東SC第1競技場"

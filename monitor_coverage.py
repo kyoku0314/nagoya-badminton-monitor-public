@@ -12,7 +12,7 @@ from itertools import chain
 from pathlib import Path
 
 from monitor_desktop import (TARGETS, SHOWA, RECHECK_AGE, current_probe, norm, relevant_slots,
-                             monitored_slot, _observations, _valid_cell)
+                             monitored_slot, recent_measurement, _observations, _valid_cell)
 from site_calendar import JST, is_holiday
 
 WEEK = 7 * 86400
@@ -246,6 +246,7 @@ def timeline(history, stamp, desktop_totals=None):
                     emit(label,key,"同轮两端对比")
         if audit:
             for field,kind in (("recovered","消失复查找回"),("pair_recovered","双日缺项补查找回"),
+                               ("desktop_recovered","电脑提示后手机补查找回"),
                                ("pending","消失待复核")):
                 for key in coordinates(audit.get(field,[])):
                     emit(kind,key,"本轮复查")
@@ -285,9 +286,11 @@ def venue_coverage(rows,health):
         state,at = row["desktop"],row["desktop_at"]
         if state in ("","QUERY_FAILED"):
             state,at = row["prior"],row["prior_at"]
-        if state in measured and at is not None and 0<=stamp-at<86400:
+        if recent_measurement(state,at,stamp):
             stats["recent"] += 1
             stats["last"] = max(stats["last"],at)
+        elif row["mobile"]=="listed":
+            stats["unmeasured_listings"] += 1
     for item in health.get("comparison_queue",[]):
         key = TARGETS.get(item["venue"]),item["venue"]
         if key in totals:
@@ -306,9 +309,11 @@ def export(rows,events,venues):
     csv_file(REPORT/"changes.csv",["观察时间 JST","运行或提交","尝试","事件","场次日期","区域","场馆","时段","证据"],
              ((stamp_text(t),*rest) for t,*rest in events))
     csv_file(REPORT/"venues.csv",["区域","场馆","目标时段","本轮手机列出","本轮电脑实测","本轮电脑实测率",
-              "近24小时电脑实测","近24小时电脑实测率","最近实测 JST","双端差异待复核","已满30分钟"],
+              "近24小时电脑实测","近24小时电脑实测率","最近实测 JST","双端差异待复核","已满30分钟",
+              "手机列出且近24小时无电脑面数"],
              ((area,name,v["slots"],v["listed"],v["current"],f"{v['current']/v['slots']:.1%}",
-               v["recent"],f"{v['recent']/v['slots']:.1%}",stamp_text(v["last"]),v["queued"],v["overdue"])
+               v["recent"],f"{v['recent']/v['slots']:.1%}",stamp_text(v["last"]),v["queued"],v["overdue"],
+               v["unmeasured_listings"])
               for (area,name),v in sorted(venues.items())))
 
 
@@ -354,6 +359,11 @@ def build_report(health, rows, events, runs, first, desktop_totals=None, venues=
     current_slots = sum(v["current"] for v in venues.values())
     recent_slots = sum(v["recent"] for v in venues.values())
     recent_venues = sum(v["recent"]>0 for v in venues.values())
+    unseen = sorted((area,name) for (area,name),v in venues.items()
+                    if v["listed"] and not v["recent"] and TARGETS.get(name)==area)
+    gaps = sum(v["unmeasured_listings"] for v in venues.values())
+    crosschecks = health.get("desktop_mobile_rechecks",{})
+    recovered = len(health.get("slot_audit",{}).get("desktop_recovered",[]))
     by_venue=defaultdict(lambda:defaultdict(list))
     for r in rows:
         by_venue[r["area"],r["venue"]][r["day"]].append(r)
@@ -387,7 +397,8 @@ def build_report(health, rows, events, runs, first, desktop_totals=None, venues=
         f"新增 {counts['新增']}，不再显示 {counts['不再显示']}，30 分钟内再现 {counts['30 分钟内再现']}。"
         f"两端结果不同 {counts['电脑有空，手机未列出']+counts['手机有空，电脑为零']} 条，"
         f"汇总回执未确认 {counts['汇总未确认送达']} 条。","",
-        f"单日补查找回 {counts['双日缺项补查找回']} 条，消失复查找回 {counts['消失复查找回']} 条。"
+        f"单日补查找回 {counts['双日缺项补查找回']} 条，消失复查找回 {counts['消失复查找回']} 条，"
+        f"电脑提示后手机补查找回 {counts['电脑提示后手机补查找回']} 条。"
         "仅统计已保存的快照及本轮结果。旧版缺少逐馆复查和回执记录，短时再现也可能是场地重新放出。","",
     ]
     if health.get("scan_status"):
@@ -400,6 +411,16 @@ def build_report(health, rows, events, runs, first, desktop_totals=None, venues=
               f"连接或页面异常 {health.get('transport_failed',0)} 天 · 未执行 {len(health.get('deferred_dates',[]))} 天 · "
               f"待补查 {len(health.get('retry_dates',[]))} 天 · 冷却等待 {health.get('recovery_wait_seconds',0)} 秒")
         summary[4:4]=[line+(f"（{stop}）" if stop else ""),""]
+    if unseen:
+        names = "、".join(md(name) for _,name in unseen)
+        summary += [f"本轮手机列出空场、近 24 小时电脑尚无明确面数的场馆有 {names}。优先补查，仍遵守冷却。",""]
+    if crosschecks:
+        deferred = sum(v=="deferred" for v in crosschecks.values())
+        summary += [f"本轮根据电脑空场复查手机结果，已查 {len(crosschecks)-deferred} 天，"
+                    f"延后 {deferred} 天，按区域、场馆、日期和时段匹配找回 {recovered} 条。",""]
+    if "mobile_timeouts" in health:
+        summary += [f"本轮手机版日期查询返回 503 共 {health.get('mobile_503',0)} 次，"
+                    f"超时 {health['mobile_timeouts']} 次。单次异常可在本轮内恢复。",""]
     if unmapped:
         names="、".join(f"{md(area)} {md(venue)}" for area,venue in unmapped)
         summary += [f"手机版列出但尚未匹配电脑版补查名单的场馆有 {names}。空场提醒已保留。",""]
@@ -480,6 +501,8 @@ def build_report(health, rows, events, runs, first, desktop_totals=None, venues=
                  slots=len(rows),direct=direct,states=dict(states),queued=queue,pending_removals=pending,
                  unmapped_venues=len(unmapped),comparison_overdue=overdue,
                  desktop_slots_current=current_slots,desktop_slots_24h=recent_slots,desktop_venues_24h=recent_venues,
+                 unmeasured_listings=gaps,listed_venues_without_measurement=len(unseen),
+                 desktop_mobile_rechecks=len(crosschecks),desktop_recovered=recovered,
                  desktop_24h=dict(desktop_totals or {}),
                  snapshots=runs,events=dict(counts),first_jst=stamp_text(first))
     return "\n".join(summary), "\n".join(details), metrics

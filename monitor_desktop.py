@@ -3,7 +3,7 @@ import datetime as dt
 from contextlib import nullcontext
 from email.utils import parsedate_to_datetime
 from math import ceil
-from site_calendar import all_day_monitor, is_holiday
+from site_calendar import JST, all_day_monitor, is_holiday
 import json
 import re
 import time
@@ -22,6 +22,7 @@ RUN_STATE = Path("monitor_desktop_probe_run.json")
 COOLDOWN_SECONDS = 1800
 CACHE_TTL_SECONDS = 1800
 CACHE_HISTORY_SECONDS = 172800
+MEASUREMENT_SECONDS = 86400
 RECHECK_AGE = 30 * 60
 FOCUS_AREAS = {'昭和区','東区','中区','千種区','熱田区','天白区'}
 PROBE_SECONDS = 25
@@ -75,6 +76,33 @@ def monitored_slot(day, slot):
     # Official rows can use nonstandard hours, e.g. 庄内緑地 09:00-12:30.
     # Keep exact boundaries and apply the same policy as the mobile search.
     return valid_slot(slot) and (all_day_monitor(day) or slot[:5] <= "18:00" and slot[-5:] >= "21:00")
+
+
+def recent_measurement(status, stamp, now):
+    """Only a count (including zero) constitutes a measured court slot."""
+    return (status in ("AVAILABLE","NO_VACANCY") and type(stamp) in (int,float)
+            and 0 <= now-stamp < MEASUREMENT_SECONDS)
+
+
+def rotation_context(venue, previous, calendar, allowed, now):
+    """Return only scheduling hints. Historical counts cannot become alerts."""
+    local = dt.datetime.fromtimestamp(now,JST)
+    def active(day,slot):
+        return (day in allowed and monitored_slot(allowed[day],slot)
+                and (allowed[day]>local.date() or
+                     (allowed[day]==local.date() and slot[-5:]>local.strftime("%H:%M"))))
+    measured = {(day,slot) for day,slots in calendar.items() for slot,cell in slots.items()
+                if active(day,slot) and recent_measurement(cell["status"],cell["at"],now)}
+    outstanding = set()
+    for row in previous.values():
+        if not isinstance(row,dict):
+            continue
+        day,slot,area,name = (row.get(k) for k in ("date","time","area","venue"))
+        if (isinstance(day,str) and isinstance(name,str) and isinstance(area,str)
+                and norm(name)==norm(venue) and norm(area)==norm(TARGETS[venue])
+                and active(day,slot) and (day,slot) not in measured):
+            outstanding.add(day)
+    return len(measured),outstanding
 
 def norm(text):
     return "".join(unicodedata.normalize("NFKC", text).split())
@@ -297,6 +325,7 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False,
     if not candidates:
         return None
     allowed = _candidates(allowed_days,today) if allowed_days is not None else candidates
+    scope = {day.isoformat():day for day in allowed}
     # A target near month end can be reached from earlier permitted dates.
     # Score the whole usable two-week calendar, always covering a real target.
     windows = []
@@ -304,7 +333,8 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False,
         end = start + dt.timedelta(days=14)
         window = [d for d in candidates if start<=d<end]
         if window:
-            windows.append((start,window,[d for d in allowed if start<=d<end]))
+            usable = [d for d in allowed if start<=d<end]
+            windows.append((start,window,usable,{d.isoformat() for d in usable}))
     def stamp(venue):
         info=state.get(venue,{})
         v=info.get("at",0) if isinstance(info,dict) else 0
@@ -316,9 +346,8 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False,
         if now-stamp(venue)<cooldown:
             continue
         calendar=_observations(state.get(venue,{}),now)
-        known={v.get("date") for v in previous.values() if isinstance(v,dict) and
-               isinstance(v.get("venue"),str) and norm(v["venue"])==norm(venue)}
-        for start,window,usable in windows:
+        measured,unverified = rotation_context(venue,previous,calendar,scope,now)
+        for start,window,usable,window_days in windows:
             score=0
             gap_count=0
             gaps=set()
@@ -337,16 +366,31 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False,
                     age_bonus = min(4, int(max(0, now-record.get("at",now))/21600)) if record else 0
                     score += (8 if not record else 1+age_bonus)
                     score += 2 if (d-today).days<30 else 0
-                    score += 2 if date_text in known else 0
+                    score += 2 if date_text in unverified else 0
                     score += 1 if area in FOCUS_AREAS else 0
             if gaps.intersection(window):
-                # Prefer an exact venue/date that changed over an unrelated large window.
-                # Use the ordinary rotation only. Changes and unresolved
-                # disagreements have priority over periodic Showa checks.
-                ordinary = 2 if rotate and venue in SHOWA and now-stamp(venue)>=4*3600 else 3
+                # First settle disagreements/disappearances (<=0) and new
+                # listings (1). Match an existing mobile listing only if the
+                # proposed calendar actually covers that date. Rotate venues
+                # with no measured slot before revisiting well-covered ones.
+                listed = not unverified.isdisjoint(window_days)
+                if not measured and listed:
+                    ordinary = 2
+                elif rotate and venue in SHOWA and now-stamp(venue)>=4*3600:
+                    ordinary = 3
+                elif not measured:
+                    ordinary = 4
+                elif listed:
+                    ordinary = 5
+                else:
+                    ordinary = 6
                 rank = min((priority.get((norm(venue), d.isoformat()), ordinary)
                             for d in window if d in gaps), default=ordinary) if priority else ordinary
-                weight = (rank,-score,-len(gaps.intersection(window)),-gap_count,
+                # Do not let one repeatedly failing venue occupy every window.
+                # Within the same tier, never-attempted venues go first.
+                rotation_age = stamp(venue) if rank in (2,4,5) else 0
+                focus = area not in FOCUS_AREAS if rank in (2,5) else False
+                weight = (rank,focus,rotation_age,-score,-len(gaps.intersection(window)),-gap_count,
                           area not in FOCUS_AREAS,stamp(venue),order,start)
                 choices.append((weight,venue,start,{d.isoformat() for d in window}))
     if not choices:
@@ -424,7 +468,13 @@ def open_entry(context, deadline, trace):
             reason = "timeout"
         finally:
             result["elapsed_ms"] = round((time.monotonic()-started)*1000)
+        # Two closely spaced GETs frequently hit the same busy interval.
+        # Leave enough time for one more GET and the original forms. A
+        # server-specified minimum is never shortened to fit this window.
         wait = max(RETRY_WAIT_SECONDS, retry_after or 0)
+        if not retry_after and not attempt:
+            slack = int(deadline-time.monotonic())-MIN_REMAINING_SECONDS
+            wait = max(wait,min(4 if result.get("timeout") else 6,slack))
         if not attempt and retry_after is not None:
             # Cancel a stalled navigation before deciding whether we still
             # have time to wait. Keep the server cookies and request guard.

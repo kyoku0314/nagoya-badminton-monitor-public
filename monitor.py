@@ -25,6 +25,7 @@ JST = dt.timezone(dt.timedelta(hours=9))
 SCAN_BUDGET_SECONDS = 660  # 11 minutes; leave time for reporting/state before next 15-minute run
 BROWSER_QUERY_SECONDS = 25
 CHANNEL_COOLDOWN_SECONDS = 60
+BUSY_SWITCH_SECONDS = 2
 
 def channel_cooldown(streak):
     # Short first recovery, back off on persistent failures; no parallel requests.
@@ -250,7 +251,7 @@ def single_first_dates(health, offered, now):
     t = health.get("timestamp")
     audit = health.get("slot_audit")
     if recent(t) and isinstance(audit,dict):
-        for field in ("recovered","pair_recovered"):
+        for field in ("recovered","pair_recovered","desktop_recovered"):
             for row in audit.get(field,[]) or []:
                 if (isinstance(row,list) and len(row)==4 and isinstance(row[0],str)
                         and row[0] in offered and row in audit.get("listed",[])):
@@ -765,7 +766,7 @@ def main(*, snapshot_only=False):
     for field in ("deferred_dates", "retry_dates", "pending_removal_dates"):
         if isinstance(health.get(field), list):
             priority.update(k for k in health[field] if isinstance(k, str))
-    from monitor_desktop import (TARGETS, RECHECK_AGE, live_calendars, comparison_queue,
+    from monitor_desktop import (TARGETS, FOCUS_AREAS, RECHECK_AGE, live_calendars, comparison_queue,
                                  run as desktop_probe, norm,
                                  probe_summary, service_pause_until, load_state as load_desktop_state)
     offered_days = {d.isoformat() for d in query_days(now) if d.month in first.months}
@@ -773,7 +774,11 @@ def main(*, snapshot_only=False):
     priority.update(single_first)
     print("SINGLE_FIRST_AFTER_RECOVERY",sorted(single_first),flush=True)
     followups = comparison_queue(health.get("comparison_queue", []), offered_days, now)
-    priority.update(row["date"] for row in followups)
+    comparison_days = {row["date"] for row in followups}
+    priority.update(comparison_days)
+    # Widen the existing single-date request for unresolved comparisons.
+    # parse_results still enforces the requested hours for the actual date.
+    wide_singles = set(single_first) | comparison_days
     attempts = read_progress("monitor_date_progress.json")
     successes = read_progress("monitor_date_success.json")
     responses = read_progress("monitor_date_response.json")
@@ -831,7 +836,7 @@ def main(*, snapshot_only=False):
             # The static home page sometimes fails independently. After
             # one failed refresh, load the same public form as at startup
             # without making the home page mandatory on each half-open probe.
-            if not refresh_errors:
+            if not refresh_errors and not mobile_503:
                 print("HTTP_HOME_REENTRY",day,flush=True)
                 fetch(opener, "https://www.net.city.nagoya.jp/sporec/index.html")
             else:
@@ -849,17 +854,19 @@ def main(*, snapshot_only=False):
     def recovery_browser():
         # A new session must not restart a failing home-first loop. The
         # existing search_page guard can still use the official menu if needed.
-        home_first = bool(http_errors and not browser_errors and not refresh_errors)
+        home_first = bool(http_errors and not browser_errors and not refresh_errors and not mobile_503)
         print("BROWSER_RECOVERY_ENTRY","home" if home_first else "form",flush=True)
         return BrowserSession(home_first=home_first)
 
     mobile_503 = 0
+    mobile_timeouts = 0
     server_pauses = 0
     mobile_pause_until = 0
     def backoff(client, streak, exc):
-        nonlocal http_until, browser_until, mobile_503, server_pauses, mobile_pause_until
+        nonlocal http_until, browser_until, mobile_503, mobile_timeouts, server_pauses, mobile_pause_until
         code = getattr(exc, "code", None)
         mobile_503 += int(code == 503)
+        mobile_timeouts += int(isinstance(getattr(exc,"reason",exc),(TimeoutError,browser_fallback.BrowserTimeout)))
         hold = mobile_hold_seconds(exc)
         if hold:
             server_pauses += 1
@@ -868,6 +875,12 @@ def main(*, snapshot_only=False):
             http_until = max(http_until, until)
             browser_until = max(browser_until, until)
             print("MOBILE_SERVICE_PAUSE", code, hold, flush=True)
+        elif code in (502,503,504):
+            # Both clients use the same origin. Apply a short shared pause
+            # before switching clients, within the original wait allowance.
+            until = time.monotonic()+BUSY_SWITCH_SECONDS
+            http_until = max(http_until,until)
+            browser_until = max(browser_until,until)
         if streak >= 2 or code in (502, 503, 504):
             until = time.monotonic() + channel_cooldown(streak)
             if client == "http":
@@ -875,6 +888,7 @@ def main(*, snapshot_only=False):
             else:
                 browser_until = max(browser_until, until)
             print("MOBILE_CHANNEL_COOLDOWN", client, channel_cooldown(streak), flush=True)
+        return not hold and code in (502,503,504)
 
     def query(day, *, all_day=False):
         nonlocal fields, http_ready, http_errors, refresh_errors, http_streak, http_until
@@ -882,7 +896,7 @@ def main(*, snapshot_only=False):
         nonlocal desktop_date_session, desktop_date_until, desktop_date_streak
         # The fallback that recovered a missing row searched all slots.
         # parse_results still applies normal workday and holiday hours.
-        all_day = all_day or day.isoformat() in single_first
+        all_day = all_day or day.isoformat() in wide_singles
         prefer_browser = browser_session is not None and browser_streak == 0 and time.monotonic() >= browser_until and budget_left(BROWSER_QUERY_SECONDS)
         if not prefer_browser and time.monotonic() >= http_until and budget_left(20):
             try:
@@ -896,8 +910,13 @@ def main(*, snapshot_only=False):
                 http_errors += 1
                 http_streak += 1
                 http_ready = False
-                backoff("http", http_streak, exc)
+                busy = backoff("http", http_streak, exc)
                 print(f"HTTP query failed for {day}: {network_detail(exc)}", flush=True)
+                if busy and 0 < browser_until-time.monotonic() <= BUSY_SWITCH_SECONDS:
+                    # Keep this date on the fallback path, charging the same
+                    # budget as the outer loop. Never wait out a long hold here.
+                    if not wait_for_retry(day,20):
+                        return None
         if time.monotonic() >= browser_until and budget_left(BROWSER_QUERY_SECONDS):
             try:
                 if desktop_date_session is not None:
@@ -980,6 +999,9 @@ def main(*, snapshot_only=False):
         verified_dates.add(key)
         if html and os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES":
             identity_html[key] = html
+            if key in pair_slots:
+                # The replacement single-date page has its own visible rows.
+                pair_slots[key] = rows
         if key in pair_missing:
             context = pair_missing.pop(key)
             check = {"date": key, **context,
@@ -1071,11 +1093,11 @@ def main(*, snapshot_only=False):
     recent = desktop_enabled and type(last_scan) is int and 0 <= now.timestamp()-last_scan <= 1800
     recovering = (recent and isinstance(service,dict) and not service.get("calendars")
                   and (service.get("entry_503") or service.get("entry_timeouts") or service.get("paused")))
-    followup_days = {v["date"] for v in followups}
+    followup_days = set(comparison_days)
     if isinstance(health.get("pending_removal_dates"), list):
         followup_days.update(d for d in health["pending_removal_dates"] if isinstance(d,str))
     try_early = recovering or (recent and bool(followup_days & offered_days))
-    rotate_early = recent and health.get("scan_status") == "HEALTHY" and not try_early
+    rotate_early = recent and health.get("scan_status") == "HEALTHY"
     early_attempt = False
     early_reason = None
     planned_days = {d.isoformat() for d in dates}
@@ -1133,7 +1155,7 @@ def main(*, snapshot_only=False):
         # After a healthy run move the existing rotating calendar forward
         # once two weeks of mobile dates have succeeded. Keep gaps, newly
         # missing rows and outstanding comparisons ahead of rotation.
-        rotate_now = (rotate_early and len(verified_dates)>=14 and not ambiguous and not partial
+        rotate_now = (rotate_early and not try_early and len(verified_dates)>=14 and not ambiguous and not partial
                       and not (attempted.keys()-verified_dates))
         due_now = bool(overdue_days) and overdue_days <= verified_dates
         if ((try_early or rotate_now) and not early_attempt and day != now.date()
@@ -1142,6 +1164,8 @@ def main(*, snapshot_only=False):
                 and budget_left(SCAN_BUDGET_SECONDS-120)):
             ranks = desktop_priorities({k:v for k,v in previous.items() if v["date"] in verified_dates})
             early_days = verified_dates & (compound_dates | priority | {d for _,d in ranks})
+            if rotate_now or recovering:
+                early_days.update(v["date"] for v in found.values() if v["date"] in verified_dates)
             if not recovering and not rotate_now:
                 # Only move a confirmed mobile date with an outstanding
                 # comparison or missing slot. A relisted slot needs no probe.
@@ -1149,7 +1173,6 @@ def main(*, snapshot_only=False):
                 early_days &= followup_days & {d for (_,d),rank in ranks.items() if rank <= 0}
             if early_days and not service_pause_until(load_desktop_state(),time.time()):
                 try_early = False
-                rotate_early = False
                 early_attempt = True
                 reason = "rotation" if rotate_now else "recovery" if recovering else "recheck"
                 try:
@@ -1158,6 +1181,9 @@ def main(*, snapshot_only=False):
                         priority_only=not (recovering or rotate_now),
                         shared_browser=getattr(browser_session,"browser",None))
                     early_attempt = bool((desktop_info or {}).get("probes"))
+                    # If a targeted recheck was in cooldown and sent nothing,
+                    # the normal rotation can still use the early window.
+                    rotate_early = rotate_early and not early_attempt and reason == "recheck"
                     early_reason = reason if early_attempt else None
                     print("DESKTOP_EARLY_"+reason.upper(),sorted(early_days),
                           (desktop_info or {}).get("state","NO_TARGET"),flush=True)
@@ -1379,7 +1405,7 @@ def main(*, snapshot_only=False):
     prior_dates={v.get("date") for v in previous.values()}
     wide_now=time.time()
     candidates=sorted((d for d in pending if d.isoformat() in ambiguous and not all_day_monitor(d)
-                       and d.isoformat() not in single_first
+                       and d.isoformat() not in wide_singles
                        and wide_due(d.isoformat(),old_evidence,wide_now)),
                       key=lambda d:(d.isoformat() not in prior_dates, d != now.date(), old_evidence.get(d.isoformat(),{}).get('wide_probe_at',0) or 0,d))
     # Optional wide probes must not displace untouched dates.
@@ -1438,12 +1464,32 @@ def main(*, snapshot_only=False):
                and slot_active(v["date"], v["time"], check_time)}
     rechecks = {}
     covered = all(d.isoformat() in attempted for d in dates)
+    # A fresh desktop-only opening is a reason to check the mobile source
+    # independently, never a mobile listing in its own right. Share the four
+    # existing single-date checks, with disappearances first and no repeats.
+    def coordinate(row):
+        return row["date"],norm(row["area"]),norm(row["venue"]),row["time"]
+    desktop_candidates = set()
+    if early_attempt and planned_days <= verified_dates:
+        primary = {coordinate(v) for v in found.values()}
+        for probe in live_calendars(desktop_info,planned_days,int(now.timestamp()),check_time.timestamp()):
+            name = probe["venue"]
+            for day,slots in probe["dates"].items():
+                for slot,cell in slots.items():
+                    key = day,norm(TARGETS[name]),norm(name),slot
+                    if (cell["status"]=="AVAILABLE" and key not in primary
+                            and slot_active(day,slot,check_time)):
+                        desktop_candidates.add(key)
+    focus_dates = {d for d,area,_,_ in desktop_candidates if area in FOCUS_AREAS}
+    cross_days = {d for d,_,_,_ in desktop_candidates}
     # Limit supplemental traffic. Prioritize dates deferred on the previous scan.
     last_rechecks = health.get("removal_rechecks", {})
     if not isinstance(last_rechecks, dict):
         last_rechecks = {}
-    check_days = sorted({v["date"] for v in missing.values()},
+    removal_days = {v["date"] for v in missing.values()}
+    check_days = sorted(removal_days,
                         key=lambda k:(last_rechecks.get(k) not in (None,"deferred"), k))
+    check_days.extend(sorted(cross_days-removal_days,key=lambda k:(k not in focus_dates,k)))
     for position, key in enumerate(check_days):
         rechecks[key] = "deferred"
         if (snapshot_only or position >= MAX_FINAL_RETRIES or not covered or not budget_left(55)
@@ -1459,11 +1505,11 @@ def main(*, snapshot_only=False):
             attempted[key] = primary_time
             rechecks[key] = "compound"
         else:
-            # Preserve positives from the first observation, even if the second
-            # page lists different slots. Recovered slots are not new alerts.
+            # Keep positives from either page. Previously announced slots
+            # remain deduplicated and newly verified listings can alert.
             record(day, result)
             rechecks[key] = "checked"
-        print("REMOVAL_RECHECK", key, rechecks[key], flush=True)
+        print("REMOVAL_RECHECK" if key in removal_days else "DESKTOP_MOBILE_RECHECK", key, rechecks[key], flush=True)
 
     # Playwright's sync API cannot start a second driver on a thread with an
     # active browser session. Close mobile drivers before the independent probe.
@@ -1476,6 +1522,7 @@ def main(*, snapshot_only=False):
     desktop_targets = gaps_to_probe | {key for _,key in priorities}
     if not gaps_to_probe:
         desktop_targets.update(compound_dates)
+        desktop_targets.update(row["date"] for row in found.values())
     if desktop_enabled and not early_attempt and desktop_targets and (covered or circuits_stopped) and budget_left(40):
         try:
             # One rotating window on healthy scans. Retain the three-window
@@ -1499,7 +1546,10 @@ def main(*, snapshot_only=False):
     agreed = set()
     desktop_positive = set()
     desktop_zeros = {}
-    mobile_keys = {(v["date"],norm(v["area"]),norm(v["venue"]),v["time"]) for v in found.values()}
+    mobile_keys = {coordinate(v) for v in found.values()}
+    desktop_recovered = desktop_candidates & mobile_keys
+    print("DESKTOP_MOBILE_CHECKS",len(cross_days),"dates",len(desktop_candidates),
+          "candidates","recovered",len(desktop_recovered),flush=True)
     for probe in calendars:
         desktop_venue = norm(probe["venue"])
         area = norm(TARGETS[probe["venue"]])
@@ -1653,6 +1703,7 @@ def main(*, snapshot_only=False):
             "desktop_zero_removals": coordinates(desktop_zero_removals.values()),
             "recovered": coordinates(v for k,v in found.items() if k in missing),
             "pair_recovered": coordinates(v for v in found.values() if v["date"] in pair_recovered_days),
+            "desktop_recovered": coordinates(v for v in found.values() if coordinate(v) in desktop_recovered),
             "new": coordinates(new.values()), "removed": coordinates(removed.values()),
             "report_sent": False,
         }
@@ -1671,11 +1722,12 @@ def main(*, snapshot_only=False):
             "retry_dates": retry_dates, "outside_range": sorted(outside_range),
             "unavailable_month_count": unavailable_month_count,
             "compound_dates": sorted(compound_dates), "partial_dates": sorted(partial),
-            "removal_rechecks": rechecks, "pending_removal_dates": pending_days,
+            "removal_rechecks": {d:rechecks[d] for d in removal_days}, "pending_removal_dates": pending_days,
+            "desktop_mobile_rechecks": {d:rechecks[d] for d in cross_days},
             "desktop_conflicts": all_conflicts,
             "browser_errors": browser_errors, "browser_recovered": browser_recovered,
             "refresh_errors": refresh_errors, "direct_refreshes": direct_refreshes,
-            "mobile_503": mobile_503, "server_pauses": server_pauses,
+            "mobile_503": mobile_503, "mobile_timeouts": mobile_timeouts, "server_pauses": server_pauses,
             "mobile_pause_until": mobile_pause_until if mobile_pause_until > timestamp else 0,
             "recovery_wait_seconds": circuit_wait_seconds, "recovery_wait_limit": MAX_RECOVERY_WAIT_SECONDS,
             "recovery_stop": wait_stop, "recovery_pauses": circuit_pauses,

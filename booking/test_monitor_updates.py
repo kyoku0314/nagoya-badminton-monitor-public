@@ -126,6 +126,38 @@ class Offline(unittest.TestCase):
         self.assertTrue(h["slot_audit"]["report_sent"])
         self.assertIn("严重异常",json.loads(self.open.call_args.args[0].data)["content"])
 
+    def test_busy_mobile_form_does_not_trigger_an_immediate_homepage_request(self):
+        session=monitor.browser_fallback.BrowserSession.__new__(monitor.browser_fallback.BrowserSession)
+        for status in (502,503,504):
+            page=MagicMock()
+            page.goto.return_value=MagicMock(status=status,headers={})
+            with self.assertRaises(monitor.browser_fallback.PublicPageError) as raised:
+                session.search_page(page,lambda ms:ms)
+            self.assertEqual(raised.exception.code,status)
+            page.goto.assert_called_once()
+            self.assertEqual(page.goto.call_args.args[0],monitor.browser_fallback.SEARCH)
+
+    def test_unhinted_busy_response_recovers_same_day_after_shared_pause(self):
+        clock=[100.0]
+        self.browser.side_effect=None
+        def recover(day,fields,deadline):
+            self.assertEqual(day.isoformat(),DAY)
+            self.assertGreaterEqual(clock[0],100+monitor.BUSY_SWITCH_SECONDS)
+            self.assertLessEqual(deadline-clock[0],25)
+            return "<p>空き検索結果</p>"+SLOT
+        self.browser.return_value.query.side_effect=recover
+        def busy(calls):
+            raise HTTPError("offline",503,"busy",{},None)
+        with patch.object(monitor.time,"monotonic",side_effect=lambda:clock[0]), \
+             patch.object(monitor.time,"sleep",side_effect=lambda delay:clock.__setitem__(0,clock[0]+delay)):
+            calls=self.scan(busy)
+        self.assertEqual(len(calls),1)
+        self.browser.assert_called_once_with(home_first=False)
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertEqual((h["confirmed"],h["mobile_503"],h["retry_dates"]),(1,1,[]))
+        self.assertGreaterEqual(h["recovery_wait_seconds"],monitor.BUSY_SWITCH_SECONDS)
+        self.assertEqual(h["slot_audit"]["listed"],[list(ROW.values())])
+
     def test_explicit_retry_after_keeps_both_mobile_clients_quiet(self):
         def respond(calls):
             if calls[-1][0]=="23":
@@ -366,6 +398,7 @@ class Offline(unittest.TestCase):
                 with patch.object(desktop,"run",return_value=info) as run,patch.object(monitor.time,"time",return_value=t):
                     order=self.scan(mobile,days=(25,23,24))
                 self.assertEqual(order[0][0],"24")
+                self.assertEqual(order[0][1:3],("07","1"))
                 self.assertLess(run.call_args_list[0].kwargs["priority"][name,day],0)
                 h=json.loads(Path("monitor_channel_health_run.json").read_text())
                 self.assertEqual(h["comparison_queue"],[queued,other] if expected else [other])
@@ -424,6 +457,67 @@ class Offline(unittest.TestCase):
         self.assertEqual((order.index("desktop"),len(order)),(14,18))
         h=json.loads(Path("monitor_channel_health_run.json").read_text())
         self.assertEqual((h["confirmed"],h["desktop_early_reason"]),(17,"rotation"))
+
+    def early_evidence(self, dates,first=DAY):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        stamp=int(Clock.now(JST).timestamp())
+        prior=dict(timestamp=stamp-900,desktop_service={"entry_503":1},deferred_dates=[first])
+        Path("monitor_channel_health.json").write_text(json.dumps(prior))
+        probe=dict(venue="名東SC第2競技場",at=stamp,state="EVIDENCE",dates={},comparison_dates=dates)
+        return patch.object(desktop,"run",return_value={**probe,"probes":[probe]})
+
+    def test_meito_missing_evening_recovered_on_single_all_day_query(self):
+        # The desktop-only two-court observation in run 50721053414.
+        day="2026-12-22"
+        row=dict(ROW,date=day,area="名東区",venue="名東SC第2競技場")
+        listing=SLOT.replace("23日","22日").replace(ROW["area"],row["area"]).replace(ROW["venue"],row["venue"])
+        cells = {day:{ROW["time"]:dict(status="AVAILABLE",count=2)}}
+        with self.early_evidence(cells,day) as get:
+            calls=self.scan(lambda c:listing if len(c)==3 else EMPTY,days=(22,23))
+        get.assert_called_once()
+        self.assertEqual(calls,[("22","05","1"),("23","05","1"),("22","07","1")])
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertEqual(h["desktop_mobile_rechecks"],{day:"checked"})
+        self.assertEqual(h["slot_audit"]["desktop_recovered"],[list(row.values())])
+        self.assertEqual((h["confirmed"],h["comparison_queue"]),(2,[]))
+        self.assertEqual([call.args[0].method for call in self.open.call_args_list],["POST","PATCH"])
+        payload=json.loads(self.open.call_args.args[0].data)
+        self.assertNotIn("电脑另见",payload["content"])
+        self.assertEqual(payload["embeds"][0]["description"].count(row["venue"]),1)
+        self.assertIn(day,monitor.single_first_dates(h,{day},datetime.fromtimestamp(h["timestamp"],JST)))
+
+    def test_unresolved_desktop_hint_retains_exact_venue_and_never_promotes_daytime(self):
+        cells={DAY:{ROW["time"]:dict(status="AVAILABLE",count=2)}}
+        daytime=SLOT.replace(ROW["time"],"09:00-12:00").replace(ROW["area"],"名東区").replace(
+            ROW["venue"],"名東SC第2競技場")
+        with self.early_evidence(cells):
+            self.scan(lambda calls:daytime if len(calls)==3 else EMPTY,days=(23,24))
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertFalse(h["slot_audit"]["desktop_recovered"])
+        self.assertFalse(h["slot_audit"]["listed"])
+        self.assertEqual(h["comparison_queue"][0]["venue"],"名東SC第2競技場")
+        payload=json.loads(self.open.call_args.args[0].data)
+        self.assertIn("电脑另见 1 条",payload["content"])
+        self.assertNotIn("09:00",payload["embeds"][0]["description"])
+
+    def test_hints_share_removal_budget_one_per_date_and_do_not_clear_on_compound(self):
+        available=dict(status="AVAILABLE",count=2)
+        dates=tuple(range(21,28))
+        cells={f"2026-12-{d}":{ROW["time"]:available} for d in dates}
+        cells["2026-12-26"]["09:00-12:00"]=available
+        old=dict(ROW,date="2026-12-27")
+        with self.early_evidence(cells):
+            calls=self.scan(lambda c:COMPOUND,days=dates,old={"|".join(old.values()):old})
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        repeated=[c[0] for c in calls[len(dates):]]
+        self.assertEqual(repeated[0],"27")
+        self.assertEqual(len(set(repeated)),len(repeated))
+        self.assertEqual(len(repeated),monitor.MAX_FINAL_RETRIES)
+        self.assertEqual(list(h["removal_rechecks"]),["2026-12-27"])
+        self.assertEqual(list(h["desktop_mobile_rechecks"].values()).count("deferred"),3)
+        self.assertEqual(len(h["comparison_queue"]),8)
+        self.assertEqual(h["slot_audit"]["pending"],[list(old.values())])
+        self.assertEqual(h["slot_audit"]["desktop_recovered"],[])
 
     def test_same_run_zero_resolves_only_exact_pending_slot_and_reopening_alerts(self):
         os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
@@ -617,6 +711,30 @@ class Offline(unittest.TestCase):
         self.assertTrue(h["desktop_early_attempt"])
         self.assertEqual((h["confirmed"],h["desktop_service"]["entry_503"]),(3,2))
 
+    def test_cooled_overdue_venue_leaves_one_early_rotation_available(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        stamp=Clock(2026,12,1,9,tzinfo=JST)
+        t=int(stamp.timestamp())
+        queued=dict(date="2026-12-02",time=ROW["time"],venue=desktop.SHOWA[0],at=t-3000)
+        prior=dict(timestamp=t-900,scan_status="HEALTHY",comparison_queue=[queued])
+        Path("monitor_channel_health.json").write_text(json.dumps(prior))
+        desktop.STATE.write_text(json.dumps({queued["venue"]:dict(at=t-500)}))
+        order=[]
+        def calendar(name,start,deadline,**kwargs):
+            self.assertNotEqual(name,queued["venue"])
+            order.append("desktop")
+            return "9901",{(start.isoformat(),ROW["time"]):dict(status="NO_VACANCY",count=0)}
+        def mobile(calls):
+            order.append(calls[-1][0])
+            return COMPOUND
+        with patch.object(Clock,"now",return_value=stamp),patch.object(monitor.time,"time",return_value=t), \
+             patch.object(desktop,"query_calendar",side_effect=calendar) as get:
+            self.scan(mobile,days=tuple(range(1,18)))
+        get.assert_called_once()
+        self.assertEqual(order.index("desktop"),14)
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertEqual((h["confirmed"],h["desktop_early_reason"],h["comparison_queue"]),(17,"rotation",[queued]))
+
     def test_early_probe_failure_never_replays_or_interrupts_mobile(self):
         os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
         prior=dict(timestamp=int(Clock.now(JST).timestamp())-600,desktop_service={"entry_timeouts":2})
@@ -764,17 +882,25 @@ class EntryRecovery(unittest.TestCase):
         first=self.entry(503)
         second=self.entry(200)
         self.assertIs(self.run_entry(),second)
-        self.assertEqual(self.waits,[2])
+        self.assertEqual(self.waits,[6])
         first.close.assert_called_once_with()
         self.assertEqual([a["http"] for a in self.trace["entry_attempts"]],[503,200])
         self.assertNotIn("pause_until",self.trace)
         self.assertNotIn("reason",self.trace)
 
+    def test_entry_retry_wait_shrinks_only_if_no_server_hint(self):
+        self.entry(503)
+        ok=self.entry(200)
+        self.assertIs(self.run_entry(deadline=10),ok)
+        self.assertEqual(self.waits,[4])
+        self.assertEqual(self.calls,[10000,3000])
+
     def test_timeout_then_recovery_inside_one_budget(self):
         self.entry(desktop.BrowserTimeout("private diagnostic"))
         ok=self.entry(200)
         self.assertIs(self.run_entry(),ok)
-        self.assertEqual(self.calls,[10000,10000])
+        self.assertEqual(self.calls,[10000,8000])
+        self.assertEqual(self.waits,[4])
         self.assertTrue(self.trace["entry_attempts"][0]["timeout"])
         self.assertNotIn("private",json.dumps(self.trace))
 
