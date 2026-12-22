@@ -1,0 +1,29 @@
+name: Anonymous confirmation preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/confirmation-preview.yml']
+permissions:
+  contents: read
+concurrency:
+  group: anonymous-confirmation-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'eb56b2fc1b625c423f52e61af78bb59f1b9c0d73')
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python -m pip install --timeout 20 --retries 2 playwright==1.58.0
+      - name: Public preview only
+        env:
+          BOOKING_MODE: "OFF"
+          BOOKING_SUBMIT: "NO"
+          BOOKING_SINGLE_TEST: "NO"
+        run: python booking/confirmation_preview.py
