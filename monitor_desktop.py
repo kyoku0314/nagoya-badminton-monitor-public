@@ -5,6 +5,7 @@ from email.utils import parsedate_to_datetime
 from math import ceil
 from site_calendar import JST, all_day_monitor, is_holiday
 import json
+import os
 import re
 import time
 import unicodedata
@@ -220,6 +221,18 @@ def live_calendars(info, allowed, started_at, finished_at):
             calendars.append(dict(venue=probe["venue"],state="EVIDENCE",at=probe["at"],dates=dates))
     return calendars
 
+def linked_pair(cell):
+    """Only public numeric result-link fields may survive a calendar merge."""
+    if not isinstance(cell,dict) or not _valid_cell(cell) or cell["status"]!="AVAILABLE":
+        return None
+    value=cell.get("public_pair")
+    if (isinstance(value,list) and len(value)==2 and all(isinstance(v,str) for v in value)
+            and re.fullmatch(r"[0-9]{4}",value[0]) and value[0]!="0000"
+            and re.fullmatch(r"[0-9]{2}",value[1])):
+        return tuple(value)
+    return None
+
+
 def _observations(info, now):
     """Read version-1 latest window and version-2 per-slot history safely."""
     result={}
@@ -231,6 +244,8 @@ def _observations(info, now):
         prior=result.setdefault(day,{}).get(slot,{})
         if stamp>=prior.get("at",-1):
             result[day][slot]={"at":stamp,"status":cell["status"],"count":cell["count"]}
+            if linked_pair(cell):
+                result[day][slot]["public_pair"]=list(linked_pair(cell))
     old=info.get("dates",{})
     if isinstance(old,dict):
         for day,slots in old.items():
@@ -347,6 +362,18 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False,
             continue
         calendar=_observations(state.get(venue,{}),now)
         measured,unverified = rotation_context(venue,previous,calendar,scope,now)
+        # Refresh a known listing whose older positive lacked a linked code.
+        # Respect the same cooldown, window and network budget as normal probes.
+        missing_link=set()
+        for row in previous.values():
+            if not isinstance(row,dict) or row.get("venue")!=venue or row.get("area")!=area:
+                continue
+            day,slot=row.get("date"),row.get("time")
+            if not isinstance(day,str) or day not in scope or not monitored_slot(scope[day],slot):
+                continue
+            cell=calendar.get(day,{}).get(slot,{})
+            if cell.get("status")=="AVAILABLE" and not linked_pair(cell):
+                missing_link.add(scope[day])
         for start,window,usable,window_days in windows:
             score=0
             gap_count=0
@@ -386,6 +413,8 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False,
                     ordinary = 6
                 rank = min((priority.get((norm(venue), d.isoformat()), ordinary)
                             for d in window if d in gaps), default=ordinary) if priority else ordinary
+                if missing_link.intersection(window,gaps):
+                    rank=min(rank,2)
                 # Do not let one repeatedly failing venue occupy every window.
                 # Within the same tier, never-attempted venues go first.
                 rotation_age = stamp(venue) if rank in (2,4,5) else 0
@@ -584,7 +613,7 @@ def query_calendar(venue, day, deadline, *, diagnostic=None, shared_browser=None
             elif context is not None:
                 context.close()
 
-def summarize(cells, selected, window):
+def summarize(cells, selected, window, *, include_pairs=False):
     """Strictly distinguish exact positive links, zero, and non-open markers."""
     by_day = {}
     for (day, slot), item in sorted(cells.items()):
@@ -600,6 +629,8 @@ def summarize(cells, selected, window):
             if not exact or len({f["kyocd"] for f in exact}) != 1 or type(count) is not int or count <= 0:
                 continue
             by_day.setdefault(day,{})[slot] = {"status":"AVAILABLE","count":count}
+            if include_pairs and len(exact)==len(forms):
+                by_day[day][slot]["public_pair"]=[selected,exact[0]["kyocd"]]
         elif status == "NO_VACANCY" and _valid_cell(item):
             by_day.setdefault(day,{})[slot] = {"status":"NO_VACANCY","count":0}
         elif status in ("UNPUBLISHED","UNAVAILABLE_MARK"):
@@ -653,7 +684,9 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=Non
             selected,cells = query_calendar(venue,start,min(deadline,probe_started+PROBE_SECONDS),
                                             diagnostic=trace,**options)
             trace["stage"] = "validate_cells"
-            info["dates"] = summarize(cells,selected,full_window)
+            info["dates"] = summarize(cells,selected,full_window,include_pairs=True)
+            info["run_id"]=os.getenv("GITHUB_RUN_ID")
+            info["attempt"]=os.getenv("GITHUB_RUN_ATTEMPT")
             info["state"] = "EVIDENCE" if info["dates"] else "NO_EXACT_EVIDENCE"
             if info["dates"]:
                 info["failures"] = 0
