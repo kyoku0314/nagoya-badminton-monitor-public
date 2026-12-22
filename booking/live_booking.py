@@ -36,7 +36,7 @@ def notify(message, embed=None):
     except Exception:
         raise SystemExit("Discord delivery failed; check logs without retrying booking.")
 
-def single_booking(*, real=False, probe=False, expected_count=None, read_count=None, force_timeout=False, target=None):
+def single_booking(*, real=False, probe=False, expected_count=None, read_count=None, force_timeout=False, target=None, fresh_check=False):
     from datetime import date
     default = ("2026-12-07", "枇杷島SC第1競技場", "18:00-21:00", "20", "07")
     target = default if target is None else tuple(target)
@@ -152,6 +152,9 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
             if loc.count() != 1 or not loc.is_visible():
                 raise SystemExit(f"Invalid {label} selector")
         print("Target confirmation matched; price is not a booking condition.")
+        if fresh_check:
+            from one_court import fresh_single
+            return fresh_single(page,p,target[:3],rehearse=not submit)
         if not submit:
             if force_timeout:
                 from history import read_history
