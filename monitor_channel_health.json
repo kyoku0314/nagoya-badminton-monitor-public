@@ -1,7 +1,8 @@
 {
   "attempted": 63,
-  "browser_errors": 4,
-  "browser_recovered": 36,
+  "browser_errors": 2,
+  "browser_recovered": 42,
+  "comparison_overdue": 1,
   "comparison_queue": [
     {
       "at": 1797916268,
@@ -28,6 +29,8 @@
     "2027-01-23",
     "2027-01-24",
     "2027-01-25",
+    "2027-01-26",
+    "2027-01-27",
     "2027-01-30",
     "2027-01-31",
     "2027-02-05",
@@ -46,32 +49,35 @@
     "2027-02-22",
     "2027-02-23",
     "2027-02-24",
+    "2027-02-25",
+    "2027-02-26",
     "2027-02-27",
     "2027-02-28"
   ],
   "confirmed": 63,
   "deferred_dates": [],
   "desktop_conflicts": [],
-  "desktop_early_attempt": false,
+  "desktop_early_attempt": true,
+  "desktop_early_reason": "recovery",
   "desktop_service": {
-    "calendars": 0,
+    "calendars": 1,
     "entry_503": 0,
-    "entry_timeouts": 2,
+    "entry_timeouts": 0,
     "paused": 0,
     "probes": 1,
     "recovered": 0,
-    "retries": 1
+    "retries": 0
   },
-  "direct_refreshes": 2,
-  "elapsed_seconds": 185,
+  "direct_refreshes": 1,
+  "elapsed_seconds": 134,
   "final_retries": 0,
   "final_retry_confirmed": 0,
-  "http_errors": 4,
-  "interval_seconds": 921,
-  "mobile_503": 2,
+  "http_errors": 3,
+  "interval_seconds": 845,
+  "mobile_503": 3,
   "mobile_pause_until": 0,
   "outside_range": [],
-  "pair_browser_attempts": 11,
+  "pair_browser_attempts": 9,
   "pair_efficiency": {
     "2026-12-22/2026-12-23": {
       "confirmed_days": 1,
@@ -134,7 +140,7 @@
         2,
         2
       ],
-      "timestamp": 1797918464
+      "timestamp": 1797919288
     },
     "2027-01-08/2027-01-09": {
       "confirmed_days": 1,
@@ -169,7 +175,7 @@
         2,
         2
       ],
-      "timestamp": 1797918465
+      "timestamp": 1797919289
     },
     "2027-01-14/2027-01-15": {
       "confirmed_days": 2,
@@ -183,7 +189,7 @@
         2,
         2
       ],
-      "timestamp": 1797918460
+      "timestamp": 1797919284
     },
     "2027-01-16/2027-01-17": {
       "confirmed_days": 1,
@@ -218,7 +224,7 @@
         2,
         2
       ],
-      "timestamp": 1797918463
+      "timestamp": 1797919287
     },
     "2027-01-22/2027-01-23": {
       "confirmed_days": 1,
@@ -267,7 +273,7 @@
         2,
         2
       ],
-      "timestamp": 1797918461
+      "timestamp": 1797919285
     },
     "2027-01-30/2027-01-31": {
       "confirmed_days": 1,
@@ -288,7 +294,7 @@
         2,
         2
       ],
-      "timestamp": 1797918462
+      "timestamp": 1797919286
     },
     "2027-02-03/2027-02-04": {
       "confirmed_days": 2,
@@ -302,7 +308,7 @@
         2,
         2
       ],
-      "timestamp": 1797918466
+      "timestamp": 1797919290
     },
     "2027-02-05/2027-02-06": {
       "confirmed_days": 1,
@@ -337,7 +343,7 @@
         2,
         2
       ],
-      "timestamp": 1797918466
+      "timestamp": 1797919291
     },
     "2027-02-11/2027-02-12": {
       "confirmed_days": 1,
@@ -382,9 +388,10 @@
         2,
         2,
         2,
+        2,
         2
       ],
-      "timestamp": 1797918467
+      "timestamp": 1797919292
     },
     "2027-02-17/2027-02-18": {
       "confirmed_days": 1,
@@ -476,16 +483,16 @@
   "partial_dates": [],
   "pending_removal_dates": [],
   "planned": 63,
-  "recovery_pauses": 4,
+  "recovery_pauses": 3,
   "recovery_stop": null,
   "recovery_wait_limit": 180,
-  "recovery_wait_seconds": 51,
-  "refresh_errors": 3,
+  "recovery_wait_seconds": 60,
+  "refresh_errors": 2,
   "removal_rechecks": {},
   "retry_dates": [],
   "run_attempt": "1",
-  "run_id": "50983835466",
-  "scan_interval_seconds": 894,
+  "run_id": "50986082720",
+  "scan_interval_seconds": 896,
   "scan_status": "HEALTHY",
   "server_pauses": 0,
   "single_first_since": {
@@ -563,13 +570,13 @@
     "removed": [],
     "report_sent": true
   },
-  "started_at": 1797918361,
+  "started_at": 1797919257,
   "submit_attempts": {
-    "browser": 47,
-    "http": 6,
-    "total": 53
+    "browser": 51,
+    "http": 4,
+    "total": 55
   },
-  "timestamp": 1797918546,
+  "timestamp": 1797919391,
   "transport_failed": 0,
   "unavailable_month_count": 0
 }
