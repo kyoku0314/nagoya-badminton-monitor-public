@@ -227,13 +227,21 @@ def main():
                             (verified["date"],venue_key(verified["venue"]),verified["time"])!=key or
                             verified.get("requested") not in (None,1) or verified.get("available")==0):
                         raise ValueError("Preview mismatch")
+                    free=verified.get("available")
+                    if free is not None and (type(free) is not int or free<1):
+                        raise ValueError("Invalid available court count")
+                    if free is not None:
+                        room=min(room,free)
                     def amount(field):
                         value=verified.get(field)
                         return f"{value:,}円" if type(value) is int and value>=0 else "未确认"
                     confirmed_key=key
                     probe_report=(f"{day} {v} {slot} 确认页通过（只读）"
-                                  f"｜使用料 {amount('fee_yen')}｜附属料金 {amount('additional_yen')}"
-                                  f"｜合计 {amount('total_yen')}｜申请面数 {verified.get('requested') or '未确认'}")
+                                  f"｜空余面数 {free if free is not None else '未确认'}"
+                                  f"｜申请面数 {verified.get('requested') or '未确认'}")
+                    if cfg.get("notify_price") is True:
+                        probe_report+=(f"｜使用料 {amount('fee_yen')}｜附属料金 {amount('additional_yen')}"
+                                       f"｜合计 {amount('total_yen')}")
                 except (Exception,SystemExit) as exc:
                     probe_report="候选确认页未核实："+type(exc).__name__
             simulated=0
@@ -242,14 +250,14 @@ def main():
                 def mock_submit():
                     shadow[key]+=1
                     return "SUCCESS"
-                status=topup_controller(lambda:shadow[key],lambda:1 if shadow[key]-before<budget else 0,mock_submit,print,Lock(),limit)
+                status=topup_controller(lambda:shadow[key],lambda:1 if shadow[key]-before<min(room,budget) else 0,mock_submit,print,Lock(),limit)
                 if status!="DONE":
                     raise ValueError("Simulation stopped")
                 simulated=shadow[key]-before
                 budget-=simulated
             d=dt.date.fromisoformat(day)
-            lines.append(f"**{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}）** {slot.replace(':00','')}\n{row['area']}｜{row['venue']}｜已有{n}面｜最多可补{room}面｜{'已核对确认页' if confirmed_key==key else '未核对确认页'}｜假设持续有空场，模拟新增{simulated}面")
-    header=f"🧪 **智能预约联合测试｜未预约**\n查询覆盖 {checked}/{cfg['days_ahead']} 天\n电话预约疑似日期已排除（{skipped}个候选时段）。\n以下为候选；实际空余面数及官网上限尚未核实。"
+            lines.append(f"**{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}）** {slot.replace(':00','')}\n{row['area']}｜{row['venue']}｜已有{n}面｜最多可补{room}面｜{'已核对确认页' if confirmed_key==key else '未核对确认页'}｜模拟新增{simulated}面")
+    header=f"🧪 **智能预约联合测试｜未预约**\n查询覆盖 {checked}/{cfg['days_ahead']} 天\n电话预约疑似日期已排除（{skipped}个候选时段）。\n以下仅为模拟，未确认余量时按持续有空场估算，官网上限待核实。"
     header += f"\n双端公开编号一致 {list(checks.values()).count('PUBLIC_MATCH')} 场｜拦截 {diag['cross_blocked']} 场｜其余未双端验证"
     header += f"\n公开参数记录：{len(rows)} 条（不授权预约）"
     header += f"\n只读验证：{probe_report}｜模拟总新增：{initial_budget-budget}面（非实际预约）"
