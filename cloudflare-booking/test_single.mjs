@@ -38,3 +38,6 @@ assert.equal((await call(5,{sh:"8888"})).reason,"PENDING_OR_CONFLICT");
 assert.equal((await call(6,{start:660,end:780})).reason,"PENDING_OR_CONFLICT");
 assert.equal((await call(7,{start:720,end:900})).accepted,true);
 console.log("PASS isolated worker: disabled, auth, input, concurrency, recovery, cap, overlaps, adjacent");
+assert.deepEqual(await call(1,{},"check",{...env,SINGLE_ENABLED:"NO",GUARD:null}),{authenticated:true,enabled:false});
+assert.equal((await req(1,{},"check",env,env.GUARD_TOKEN)).status,403);
+assert.equal((await req(1,{},"check",{...env,GUARD_TOKEN:env.SINGLE_TOKEN})).status,403);
