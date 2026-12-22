@@ -6563,13 +6563,13 @@
     "state": "QUERY_FAILED"
   },
   "庄内緑地室内広場": {
-    "at": 1797906117,
+    "at": 1797917472,
     "diagnostic": {
-      "cells": 42,
-      "elapsed_ms": 1770,
+      "cells": 39,
+      "elapsed_ms": 1775,
       "entry_attempts": [
         {
-          "elapsed_ms": 744,
+          "elapsed_ms": 900,
           "http": 200
         }
       ],
@@ -6577,8 +6577,8 @@
       "reason": "no_exact_cells",
       "stage": "validate_cells"
     },
-    "failures": 2,
-    "start": "2027-02-11",
+    "failures": 3,
+    "start": "2026-12-22",
     "state": "NO_EXACT_EVIDENCE"
   },
   "志段味SL競技場": {
