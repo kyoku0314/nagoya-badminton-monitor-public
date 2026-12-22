@@ -1,6 +1,9 @@
 name: Synthetic guard lifecycle
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/guard-lifecycle.yml']
 permissions:
   contents: read
 env:
@@ -10,7 +13,7 @@ env:
   SUITE_ID: ${{ github.run_id }}${{ github.run_attempt }}
 jobs:
   acquire:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '5a0f38da556edb3368edbdf4eee9c747ac231d42')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
