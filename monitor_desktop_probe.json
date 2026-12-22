@@ -8952,7 +8952,7 @@
     "state": "EVIDENCE"
   },
   "昭和SC第2競技場": {
-    "at": 1797900173,
+    "at": 1797902038,
     "calendar": {
       "2026-12-20": {
         "09:00-12:00": {
@@ -10012,26 +10012,26 @@
       }
     },
     "diagnostic": {
-      "elapsed_ms": 13201,
+      "elapsed_ms": 3541,
       "entry_attempts": [
         {
-          "elapsed_ms": 10001,
-          "timeout": true,
+          "elapsed_ms": 554,
+          "http": 503,
           "wait_seconds": 2
         },
         {
-          "elapsed_ms": 555,
+          "elapsed_ms": 561,
           "http": 503
         }
       ],
       "http": 503,
-      "pause_until": 1797900487,
+      "pause_until": 1797902342,
       "reason": "unexpected_response",
       "stage": "entry"
     },
     "error": "RuntimeError",
     "failures": 0,
-    "start": "2026-12-27",
+    "start": "2026-12-23",
     "state": "QUERY_FAILED"
   },
   "東SC第1競技場": {
