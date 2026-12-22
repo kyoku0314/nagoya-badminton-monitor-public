@@ -105,15 +105,41 @@ def live_gate(key,pair):
 
 
 def transport(action, body):
+    return _post_guard(action,body,os.environ.get("SINGLE_GUARD_TOKEN"))
+
+
+def _post_guard(action,body,token):
     from remote_guard_test import NoRedirect
     import urllib.request
-    if action not in ("/single/begin","/single/verify"):
+    if not token or action not in ("/single/begin","/single/verify","/single/check"):
         raise ValueError("Invalid operation")
     req=urllib.request.Request("https://nagoya-booking-guard.kyoku0314.workers.dev"+action,
         data=json.dumps(body).encode(),headers={"Content-Type":"application/json",
-        "Authorization":"Bearer "+os.environ["SINGLE_GUARD_TOKEN"]})
+        "User-Agent":"NagoyaBookingGuard/1.0",
+        "Authorization":"Bearer "+token})
     with urllib.request.build_opener(NoRedirect()).open(req,timeout=20) as resp:
         return json.load(resp)
+
+
+def verify_disabled_guard():
+    """Read-only authentication check. Never acquire or release a lock."""
+    from urllib.error import HTTPError
+    token=os.environ.get("SINGLE_GUARD_TOKEN")
+    test=os.environ.get("GUARD_TOKEN")
+    if not token or not test or token==test:
+        raise RuntimeError("Separate guard credentials required")
+    reply=transport("/single/check",{})
+    if reply.get("authenticated") is not True or reply.get("enabled") is not False:
+        raise RuntimeError("Guard not authenticated in disabled mode")
+    try:
+        _post_guard("/single/check",{},test)
+    except HTTPError as exc:
+        with exc:
+            if exc.code==403 and exc.read(32)==b"Disabled":
+                print("PRODUCTION_AUTH_HTTP 200 TEST_REJECTED_BY_WORKER 403 SUBMISSION_DISABLED")
+                return
+        raise
+    raise RuntimeError("Test credential was not rejected")
 
 
 def owned_codes(form):
