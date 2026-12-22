@@ -218,7 +218,7 @@ def guarded_submit(page,pw,key,confirm,pair,cfg):
             expected=dict(ymd=day.replace("-",""),sh_cd=pair[0],kyo_cd=pair[1],sy_cd="024")
             if any(payload.get(k)!=[v] for k,v in expected.items()):
                 return route.abort()
-            if os.getenv("FIXED_UNIT_TARGET") and payload.get("men")!=[""]:
+            if os.getenv("FIXED_UNIT_TARGET") and (len(payload.get("men",[]))!=1 or payload["men"][0].strip()):
                 return route.abort()
             print("SINGLE_POST_DISPATCH",flush=True)
             sent=True
@@ -267,12 +267,16 @@ def fresh_single(page,pw,key,*,rehearse=False):
             raise ValueError("Details changed")
         # An empty hidden field is allowed only for this explicitly attested
         # fixed-unit form. A selectable or conflicting quantity always stops.
-        men=form.evaluate("""f=>Array.from(f.elements).filter(e=>e.name==='men').map(e=>[e.type,e.value,e.disabled])""")
+        men=form.evaluate("""f=>Array.from(f.elements).filter(e=>e.name==='men').map(e=>[e.type,e.value.trim(),e.disabled])""")
+        if rehearse:
+            print("UNIT_CHECK",men==[["hidden","",False]],page.locator("select").count(),os.getenv("FIXED_UNIT_TARGET")==exact,flush=True)
         if (men!=[["hidden","",False]] or page.locator("select").count()
             or os.getenv("FIXED_UNIT_TARGET")!=exact
             or any(x in clean(body) for x in ("申込面数","利用面数","予約面数","使用面数","申請面数"))):
             raise ValueError("Unexpected quantity controls")
         cfg=json.loads(Path(__file__).with_name("config.json").read_text()) if rehearse else live_gate(key,pair)
+        if rehearse and os.getenv("REHEARSE_OTHER_AREA")=="YES":
+            cfg["priority_areas"].append(row["area"])
         policy(cfg,row,datetime.now(ZoneInfo("Asia/Tokyo")))
         for selector in ('input[name=id][type=text]','input[name=pass][type=password]'):
             loc=page.locator(selector)
