@@ -156,9 +156,20 @@ class TestReadOnly(unittest.TestCase):
         self.history.return_value=({(a["date"],a["venue"],a["time"]):3},[])
         out=self.exercise([a,b],[evidence(a),evidence(b)])
         self.probe.assert_called_once_with(a["date"],a["venue"],a["time"])
-        self.assertIn("使用料 1,000円｜附属料金 1,000円｜合计 未确认",out)
+        self.assertNotIn("使用料",out)
+        self.assertNotIn("円",out)
         self.assertIn("模拟总新增：1面",out)
         self.assertIn("未核对确认页",out)
+
+    def test_price_never_changes_court_budget(self):
+        row=vacancy("2026-12-25")
+        for price in (None,0,999999):
+            self.probe.side_effect=lambda d,v,t:dict(date=d,venue=v,time=t,available=1,
+                                                    booking_authorized=False,total_yen=price)
+            out=self.exercise([row],[evidence(row)])
+            self.assertIn("模拟总新增：1面",out)
+            self.assertIn("最多可补1面",out)
+            self.assertNotIn("円",out)
 
     def test_two_days_ahead_evidence_only(self):
         a=vacancy("2026-12-24")
