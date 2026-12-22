@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '0abef292d7cf83aa6f279e44a4b6edb6198890ac')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '3d3711d31434ac358792e7eba10378ef044f7324')
     runs-on: ubuntu-latest
     timeout-minutes: 6
     container:
