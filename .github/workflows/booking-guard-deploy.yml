@@ -51,9 +51,10 @@ jobs:
           python - <<'PY'
           from remote_guard_test import call, GuardError
           import os,time
-          print("Separate production credential configured:",bool(os.getenv("SINGLE_GUARD_TOKEN")))
+          from one_court import verify_disabled_guard
           for i in range(5):
               try:
+                  verify_disabled_guard()
                   assert 'state' in call('/status',{'id':'test-0','before':0})
                   try:
                       call('/single/status',{})
