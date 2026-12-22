@@ -1,0 +1,39 @@
+name: One court offline regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'booking/one_court.py'
+      - 'booking/test_one_court.py'
+      - 'booking/live_booking.py'
+      - 'booking/smart_simulation.py'
+      - 'cloudflare-booking/worker.js'
+      - 'cloudflare-booking/test_single.mjs'
+      - '.github/workflows/one-court-offline.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BOOKING_MODE: 'OFF'
+      BOOKING_SUBMIT: 'NO'
+      BOOKING_SINGLE_TEST: 'NO'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node cloudflare-booking/test_single.mjs
+      - run: python3 -m pip install --timeout 20 --retries 2 playwright==1.58.0
+      - name: Run offline regression without browser binaries or account access
+        run: |
+          python3 booking/test_one_court.py
+          python3 booking/test_confirmation_preview.py
+          python3 booking/test_smart_readonly.py
+          python3 booking/test_history_guard_status.py
+          python3 booking/smart_simulation.py
