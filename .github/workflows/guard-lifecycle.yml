@@ -1,0 +1,64 @@
+name: Synthetic guard lifecycle
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/guard-lifecycle.yml']
+permissions:
+  contents: read
+env:
+  BOOKING_MODE: "OFF"
+  BOOKING_SUBMIT: "NO"
+  BOOKING_SINGLE_TEST: "NO"
+  SUITE_ID: ${{ github.run_id }}${{ github.run_attempt }}
+jobs:
+  acquire:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '4e6ca2667993d4a9f1752828975d18a4c5f05519')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 booking/smart_simulation.py
+      - name: Race for the fourth synthetic court
+        working-directory: booking
+        env:
+          GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+          GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
+        run: |
+          python3 - begin <<'PY'
+          import joint_conflict_test as suite
+          suite.notify = lambda _: None
+          suite.main()
+          PY
+  verify:
+    needs: acquire
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify persisted conflict and capacity checks on a fresh runner
+        working-directory: booking
+        env:
+          GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+          GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
+        run: |
+          python3 - verify <<'PY'
+          import joint_conflict_test as suite
+          suite.notify = lambda _: None
+          suite.main()
+          PY
+      - name: Exercise duplicate protection and uncertain outcomes
+        working-directory: booking
+        env:
+          GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+          GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import cloud_joint_test as suite
+          suite.notify = lambda _: None
+          suite.main()
+          PY
