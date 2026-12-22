@@ -149,11 +149,13 @@ def main():
     blocked_dates={d for d,v,t in blocked}
     from live_booking import overlaps
     from confirmation_preview import preview
-    from smart_simulation import topup_controller
+    from smart_simulation import topup_controller, target_counter
     from threading import Lock
     probe_done=False
     probe_report="未找到可验证候选"
     shadow=Counter({(d,venue_key(v),t):n for (d,v,t),n in history.items()})
+    if len(shadow)!=len(history) or any(type(n) is not int or n<=0 for n in shadow.values()):
+        raise HistoryReadError("Ambiguous personal history")
     rows=read_public_rows(started)
     checks=desktop_checks(snapshot,rows,dt.datetime.now(JST).timestamp()) if "--shared" in sys.argv else {}
     for (day,slot),venues in groups.items():
@@ -189,7 +191,7 @@ def main():
             diag['conflict']+=1
             for row in venues.values(): reason(row,"不同场馆时间冲突")
             continue
-        options=[(v,row) for v,row in venues.items() if (not existing or v in existing) and not any(d==day and n>0 and other!=v and overlaps(t,slot) for (d,other,t),n in shadow.items())]
+        options=[(v,row) for v,row in venues.items() if (not existing or v in existing) and not any(d==day and n>0 and (other!=v or t!=slot) and overlaps(t,slot) for (d,other,t),n in shadow.items())]
         if not options:
             diag['conflict']+=1
             continue
@@ -225,7 +227,8 @@ def main():
                     verified=preview(day,row["venue"],slot)
                     if (verified.get("booking_authorized") is not False or
                             (verified["date"],venue_key(verified["venue"]),verified["time"])!=key or
-                            verified.get("requested") not in (None,1) or verified.get("available")==0):
+                            (verified.get("requested") is not None and
+                             (type(verified["requested"]) is not int or verified["requested"]!=1)) or verified.get("available")==0):
                         raise ValueError("Preview mismatch")
                     free=verified.get("available")
                     if free is not None and (type(free) is not int or free<1):
@@ -246,11 +249,15 @@ def main():
                     probe_report="候选确认页未核实："+type(exc).__name__
             simulated=0
             if budget > 0 and confirmed_key == key:
-                before=shadow[key]
+                final_history, final_blocked=read_history_retry(include_eligibility=True)
+                if dict(final_history)!=dict(history) or final_blocked!=blocked:
+                    raise HistoryReadError("Personal history changed during preview")
+                read_count=target_counter(key,history,blocked)
+                before=read_count(shadow,blocked)
                 def mock_submit():
                     shadow[key]+=1
                     return "SUCCESS"
-                status=topup_controller(lambda:shadow[key],lambda:1 if shadow[key]-before<min(room,budget) else 0,mock_submit,print,Lock(),limit)
+                status=topup_controller(lambda:read_count(shadow,blocked),lambda:1 if shadow[key]-before<min(room,budget) else 0,mock_submit,print,Lock(),limit)
                 if status!="DONE":
                     raise ValueError("Simulation stopped")
                 simulated=shadow[key]-before
