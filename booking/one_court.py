@@ -116,6 +116,24 @@ def transport(action, body):
         return json.load(resp)
 
 
+def owned_codes(form):
+    """The city page uses legacy table markup. Require one owned control per code."""
+    fields=form.evaluate("""f=>Array.from(f.elements)
+        .filter(e=>['ymd','sy_cd','sh_cd','kyo_cd'].includes(e.name))
+        .map(e=>[e.name,e.type,e.disabled,e.value])""")
+    import re
+    codes={}
+    patterns={"ymd":"[0-9]{8}","sy_cd":"024","sh_cd":"[0-9]{4}","kyo_cd":"[0-9]{2}"}
+    for name,kind,disabled,value in fields:
+        if (name not in patterns or name in codes or kind!="hidden" or disabled
+                or not re.fullmatch(patterns[name],value)):
+            raise ValueError("Unverified form identity")
+        codes[name]=value
+    if set(codes)!=set(patterns):
+        raise ValueError("Incomplete form identity")
+    return codes
+
+
 def from_page(page,pw,key):
     from smart_live_test import read_public_rows,desktop_checks
     from confirmation_preview import fields,clean,ROOT
@@ -134,17 +152,13 @@ def from_page(page,pw,key):
         form=page.locator('form[name="user"][action="sp04004"]')
         if form.count()!=1 or form.evaluate("f=>[f.method,f.action]")!=["post",ROOT+"sp04004"]:
             raise ValueError("Unverified form")
-        def hidden(name):
-            loc=form.locator('input[type=hidden][name="'+name+'"]')
-            if loc.count()!=1:
-                raise ValueError("Missing or ambiguous identity")
-            return loc.input_value()
-        if hidden("ymd")!=day.replace("-","") or hidden("sy_cd")!="024":
+        codes=owned_codes(form)
+        if codes["ymd"]!=day.replace("-",""):
             raise ValueError("Date or sport mismatch")
         body=page.locator("body").inner_text()
         if not all(clean(x) in clean(body) for x in (venue,slot,"バドミントン")):
             raise ValueError("Confirmation mismatch")
-        proof=dict(pair=(hidden("sh_cd"),hidden("kyo_cd")),key=key,
+        proof=dict(pair=(codes["sh_cd"],codes["kyo_cd"]),key=key,
                    requested=fields(body.splitlines())["requested"])
         mobile=read_public_rows()
         pair=confirmed_pair(row,snapshot,mobile,desktop_checks(snapshot,mobile,time.time()),proof)
