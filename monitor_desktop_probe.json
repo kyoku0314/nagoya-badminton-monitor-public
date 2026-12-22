@@ -4121,28 +4121,6 @@
   "天白SC第2競技場": {
     "at": 1797922279,
     "calendar": {
-      "2026-12-20": {
-        "09:00-12:00": {
-          "at": 1797767149,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797767149,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797767149,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797767149,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
       "2026-12-21": {
         "09:00-12:00": {
           "at": 1797812228,
@@ -5988,7 +5966,7 @@
     "state": "EVIDENCE"
   },
   "市体育館競技場": {
-    "at": 1797921551,
+    "at": 1797940206,
     "calendar": {
       "2026-12-20": {
         "09:00-12:00": {
@@ -6234,20 +6212,27 @@
       }
     },
     "diagnostic": {
-      "cells": 52,
-      "elapsed_ms": 1699,
+      "elapsed_ms": 14825,
       "entry_attempts": [
         {
-          "elapsed_ms": 663,
-          "http": 200
+          "elapsed_ms": 10002,
+          "timeout": true,
+          "wait_seconds": 4
+        },
+        {
+          "elapsed_ms": 394,
+          "http": 503
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "http": 503,
+      "pause_until": 1797940522,
+      "reason": "unexpected_response",
+      "stage": "entry"
     },
+    "error": "RuntimeError",
     "failures": 0,
-    "start": "2026-12-23",
-    "state": "EVIDENCE"
+    "start": "2026-12-22",
+    "state": "QUERY_FAILED"
   },
   "庄内緑地室内広場": {
     "at": 1797927051,
