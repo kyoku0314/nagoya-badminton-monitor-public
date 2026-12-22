@@ -90,13 +90,17 @@ def preview(day, venue, slot):
             form=page.locator('form[name="user"][action="sp04004"]')
             names=form.evaluate("f=>Array.from(f.elements,e=>e.name).filter(n=>/^[a-zA-Z0-9_]{1,30}$/.test(n))")
             print("CONFIRMATION_FIELD_NAMES",json.dumps(sorted(set(names))),flush=True)
+            # Use form.elements: the site's legacy markup can place associated
+            # controls outside the form's DOM subtree.
+            evidence=form.evaluate("""f=>Array.from(f.elements).filter(e=>
+                ['sh_cd','kyo_cd','sy_cd','men','ymd'].includes(e.name)).map(e=>
+                [e.name,e.type,/^[0-9]{1,8}$/.test(e.value)?e.value:null])""")
+            print("PUBLIC_FIELD_STRUCTURE",json.dumps(evidence),flush=True)
             public={}
             for name,pattern in (("sh_cd",r"[0-9]{4}"),("kyo_cd",r"[0-9]{2}"),("sy_cd",r"[0-9]{3}")):
-                loc=form.locator('input[type=hidden][name="'+name+'"]')
-                if loc.count()==1:
-                    val=loc.input_value(timeout=remaining())
-                    if re.fullmatch(pattern,val):
-                        public[name]=val
+                vals=[v for k,kind,v in evidence if k==name and kind=="hidden"]
+                if len(vals)==1 and re.fullmatch(pattern,vals[0] or ""):
+                    public[name]=vals[0]
             print("PUBLIC_FORM_CODES",json.dumps(public),flush=True)
             lines=body.splitlines()
             # A single vacancy on the result row does not prove a requested quantity.
