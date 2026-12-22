@@ -3608,7 +3608,7 @@
     "state": "EVIDENCE"
   },
   "天白SC第1競技場": {
-    "at": 1797933486,
+    "at": 1797942673,
     "calendar": {
       "2026-12-21": {
         "09:00-12:00": {
@@ -3634,154 +3634,176 @@
       },
       "2026-12-22": {
         "09:00-12:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1797836462,
-          "count": 0,
-          "status": "NO_VACANCY"
+          "at": 1797942673,
+          "count": 1,
+          "status": "AVAILABLE"
         }
       },
       "2026-12-23": {
         "09:00-12:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 2,
           "status": "AVAILABLE"
         },
         "12:00-15:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2026-12-24": {
         "09:00-12:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1797836462,
-          "count": 0,
-          "status": "NO_VACANCY"
+          "at": 1797942673,
+          "count": 6,
+          "status": "AVAILABLE"
         },
         "18:00-21:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2026-12-25": {
         "09:00-12:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2026-12-26": {
         "09:00-12:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2026-12-27": {
         "09:00-12:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2026-12-28": {
         "09:00-12:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1797836462,
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1797836462,
+          "at": 1797942673,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2027-01-04": {
+        "09:00-12:00": {
+          "at": 1797942673,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797942673,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797942673,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797942673,
           "count": 0,
           "status": "NO_VACANCY"
         }
@@ -4096,27 +4118,25 @@
       }
     },
     "diagnostic": {
-      "elapsed_ms": 14957,
+      "cells": 52,
+      "elapsed_ms": 15402,
       "entry_attempts": [
         {
-          "elapsed_ms": 10004,
+          "elapsed_ms": 10002,
           "timeout": true,
           "wait_seconds": 4
         },
         {
-          "elapsed_ms": 389,
-          "http": 503
+          "elapsed_ms": 678,
+          "http": 200
         }
       ],
-      "http": 503,
-      "pause_until": 1797933802,
-      "reason": "unexpected_response",
-      "stage": "entry"
+      "http": 200,
+      "stage": "complete"
     },
-    "error": "RuntimeError",
     "failures": 0,
     "start": "2026-12-22",
-    "state": "QUERY_FAILED"
+    "state": "EVIDENCE"
   },
   "天白SC第2競技場": {
     "at": 1797922279,
@@ -6782,314 +6802,6 @@
         },
         "18:00-21:00": {
           "at": 1797894448,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2027-02-11": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-02-12": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2027-02-13": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2027-02-14": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2027-02-15": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-02-16": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2027-02-17": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": 6,
-          "status": "AVAILABLE"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2027-02-18": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2027-02-19": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2027-02-20": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2027-02-21": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-02-22": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-02-23": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-02-24": {
-        "09:00-12:00": {
-          "at": 1797769116,
-          "count": 4,
-          "status": "AVAILABLE"
-        },
-        "12:00-15:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797769116,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797769116,
           "count": 0,
           "status": "NO_VACANCY"
         }
