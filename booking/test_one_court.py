@@ -23,6 +23,19 @@ class Tests(unittest.TestCase):
             return dict(accepted=True,op=body["op"],phase="pending" if path.endswith("begin") else "confirmed")
         self.guard=Guard(self.key,self.proof["pair"],transport)
 
+    def test_owned_fields(self):
+        from one_court import owned_codes
+        values=[["ymd","hidden",False,"20270106"],["sh_cd","hidden",False,"0601"],
+                ["kyo_cd","hidden",False,"05"],["sy_cd","hidden",False,"024"]]
+        form=Mock()
+        form.evaluate.return_value=values
+        self.assertEqual(owned_codes(form)["sh_cd"],"0601")
+        for case in (values[:-1],values+[values[0]],values[:-1]+[["sy_cd","hidden",True,"024"]],
+                     values[:-1]+[["sy_cd","hidden",False,"025"]]):
+            form.evaluate.return_value=case
+            with self.assertRaises(ValueError):
+                owned_codes(form)
+
     def test_disabled(self):
         with patch.dict(os.environ,{"BOOKING_MODE":"OFF","BOOKING_SUBMIT":"NO"},clear=True):
             with self.assertRaises(RuntimeError):
