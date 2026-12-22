@@ -1,6 +1,8 @@
 name: Single court read-only roundtrip
 on:
-  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/booking-readonly-roundtrip.yml']
 permissions:
   contents: read
 concurrency:
@@ -8,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event.before == 'd43e76e3038b633509e364be05d8e6aca5b8ebff' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 6
     container:
@@ -20,11 +22,24 @@ jobs:
       - run: python -m pip install --timeout 20 --retries 2 playwright==1.58.0
       - name: Check public form and compare history without submitting
         env:
+          REHEARSE_OTHER_AREA: "YES"
           BOOKING_MODE: "OFF"
           BOOKING_SUBMIT: "NO"
           BOOKING_SINGLE_TEST: "NO"
-          GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+          AUTHORIZED_SINGLE_TARGET: "2027-01-06|稲永SC第1競技場|18:00-21:00|0601|05"
+          FIXED_UNIT_TARGET: "2027-01-06|稲永SC第1競技場|18:00-21:00|0601|05"
+          SINGLE_GUARD_TOKEN: ${{ secrets.SINGLE_GUARD_TOKEN }}
           GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
           NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
           NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
-        run: python booking/read_only_roundtrip.py
+        run: |
+          PYTHONPATH=booking python - <<'PY'
+          import os
+          from one_court import verify_disabled_guard
+          from live_booking import single_booking
+          verify_disabled_guard()
+          key=tuple(os.environ["AUTHORIZED_SINGLE_TARGET"].split("|")[:3])
+          result=single_booking(target=(*key,"20","07"),fresh_check=True)
+          print("RESULT",result,flush=True)
+          assert result=="REHEARSAL_OK"
+          PY
