@@ -1,55 +1,30 @@
 name: Single court read-only roundtrip
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/booking-readonly-roundtrip.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: single-read-only-roundtrip
   cancel-in-progress: false
 jobs:
-  credential:
-    if: github.ref == 'refs/heads/main' && github.event.before == 'f42b733619cb811643c70324eca9bb30cf409e69' && github.run_attempt == 1
+  preview:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 6
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
     steps:
-      - env:
-          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          python - <<'PY'
-          import os,urllib.request as u,json,re
-          account=os.environ["ACCOUNT"]
-          assert re.fullmatch("[a-f0-9]{32}",account)
-          class Block(u.HTTPRedirectHandler):
-              def redirect_request(self,*a):return None
-          url="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers/scripts/nagoya-booking-guard/secrets"
-          req=u.Request(url,headers={"Authorization":"Bearer "+os.environ["CF"]})
-          with u.build_opener(Block()).open(req,timeout=15) as r:
-              data=json.load(r)
-          assert data["success"]
-          print("WORKER_SINGLE_SECRET_PRESENT",any(x["name"]=="SINGLE_TOKEN" for x in data["result"]))
-          PY
-      - env:
-          SINGLE_GUARD_TOKEN: ${{ secrets.SINGLE_GUARD_TOKEN }}
-          TEST_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
-        run: |
-          python - <<'PY'
-          import os,urllib.request as u,urllib.error,json,time
-          class Block(u.HTTPRedirectHandler):
-              def redirect_request(self,*a):return None
-          def check(t):
-              req=u.Request("https://nagoya-booking-guard.kyoku0314.workers.dev/single/check",data=b"{}",headers={"Authorization":"Bearer "+t})
-              try:
-                  with u.build_opener(Block()).open(req,timeout=10) as r:return json.load(r)
-              except urllib.error.HTTPError as e:return e.code
-          token=os.environ["SINGLE_GUARD_TOKEN"]
-          assert token,"Missing GitHub secret"
-          assert token!=os.environ["TEST_TOKEN"]
-          result=check(token)
-          print("PRODUCTION_AUTH_HTTP",result if type(result)==int else 200,flush=True)
-          assert check(os.environ["TEST_TOKEN"])==403
-          assert result==dict(authenticated=True,enabled=False),"Worker did not authenticate in disabled mode"
-          print("CREDENTIAL_MATCHED TEST_REJECTED SUBMISSION_DISABLED")
-          PY
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python -m pip install --timeout 20 --retries 2 playwright==1.58.0
+      - name: Check public form and compare history without submitting
+        env:
+          BOOKING_MODE: "OFF"
+          BOOKING_SUBMIT: "NO"
+          BOOKING_SINGLE_TEST: "NO"
+          GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+          GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
+          NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
+          NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
+        run: python booking/read_only_roundtrip.py
