@@ -1,8 +1,6 @@
-name: Single court guarded roundtrip
+name: Single court read-only roundtrip
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/booking-readonly-roundtrip.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -10,9 +8,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main' && github.event.before == '0e0b360ce6ea3ab6f5a79d663af10caf05b4e572' && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 6
     container:
       image: mcr.microsoft.com/playwright/python:v1.58.0-noble
     steps:
@@ -20,100 +18,13 @@ jobs:
         with:
           persist-credentials: false
       - run: python -m pip install --timeout 20 --retries 2 playwright==1.58.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Limit single lock to one exact slot for four minutes
-        working-directory: cloudflare-booking
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          set -eu
-          cp worker.js worker.original
-          python - <<'PY'
-          from pathlib import Path
-          import time
-          p=Path("worker.js")
-          s=p.read_text()
-          marker='if (env.SINGLE_ENABLED!=="YES")'
-          assert s.count(marker)==1
-          prefix="""const scope=await req.clone().json();
-             if(Date.now()>DEADLINE || scope.day!=="2027-01-06" || scope.start!==1080 ||
-                scope.end!==1260 || scope.sh!=="0601" || scope.kyo!=="05" || scope.quantity!==1)
-               return new Response("Disabled",{status:403});
-             """
-          s=s.replace(marker,prefix.replace("DEADLINE",str(int(time.time()*1000)+240000))+marker)
-          p.write_text(s.replace('if(action!=="/single/begin"||old)','if(action!=="/single/begin"||old||rows.length>0)'))
-          PY
-          npx --yes wrangler@4 deploy --var SINGLE_ENABLED:YES --keep-vars
-      - name: One exact submission with no retry and history verification
+      - name: Check public form and compare history without submitting
         env:
           BOOKING_MODE: "OFF"
-          BOOKING_SUBMIT: "YES"
-          BOOKING_SINGLE_TEST: "YES"
-          BOOKING_RULES_CONFIRMED: "YES"
-          AUTHORIZED_SINGLE_TARGET: "2027-01-06|稲永SC第1競技場|18:00-21:00|0601|05"
-          FIXED_UNIT_TARGET: "2027-01-06|稲永SC第1競技場|18:00-21:00|0601|05"
-          SINGLE_GUARD_TOKEN: ${{ secrets.SINGLE_GUARD_TOKEN }}
+          BOOKING_SUBMIT: "NO"
+          BOOKING_SINGLE_TEST: "NO"
+          GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
           GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
           NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
           NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
-        run: |
-          PYTHONPATH=booking python - <<'PY'
-          import os,json,time,contextlib,io
-          from pathlib import Path
-          from one_court import transport
-          from live_booking import single_booking
-          from smart_simulation import target_counter
-          from history import read_history
-          def read():
-              with contextlib.redirect_stdout(io.StringIO()):
-                  return read_history(include_eligibility=True)
-          key=tuple(os.environ["AUTHORIZED_SINGLE_TARGET"].split("|")[:3])
-          p=Path("booking/config.json")
-          original=p.read_text()
-          cfg=json.loads(original)
-          assert os.environ["GITHUB_REF"]=="refs/heads/main"
-          assert cfg["mode"]=="OFF" and cfg["single_live_test_enabled"] is False
-          assert os.environ["GITHUB_RUN_ATTEMPT"]=="1"
-          first=read()
-          count=target_counter(key,*first)
-          base=count(*first)
-          assert base<4
-          assert transport("/single/check",{})==dict(authenticated=True,enabled=True)
-          cfg["priority_areas"].append("港区")
-          cfg["single_live_test_enabled"]=True
-          try:
-              p.write_text(json.dumps(cfg))
-              with contextlib.redirect_stdout(io.StringIO()) as out:
-                  result=single_booking(target=(*key,"20","07"),fresh_check=True,real=True)
-          finally:
-              p.write_text(original)
-              print("RESULT DISPATCHED", "SINGLE_POST_DISPATCH" in out.getvalue() if "out" in locals() else False,flush=True)
-              delta=count(*read())-base
-              print("RESULT HISTORY", "PLUS_ONE" if delta==1 else "UNCHANGED" if delta==0 else "REVIEW",flush=True)
-          print("RESULT",result,flush=True)
-          assert delta==1 and result=="VERIFIED_ONE"
-          PY
-      - name: Restore disabled guard
-        if: always()
-        working-directory: cloudflare-booking
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          set -eu
-          if test -f worker.original; then
-            mv worker.original worker.js
-            npx --yes wrangler@4 deploy --var SINGLE_ENABLED:NO --keep-vars
-          fi
-      - name: Check closed state
-        if: always()
-        working-directory: booking
-        env:
-          SINGLE_GUARD_TOKEN: ${{ secrets.SINGLE_GUARD_TOKEN }}
-          GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
-        run: |
-          sleep 6
-          python -c 'from one_court import verify_disabled_guard; verify_disabled_guard()'
+        run: python booking/read_only_roundtrip.py
