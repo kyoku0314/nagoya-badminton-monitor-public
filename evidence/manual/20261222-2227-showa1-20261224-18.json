@@ -1,0 +1,26 @@
+{
+  "source": "desktop_public_readonly",
+  "entry": "https://www.net.city.nagoya.jp/cgi-bin/sp/sps05001",
+  "observed_at_minute_jst": "2026-12-22T22:27+09:00",
+  "date": "2026-12-24",
+  "venue": "昭和SC第1競技場",
+  "time": "18:00-21:00",
+  "sport": "バドミントン",
+  "status": "AVAILABLE",
+  "count": 1,
+  "heading": "昭和ＳＣ第１競技場 バドミントン 12月24日から2週間の空き照会結果",
+  "columns": [
+    "日",
+    "曜日",
+    "１５：００ －１８：００ （午後２）",
+    "１８：００ －２１：００ （夜間）"
+  ],
+  "row": [
+    "24",
+    "木",
+    "×",
+    "1"
+  ],
+  "legend": "数字は空き面数",
+  "result_form": "SP0500342"
+}
