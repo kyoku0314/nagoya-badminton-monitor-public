@@ -6229,8 +6229,184 @@
     "state": "QUERY_FAILED"
   },
   "富田北プール体育室": {
-    "at": 1797839622,
+    "at": 1797908769,
     "calendar": {
+      "2026-12-25": {
+        "09:00-12:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-26": {
+        "09:00-12:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-27": {
+        "09:00-12:00": {
+          "at": 1797908769,
+          "count": 1,
+          "status": "AVAILABLE"
+        },
+        "12:00-15:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797908769,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        }
+      },
+      "2026-12-28": {
+        "09:00-12:00": {
+          "at": 1797908769,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "12:00-15:00": {
+          "at": 1797908769,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "15:00-18:00": {
+          "at": 1797908769,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "18:00-21:00": {
+          "at": 1797908769,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        }
+      },
+      "2027-01-04": {
+        "09:00-12:00": {
+          "at": 1797908769,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "12:00-15:00": {
+          "at": 1797908769,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "15:00-18:00": {
+          "at": 1797908769,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "18:00-21:00": {
+          "at": 1797908769,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        }
+      },
+      "2027-01-05": {
+        "09:00-12:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2027-01-06": {
+        "09:00-12:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2027-01-07": {
+        "09:00-12:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1797908769,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
       "2027-02-11": {
         "09:00-12:00": {
           "at": 1797777431,
@@ -6541,27 +6717,20 @@
       }
     },
     "diagnostic": {
-      "elapsed_ms": 3745,
+      "cells": 52,
+      "elapsed_ms": 1737,
       "entry_attempts": [
         {
-          "elapsed_ms": 448,
-          "http": 503,
-          "wait_seconds": 2
-        },
-        {
-          "elapsed_ms": 685,
-          "http": 503
+          "elapsed_ms": 909,
+          "http": 200
         }
       ],
-      "http": 503,
-      "pause_until": 1797839927,
-      "reason": "unexpected_response",
-      "stage": "entry"
+      "http": 200,
+      "stage": "complete"
     },
-    "error": "RuntimeError",
     "failures": 0,
-    "start": "2026-12-26",
-    "state": "QUERY_FAILED"
+    "start": "2026-12-25",
+    "state": "EVIDENCE"
   },
   "市体育館競技場": {
     "at": 1797773477,
