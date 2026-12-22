@@ -2,6 +2,7 @@
 from collections import Counter
 from datetime import date
 import re
+import unicodedata
 
 def conflict(session, venue, counts):
     def parse(s):
@@ -17,7 +18,7 @@ def conflict(session, venue, counts):
         return d,a,b
     d,a,b = parse(session)
     for (other,v),n in counts.items():
-        if n > 0 and v != venue:
+        if n > 0 and (v != venue or other != session):
             day,x,y = parse(other)
             if day == d and a < y and x < b:
                 return True
@@ -78,6 +79,45 @@ def notification(results, status="DONE"):
     return "\n".join(f"🧪 模拟预约成功（未真实预约）\n{session} | {venue} | 已预约 {n} 面（模拟新增）"
                      for ((session,venue),n) in results)
 
+def target_counter(target, baseline, restrictions=()):
+    """Bind a series of reads to one target. No other booking may change."""
+    def canonical(key):
+        day,venue,slot=key
+        name="".join(unicodedata.normalize("NFKC",venue).split())
+        if not name or date.fromisoformat(day).isoformat()!=day:
+            raise ValueError("INVALID_SESSION")
+        conflict(day+" "+slot,name,{})  # validate exact time bounds
+        return day,name,slot
+
+    key=canonical(target)
+    day,name,slot=key
+    blocked=frozenset(map(canonical,restrictions))
+    if any(d==day for d,_,_ in blocked):
+        raise ValueError("RESTRICTED_DATE")
+
+    def normalized(rows):
+        out={}
+        for raw,n in rows.items():
+            k=canonical(raw)
+            if k in out or type(n) is not int or n<=0:
+                raise ValueError("AMBIGUOUS_HISTORY")
+            out[k]=n
+        return out
+
+    fixed=normalized(baseline)
+    fixed.pop(key,None)
+    if conflict(day+" "+slot,name,{(d+" "+s,v):n for (d,v,s),n in fixed.items()}):
+        raise ValueError("OVERLAPPING_HISTORY")
+
+    def count(rows, restricted=()):
+        current=normalized(rows)
+        n=current.pop(key,0)
+        if current!=fixed or frozenset(map(canonical,restricted))!=blocked:
+            raise ValueError("UNRELATED_HISTORY_CHANGED")
+        return n
+    return count
+
+
 def topup_controller(read_history, query_free, submit_one, notify, lock, official_limit, *, remote=None):
     """Dependency-injected controller; only fake adapters are wired in tests."""
     if not lock.acquire(blocking=False):
@@ -105,14 +145,24 @@ def topup_controller(read_history, query_free, submit_one, notify, lock, officia
                 return "DONE"
             if count() != n:
                 raise ValueError("PRECHECK_HISTORY_CHANGED")
-            if remote is not None and not remote.begin(n):
-                raise ValueError("REMOTE_LOCK_REJECTED")
-            if submit_one() != "SUCCESS":
-                raise ValueError("UNKNOWN_RESULT")
+            if remote is not None:
+                if remote.begin(n) is not True:
+                    raise ValueError("REMOTE_LOCK_REJECTED")
+                if count()!=n:
+                    raise ValueError("HISTORY_CHANGED_AFTER_LOCK")
+            # Even a timeout may hide a successful write. Reconcile once,
+            # but never clear a pending lock or retry an uncertain result.
+            try:
+                outcome = submit_one()
+            except (Exception, SystemExit):
+                outcome = "UNKNOWN"
             fresh = count()
+            if outcome != "SUCCESS":
+                notify("RECHECK_PLUS_ONE" if fresh == n+1 else "RECHECK_UNCONFIRMED")
+                raise ValueError("UNKNOWN_RESULT")
             if fresh != n + 1:
                 raise ValueError("HISTORY_MISMATCH")
-            if remote is not None and not remote.confirm(n, fresh):
+            if remote is not None and remote.confirm(n, fresh) is not True:
                 raise ValueError("REMOTE_CONFIRM_REJECTED")
             n = fresh
         notify(f"DONE_HISTORY_{n}")
@@ -122,6 +172,55 @@ def topup_controller(read_history, query_free, submit_one, notify, lock, officia
         return "STOP_UNVERIFIED"
     finally:
         lock.release()
+
+class ReconciliationTests(unittest.TestCase):
+    target=("2027-01-11","A館","09:00-12:00")
+    adjacent=("2027-01-11","B館","12:00-15:00")
+
+    def test_exact_delta(self):
+        baseline={self.target:2,self.adjacent:1}
+        count=target_counter(self.target,baseline)
+        self.assertEqual(count({self.target:3,self.adjacent:1}),3)
+        for rows in ({self.target:3},{self.target:3,self.adjacent:2}):
+            with self.assertRaises(ValueError):
+                count(rows)
+        with self.assertRaises(ValueError):
+            count(baseline,{self.adjacent})
+
+    def test_partial_overlap_or_alias(self):
+        for venue in ("A館","B館"):
+            with self.assertRaises(ValueError):
+                target_counter(self.target,{("2027-01-11",venue,"11:00-14:00"):1})
+        with self.assertRaises(ValueError):
+            target_counter(self.target,{self.target:1,("2027-01-11","Ａ館","09:00-12:00"):1})
+
+    def test_unknown_result_reads_once_without_confirming(self):
+        from threading import Lock
+        from unittest.mock import Mock
+        for error in (TimeoutError(),SystemExit(),None):
+            remote=Mock()
+            remote.begin.return_value=True
+            history=Mock(side_effect=[2,2,2,3])
+            submit=Mock(side_effect=error,return_value="UNKNOWN")
+            notices=[]
+            result=topup_controller(history,lambda:1,submit,notices.append,Lock(),4,remote=remote)
+            self.assertEqual(result,"STOP_UNVERIFIED")
+            self.assertEqual(history.call_count,4)
+            self.assertIn("RECHECK_PLUS_ONE",notices)
+            submit.assert_called_once()
+            remote.confirm.assert_not_called()
+
+    def test_changed_after_lock_stops(self):
+        from threading import Lock
+        from unittest.mock import Mock
+        remote=Mock()
+        remote.begin.return_value=True
+        submit=Mock()
+        result=topup_controller(Mock(side_effect=[2,2,3]),lambda:1,submit,lambda _:None,Lock(),4,remote=remote)
+        self.assertEqual(result,"STOP_UNVERIFIED")
+        submit.assert_not_called()
+        remote.confirm.assert_not_called()
+
 
 class Tests(unittest.TestCase):
     def test_controller(self):
