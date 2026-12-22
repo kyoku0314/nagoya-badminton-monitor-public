@@ -40,7 +40,9 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
     from datetime import date
     default = ("2026-12-07", "枇杷島SC第1競技場", "18:00-21:00", "20", "07")
     target = default if target is None else tuple(target)
-    if real and target != default:
+    dynamic=real and target!=default
+    if dynamic and (target[3:]!=("20","07") or probe or not os.getenv("AUTHORIZED_SINGLE_TARGET")
+                    or not os.getenv("SINGLE_GUARD_TOKEN")):
         raise SystemExit("Generic targets are read-only")
     day, venue, slot, area_code, facility_code = target
     parsed = date.fromisoformat(day)
@@ -73,7 +75,7 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
     with sync_playwright() as p:
         browser = p.chromium.launch()
         for attempt in range(1, 3):
-            page = browser.new_page()
+            page = browser.new_page(service_workers="block") if dynamic else browser.new_page()
             page.set_default_timeout(60000)
             page.set_default_navigation_timeout(60000)
             stage = "official search entry"
@@ -162,6 +164,9 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
             if not probe and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES":
                 notify(f"【联机测试｜未预约】{venue} {day} {slot}")
             return 1
+        if dynamic:
+            from one_court import from_page
+            return from_page(page,p,target[:3])
         uid, password = os.environ["NAGOYA_USER_ID"], os.environ["NAGOYA_PASSWORD"]
         user_field = page.locator('input[name="id"][type="text"]')
         pass_field = page.locator('input[name="pass"][type="password"]')
