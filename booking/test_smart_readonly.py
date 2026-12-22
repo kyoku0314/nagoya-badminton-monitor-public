@@ -41,7 +41,7 @@ class TestReadOnly(unittest.TestCase):
         import smart_live_test as smart
         self.smart=smart
 
-    def exercise(self,slots,rows,age=0):
+    def exercise(self,slots,rows,age=0,*,args=()):
         dates=sorted({r["date"] for r in slots})
         self.scan.return_value=dict(date="2026-12-22",verified_dates=dates,slots=slots,failed_dates=[])
         data=export.build(rows,set(dates),Clock.now()-dt.timedelta(seconds=age))
@@ -49,11 +49,41 @@ class TestReadOnly(unittest.TestCase):
         path.stat.return_value.st_size=1000
         path.read_text.return_value=json.dumps(data)
         stream=io.StringIO()
-        with patch.object(export,"PATH",path), patch.object(dt,"datetime",Clock), patch.object(sys,"argv",["test"]), \
+        with patch.object(export,"PATH",path), patch.object(dt,"datetime",Clock), patch.object(sys,"argv",["test",*args]), \
              patch.dict(os.environ,dict(BOOKING_MODE="OFF",BOOKING_SUBMIT="NO",DISCORD_WEBHOOK_URL="https://invalid.example"),clear=True), \
              patch("urllib.request.urlopen") as send, redirect_stdout(stream):
             self.smart.main()
         return stream.getvalue()+"".join(json.loads(c.args[0].data)["content"] for c in send.call_args_list)
+
+    def test_cloud_status_only(self):
+        row=vacancy("2026-12-25")
+        key=row["date"],row["venue"],row["time"]
+        self.history.return_value=({key:2},[])
+        transport=Mock()
+        with patch.dict(sys.modules,{"remote_guard_test":SimpleNamespace(call=transport)}):
+            sys.modules.pop("stable_guard",None)
+            for state,expected in [(None,"CLEAR_REHEARSAL_ONLY"),
+                    (dict(phase="pending",before=2),"BLOCKED"),
+                    (dict(phase="confirmed",before=2),"BLOCKED")]:
+                transport.return_value={"state":state}
+                out=self.exercise([row],[evidence(row)],args=["--cloud-readonly"])
+                self.assertIn(expected,out)
+                self.assertIn("模拟总新增：0面",out)
+            transport.return_value={"state":dict(phase="pending",before=3)}
+            with self.assertRaises(ValueError):
+                self.exercise([row],[evidence(row)],args=["--cloud-readonly"])
+        self.assertEqual(transport.call_count,4)
+        for action in transport.call_args_list:
+            self.assertEqual(action.args[0],"/status")
+            self.assertEqual(action.args[1]["before"],2)
+        self.probe.assert_not_called()
+
+    def test_changed_personal_history_stops_before_probe(self):
+        row=vacancy("2026-12-25")
+        self.history.side_effect=[({},[]),({(row["date"],row["venue"],row["time"]):1},[])]
+        with self.assertRaisesRegex(RuntimeError,"records changed"):
+            self.exercise([row],[evidence(row)])
+        self.probe.assert_not_called()
 
     def test_desktop_links_and_cache(self):
         import monitor_desktop as desktop
