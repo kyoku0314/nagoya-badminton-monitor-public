@@ -1,9 +1,6 @@
 name: Anonymous confirmation preview
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/confirmation-preview.yml']
 permissions:
   contents: read
 concurrency:
@@ -11,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'eb56b2fc1b625c423f52e61af78bb59f1b9c0d73')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     container:
