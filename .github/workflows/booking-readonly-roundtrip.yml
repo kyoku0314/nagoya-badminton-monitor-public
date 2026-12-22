@@ -1,6 +1,9 @@
 name: Single court read-only roundtrip
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/booking-readonly-roundtrip.yml']
 permissions:
   contents: read
 concurrency:
@@ -8,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'c6e0eb2e257c880f3fcf691466e87801a80780ed')
     runs-on: ubuntu-latest
     timeout-minutes: 6
     container:
