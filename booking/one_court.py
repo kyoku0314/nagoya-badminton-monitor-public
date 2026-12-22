@@ -193,13 +193,20 @@ def from_page(page,pw,key):
         return pair,cfg
 
     pair,cfg=confirm()
+    return guarded_submit(page,pw,key,confirm,pair,cfg)
+
+
+def guarded_submit(page,pw,key,confirm,pair,cfg):
+    from history import read_history
+    from confirmation_preview import ROOT
+    day,venue,slot=key
     def submit():
         if confirm()!=(pair,cfg):
             raise ValueError("Changed confirmation")
         form=page.locator('form[name="user"][action="sp04004"]')
         page.route("**/*",lambda route:route.abort())
-        form.locator('input[name=id][type=text]').fill(os.environ["NAGOYA_USER_ID"])
-        form.locator('input[name=pass][type=password]').fill(os.environ["NAGOYA_PASSWORD"])
+        page.locator('input[name=id][type=text]').fill(os.environ["NAGOYA_USER_ID"])
+        page.locator('input[name=pass][type=password]').fill(os.environ["NAGOYA_PASSWORD"])
         sent=False
         def allow_once(route):
             nonlocal sent
@@ -211,11 +218,14 @@ def from_page(page,pw,key):
             expected=dict(ymd=day.replace("-",""),sh_cd=pair[0],kyo_cd=pair[1],sy_cd="024")
             if any(payload.get(k)!=[v] for k,v in expected.items()):
                 return route.abort()
+            if os.getenv("FIXED_UNIT_TARGET") and payload.get("men")!=[""]:
+                return route.abort()
+            print("SINGLE_POST_DISPATCH",flush=True)
             sent=True
             return route.continue_()
         page.route(ROOT+"sp04004",allow_once)
         page.on("dialog",lambda d:d.accept() if d.type=="confirm" and d.message=="予約しますか？" else d.dismiss())
-        form.locator('a[href*="Check()"] img.sp031a').click(timeout=10000)
+        page.locator('a[href*="Check()"] img.sp031a').click(timeout=10000)
         page.wait_for_url(ROOT+"sp04004",timeout=15000)
         if sent and "上記の内容で予約を受付けました。" in page.locator("body").inner_text():
             return "SUCCESS"
@@ -223,3 +233,57 @@ def from_page(page,pw,key):
     return drive(key,cfg["max_courts_per_session"],
                  lambda:read_history(include_eligibility=True,playwright=pw),
                  submit,Guard(key,pair,transport))
+
+def fresh_single(page,pw,key,*,rehearse=False):
+    """Use same-session city confirmation and a new independent desktop lookup."""
+    from confirmation_preview import clean,ROOT
+    from monitor_desktop import query_calendar,summarize,linked_pair,TARGETS
+    from history import read_history
+    day,venue,slot=key
+    row=dict(date=day,venue=venue,time=slot,area=TARGETS[venue])
+    selected,cells=query_calendar(venue,date.fromisoformat(day),time.monotonic()+25,
+                                  shared_browser=page.context.browser)
+    cell=summarize(cells,selected,{day},include_pairs=True).get(day,{}).get(slot)
+    pair=linked_pair(cell)
+    if not pair or cell["count"]<1:
+        raise ValueError("No desktop vacancy")
+    print("DESKTOP_AVAILABLE",cell["count"],flush=True)
+    expiry=time.monotonic()+120
+    def confirm():
+        if time.monotonic()>expiry or page.url!=ROOT+"sp04003":
+            raise ValueError("Expired or unexpected form")
+        form=page.locator('form[name="user"][action="sp04004"]')
+        if form.count()!=1 or form.evaluate("f=>[f.method,f.action]")!=["post",ROOT+"sp04004"]:
+            raise ValueError("Unverified form")
+        codes=owned_codes(form)
+        if codes["ymd"]!=day.replace("-","") or (codes["sh_cd"],codes["kyo_cd"])!=pair:
+            raise ValueError("Crosscheck mismatch")
+        exact="|".join((*key,*pair))
+        if os.getenv("AUTHORIZED_SINGLE_TARGET")!=exact:
+            raise ValueError("Outside exact target")
+        body=page.locator("body").inner_text()
+        d=date.fromisoformat(day)
+        if not all(clean(v) in clean(body) for v in (venue,slot,"バドミントン",f"{d.month}月{d.day}日")):
+            raise ValueError("Details changed")
+        # An empty hidden field is allowed only for this explicitly attested
+        # fixed-unit form. A selectable or conflicting quantity always stops.
+        men=form.evaluate("""f=>Array.from(f.elements).filter(e=>e.name==='men').map(e=>[e.type,e.value,e.disabled])""")
+        if (men!=[["hidden","",False]] or page.locator("select").count()
+            or os.getenv("FIXED_UNIT_TARGET")!=exact
+            or any(x in clean(body) for x in ("申込面数","利用面数","予約面数","使用面数","申請面数"))):
+            raise ValueError("Unexpected quantity controls")
+        cfg=json.loads(Path(__file__).with_name("config.json").read_text()) if rehearse else live_gate(key,pair)
+        policy(cfg,row,datetime.now(ZoneInfo("Asia/Tokyo")))
+        for selector in ('input[name=id][type=text]','input[name=pass][type=password]'):
+            loc=page.locator(selector)
+            if loc.count()!=1 or not loc.evaluate("e=>e.form===document.forms.user"):
+                raise ValueError("Unexpected login field")
+        return pair,cfg
+    pair,cfg=confirm()
+    print("DUAL_MATCH FIXED_UNIT_ATTESTED",flush=True)
+    if rehearse:
+        records,blocked=read_history(include_eligibility=True,playwright=pw)
+        if target_counter(key,records,blocked)(records,blocked)>=cfg["max_courts_per_session"]:
+            raise ValueError("Cap")
+        return "REHEARSAL_OK"
+    return guarded_submit(page,pw,key,confirm,pair,cfg)
