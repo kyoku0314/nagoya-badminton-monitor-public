@@ -28,11 +28,11 @@ def main():
     candidates=[]
     for row in rows:
         age=(now-datetime.fromisoformat(row["observed_at"])).total_seconds()
-        if not 0<=age<=43200 or (date.fromisoformat(row["date"])-now.date()).days<3:
+        if not 0<=age<=1800 or (date.fromisoformat(row["date"])-now.date()).days<3:
             continue
         try:
             policy(cfg,row,now)
-            eligible=age<=1800
+            eligible=True
         except ValueError:
             eligible=False
         candidates.append((not eligible,row["date"],row["venue"],row["time"]))
@@ -42,7 +42,14 @@ def main():
     print("PUBLIC_CHECK",day,venue,slot,"DIAGNOSTIC_ONLY" if diagnostic else "IN_POLICY",flush=True)
     first,restricted=history()
     print("INITIAL_HISTORY_OK",flush=True)
-    result=preview(day,venue,slot)
+    try:
+        result=preview(day,venue,slot)
+    except Exception:
+        after,blocked=history()
+        if dict(first)!=dict(after) or restricted!=blocked:
+            raise RuntimeError("HISTORY_CHANGED") from None
+        print("FINAL_HISTORY_STABLE NO_SUBMISSION",flush=True)
+        raise
     if result.get("booking_authorized") is not False:
         raise RuntimeError("NOT_READ_ONLY")
     print("REQUESTED_SINGLE_VERIFIED",type(result["requested"]) is int and result["requested"]==1,flush=True)
