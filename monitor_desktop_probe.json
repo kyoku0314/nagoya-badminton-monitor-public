@@ -12760,7 +12760,7 @@
     "state": "EVIDENCE"
   },
   "緑SC第1競技場": {
-    "at": 1797830474,
+    "at": 1797908061,
     "calendar": {
       "2026-12-22": {
         "09:00-12:00": {
@@ -13248,20 +13248,27 @@
       }
     },
     "diagnostic": {
-      "cells": 52,
-      "elapsed_ms": 1606,
+      "elapsed_ms": 12999,
       "entry_attempts": [
         {
-          "elapsed_ms": 886,
-          "http": 200
+          "elapsed_ms": 10002,
+          "timeout": true,
+          "wait_seconds": 2
+        },
+        {
+          "elapsed_ms": 426,
+          "http": 503
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "http": 503,
+      "pause_until": 1797908375,
+      "reason": "unexpected_response",
+      "stage": "entry"
     },
+    "error": "RuntimeError",
     "failures": 0,
-    "start": "2026-12-22",
-    "state": "EVIDENCE"
+    "start": "2027-01-05",
+    "state": "QUERY_FAILED"
   },
   "露橋SC競技場": {
     "at": 1797851543,
