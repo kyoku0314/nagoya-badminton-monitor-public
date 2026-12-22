@@ -7196,7 +7196,7 @@
     "state": "EVIDENCE"
   },
   "昭和SC第1競技場": {
-    "at": 1797916262,
+    "at": 1797918523,
     "calendar": {
       "2026-12-22": {
         "09:00-12:00": {
@@ -8454,46 +8454,30 @@
       }
     },
     "diagnostic": {
-      "cells": 52,
-      "elapsed_ms": 2375,
+      "elapsed_ms": 22036,
       "entry_attempts": [
         {
-          "elapsed_ms": 1080,
-          "http": 200
+          "elapsed_ms": 10003,
+          "timeout": true,
+          "wait_seconds": 2
+        },
+        {
+          "elapsed_ms": 9365,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1797918846,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
-    "start": "2026-12-23",
-    "state": "EVIDENCE"
+    "start": "2026-12-24",
+    "state": "QUERY_FAILED"
   },
   "昭和SC第2競技場": {
     "at": 1797904295,
     "calendar": {
-      "2026-12-20": {
-        "09:00-12:00": {
-          "at": 1797745622,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797745622,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797745622,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797745622,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
       "2026-12-21": {
         "09:00-12:00": {
           "at": 1797858362,
