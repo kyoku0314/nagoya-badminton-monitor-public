@@ -50,10 +50,30 @@ class TestReadOnly(unittest.TestCase):
         path.read_text.return_value=json.dumps(data)
         stream=io.StringIO()
         with patch.object(export,"PATH",path), patch.object(dt,"datetime",Clock), patch.object(sys,"argv",["test",*args]), \
-             patch.dict(os.environ,dict(BOOKING_MODE="OFF",BOOKING_SUBMIT="NO",DISCORD_WEBHOOK_URL="https://invalid.example"),clear=True), \
+             patch.dict(os.environ,dict(GITHUB_RUN_ID="123",GITHUB_RUN_ATTEMPT="1",BOOKING_MODE="OFF",BOOKING_SUBMIT="NO",DISCORD_WEBHOOK_URL="https://invalid.example"),clear=True), \
              patch("urllib.request.urlopen") as send, redirect_stdout(stream):
             self.smart.main()
         return stream.getvalue()+"".join(json.loads(c.args[0].data)["content"] for c in send.call_args_list)
+
+    def test_shared_conflict_blocks_before_confirmation(self):
+        import monitor_desktop as desktop
+        r=dict(vacancy("2026-12-25"),venue="昭和SC第1競技場")
+        d,v,t=r["date"],r["venue"],r["time"]
+        snapshot=dict(run_id="123",attempt="1",date="2026-12-22",slots=[r],verified_dates=[d],failed_dates=[])
+        cell=dict(status="AVAILABLE",count=1,public_pair=["9999","98"])
+        probe=dict(run_id="123",attempt="1",at=int(Clock.now().timestamp()),state="EVIDENCE",dates={d:{t:cell}})
+        path=Mock()
+        path.read_text.return_value=json.dumps({v:probe})
+        old_read=Path.read_text
+        def read(file,*args,**kwargs):
+            if file.name=="booking_shared_run.json":
+                return json.dumps(snapshot)
+            return old_read(file,*args,**kwargs)
+        with patch.object(desktop,"RUN_STATE",path), patch.object(Path,"read_text",read):
+            out=self.exercise([r],[evidence(r)],args=["--shared"])
+        self.assertIn("CODE_CONFLICT",out)
+        self.assertIn("模拟总新增：0面",out)
+        self.probe.assert_not_called()
 
     def test_cloud_status_only(self):
         row=vacancy("2026-12-25")
