@@ -1,0 +1,70 @@
+{
+  "source_run": 51087342290,
+  "source_mobile": "public-monitor-identity",
+  "source_desktop": "monitor_desktop_probe.json",
+  "mobile_observed": "2026-12-22T23:51:06.918065+09:00",
+  "booking_authorized": false,
+  "scope": "Historical public code agreement only. Not current availability or personal booking identity.",
+  "records": [
+    {
+      "date": "2026-12-22",
+      "venue": "中SC第2競技場",
+      "time": "18:00-21:00",
+      "mobile": [
+        "1302",
+        "05"
+      ],
+      "desktop": [
+        "1302",
+        "05"
+      ],
+      "desktop_observed_utc": "2026-12-22T14:51:19.000Z",
+      "same_scan": true
+    },
+    {
+      "date": "2026-12-22",
+      "venue": "天白SC第1競技場",
+      "time": "18:00-21:00",
+      "mobile": [
+        "0701",
+        "05"
+      ],
+      "desktop": [
+        "0701",
+        "05"
+      ],
+      "desktop_observed_utc": "2026-12-22T14:02:51.000Z",
+      "same_scan": false
+    },
+    {
+      "date": "2026-12-22",
+      "venue": "市体育館競技場",
+      "time": "18:00-21:00",
+      "mobile": [
+        "0301",
+        "05"
+      ],
+      "desktop": [
+        "0301",
+        "05"
+      ],
+      "desktop_observed_utc": "2026-12-22T14:36:15.000Z",
+      "same_scan": false
+    },
+    {
+      "date": "2026-12-24",
+      "venue": "昭和SC第1競技場",
+      "time": "18:00-21:00",
+      "mobile": [
+        "1501",
+        "05"
+      ],
+      "desktop": [
+        "1501",
+        "05"
+      ],
+      "desktop_observed_utc": "2026-12-22T14:21:08.000Z",
+      "same_scan": false
+    }
+  ]
+}
