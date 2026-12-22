@@ -100,6 +100,15 @@ def preview(day, venue, slot):
                 const v=e.value.normalize('NFKC').trim()
                 return v===''?'EMPTY':/^[0-9]{1,3}(面)?$/.test(v)?v:'OTHER'
             })""")
+            # Inspect static page logic only. Never invoke Check or infer consent.
+            logic=page.evaluate(r"""() => {
+                const src=Array.from(document.scripts,s=>s.textContent).join('\n');
+                const check=typeof window.Check==='function'?String(window.Check):'';
+                const status=s=>/\bmen\s*\.\s*value\s*=\s*(['"]?)1\1\s*(?:;|$)/m.test(s)
+                    ?'LITERAL_ONE':/\bmen\b/i.test(s)?'REFERENCED':'NO_REFERENCE';
+                return [check?status(check):'NOT_LOADED',status(src)]
+            }""")
+            print("PUBLIC_MEN_LOGIC",logic,flush=True)
             print("PUBLIC_MEN_CLASS",men,flush=True)
             print("PUBLIC_FIELD_STRUCTURE",json.dumps(evidence),flush=True)
             public={}
