@@ -43,13 +43,13 @@ def wide_due(day,state,now):
     return not _stamp(stamp,now) or now-stamp>=WIDE_COOLDOWN_SECONDS
 
 def _desktop_by_day(days,state,info,today,now):
-    from monitor_desktop import TARGETS,_observations,relevant_slots,CACHE_TTL_SECONDS,_valid_cell
+    from monitor_desktop import TARGETS,_observations,monitored_slot,CACHE_TTL_SECONDS,_valid_cell
     evidence={d:[] for d in days}
     for venue in TARGETS:
         calendar=_observations(state.get(venue,{}),now)
         for day in days:
             for slot,item in calendar.get(day,{}).items():
-                if slot in relevant_slots(dt.date.fromisoformat(day)) and 0<=now-item["at"]<=CACHE_TTL_SECONDS:
+                if monitored_slot(dt.date.fromisoformat(day),slot) and 0<=now-item["at"]<=CACHE_TTL_SECONDS:
                     evidence[day].append(("desktop_cache",item["status"],item["at"],venue,slot))
     probes=info.get("probes",[info]) if isinstance(info,dict) else []
     for info in probes:
@@ -59,7 +59,7 @@ def _desktop_by_day(days,state,info,today,now):
                 if day not in evidence:
                     continue
                 for slot,item in slots.items():
-                    if slot not in relevant_slots(dt.date.fromisoformat(day)) or not _valid_cell(item):
+                    if not monitored_slot(dt.date.fromisoformat(day),slot) or not _valid_cell(item):
                         continue
                     # The current observation replaces cache of this exact venue/slot.
                     if any((r[3],r[4])==(venue,slot) and r[2]>info["at"] for r in evidence[day]):

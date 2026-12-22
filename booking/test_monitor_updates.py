@@ -332,7 +332,7 @@ class Offline(unittest.TestCase):
 
     def test_fresh_desktop_conflict_vetoes_removal(self):
         os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
-        desk={"venue":ROW["venue"],"state":"EVIDENCE","dates":{},
+        desk={"venue":ROW["venue"],"state":"EVIDENCE","at":int(Clock.now(JST).timestamp()),"dates":{},
               "comparison_dates":{DAY:{ROW["time"]:{"status":"AVAILABLE","count":2}}}}
         with patch.object(desktop,"run",return_value=desk) as probe:
             self.scan(lambda calls: EMPTY,old={KEY:ROW})
@@ -344,6 +344,86 @@ class Offline(unittest.TestCase):
         h=json.loads(Path("monitor_channel_health_run.json").read_text())
         self.assertEqual(h["comparison_queue"][0]["venue"],ROW["venue"])
         self.assertEqual(h["slot_audit"]["pending"],[list(ROW.values())])
+
+    def test_showa_1224_overdue_survives_repeat_outage_and_clears_only_on_agreement(self):
+        # Mobile positive and desktop zero in public run 50977734911.
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        t=int(Clock.now(JST).timestamp())
+        name,day,slot = desktop.SHOWA[0],"2026-12-24",ROW["time"]
+        listing = SLOT.replace("23日","24日").replace(ROW["area"],"昭和区").replace(ROW["venue"],name)
+        queued = dict(date=day,time=slot,venue=name,at=t-1800)
+        other = dict(queued,venue=desktop.SHOWA[1],at=t-900)
+        prior = dict(timestamp=t-900,comparison_queue=[other,queued],deferred_dates=["2026-12-25"])
+        Path("monitor_channel_health.json").write_text(json.dumps(prior))
+        def mobile(calls):
+            return listing if calls[-1][0]=="24" else EMPTY
+        zero = dict(status="NO_VACANCY",count=0)
+        for cell,at,expected in ((zero,t,True),(None,t,True),
+                (dict(status="AVAILABLE",count=2),t-1,True),(dict(status="AVAILABLE",count=2),t,False)):
+            with self.subTest(cell=cell,at=at):
+                probe = dict(at=at,venue=name,state="EVIDENCE",dates={day:{slot:cell}}) if cell else None
+                info = {"probes":[probe],"dates":{},"state":"EVIDENCE","venue":name} if probe else None
+                with patch.object(desktop,"run",return_value=info) as run,patch.object(monitor.time,"time",return_value=t):
+                    order=self.scan(mobile,days=(25,23,24))
+                self.assertEqual(order[0][0],"24")
+                self.assertLess(run.call_args_list[0].kwargs["priority"][name,day],0)
+                h=json.loads(Path("monitor_channel_health_run.json").read_text())
+                self.assertEqual(h["comparison_queue"],[queued,other] if expected else [other])
+                self.assertEqual(h["comparison_overdue"],int(expected))
+                report=json.loads(self.open.call_args.args[0].data)
+                self.assertEqual("已满 30 分钟 1 条" in report["content"],expected)
+                self.assertEqual("优先复核" in report["embeds"][0]["description"],expected)
+                self.assertNotIn("电脑另见",report["content"])
+
+    def test_early_calendar_extra_positive_survives_unqueried_mobile_date(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        t=int(Clock.now(JST).timestamp())
+        Path("monitor_channel_health.json").write_text(json.dumps(dict(timestamp=t-900,
+              desktop_service={"entry_503":1},deferred_dates=[DAY])))
+        name = "中SC第2競技場"
+        self.assertEqual(desktop.TARGETS[name],"中区")
+        extra = "2026-12-25"
+        cells = {extra:{ROW["time"]:dict(status="AVAILABLE",count=2)}}
+        item = dict(venue=name,state="EVIDENCE",at=t,dates={},comparison_dates=cells)
+        def response(calls):
+            if calls[-1][0]=="23":
+                return COMPOUND
+            raise HTTPError("offline",503,"busy",{"Retry-After":"3600"},None)
+        with patch.object(desktop,"run",return_value={**item,"probes":[item]}) as run, \
+             patch.object(monitor.time,"time",return_value=t),self.assertRaisesRegex(RuntimeError,"Incomplete full-range"):
+            self.scan(response,days=(23,24,25))
+        run.assert_called_once()
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertEqual((h["confirmed"],h["deferred_dates"],h["comparison_queue"]),(1,[extra],[]))
+        self.assertEqual(h["slot_audit"]["listed"],[])
+        report=json.loads(self.open.call_args.args[0].data)
+        self.assertIn("电脑另见 1 条",report["content"])
+        detail=report["embeds"][0]["description"]
+        self.assertEqual(detail.count(name+" · 2面"),1)
+        self.assertIn("12/25（星期五）",detail)
+        self.assertNotIn("已确认日期暂无匹配空场",detail.split("2027年1月")[0])
+
+    def test_healthy_sweep_moves_one_existing_probe_forward_without_extra_request(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        stamp = Clock(2026,12,1,9,tzinfo=JST)
+        t=int(stamp.timestamp())
+        Path("monitor_channel_health.json").write_text(json.dumps(dict(timestamp=t-900,scan_status="HEALTHY")))
+        order=[]
+        def mobile(calls):
+            order.append(calls[-1][0])
+            return COMPOUND
+        def probe(*args,**opts):
+            order.append("desktop")
+            self.assertEqual(opts["max_probes"],1)
+            item=dict(venue=ROW["venue"],state="QUERY_FAILED",dates={})
+            return {**item,"probes":[item]}
+        with patch.object(Clock,"now",return_value=stamp),patch.object(monitor.time,"time",return_value=t), \
+             patch.object(desktop,"run",side_effect=probe) as run:
+            self.scan(mobile,days=tuple(range(1,18)))
+        run.assert_called_once()
+        self.assertEqual((order.index("desktop"),len(order)),(14,18))
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertEqual((h["confirmed"],h["desktop_early_reason"]),(17,"rotation"))
 
     def test_same_run_zero_resolves_only_exact_pending_slot_and_reopening_alerts(self):
         os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"

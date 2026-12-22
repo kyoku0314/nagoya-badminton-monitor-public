@@ -438,10 +438,10 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
                           now, available_end, elapsed, excluded_count,
                           unavailable_month_count, discord_user_id="", *,
                           gaps=None, interval=None, compound_dates=(), pending_removals=None,
-                          desktop_zero_removals=(), start_interval=None):
+                          desktop_zero_removals=(), start_interval=None, followups=()):
     """Compact, month-exclusive Discord messages. No historical vacancy is
     promoted to a current result, and desktop evidence stays supplemental."""
-    from monitor_desktop import TARGETS, relevant_slots
+    from monitor_desktop import TARGETS, RECHECK_AGE, monitored_slot, norm, _valid_cell
     priority = {'昭和区', '東区', '中区', '千種区', '熱田区'}
     def venue(v):
         area = v["area"].strip()
@@ -461,16 +461,36 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         cursor = (cursor.replace(day=28)+dt.timedelta(days=4)).replace(day=1)
     total = {key:sum(row[key] for row in monthly.values())
              for key in ("planned","attempted","responded","confirmed")}
-    overall = f"🏸 空场 {len(found)} 条｜新增 {len(new)} 条｜已消失 {len(removed)} 条"
+    listed = {(v["date"],norm(v["area"]),norm(v["venue"]),v["time"]) for v in found.values()}
+    supplements = {}
+    for probe in (desktop_info or {}).get("probes", [desktop_info] if desktop_info else []):
+        name = probe.get("venue")
+        if probe.get("state") != "EVIDENCE" or name not in TARGETS:
+            continue
+        for day,times in probe["dates"].items():
+            if day[:7] not in monthly or day>available_end.isoformat():
+                continue
+            for hours,cell in times.items():
+                key = (day,norm(TARGETS[name]),norm(name),hours)
+                if (_valid_cell(cell) and cell["status"]=="AVAILABLE" and key not in listed
+                        and monitored_slot(dt.date.fromisoformat(day),hours) and slot_active(day,hours,now)):
+                    supplements[day,hours,name] = cell["count"]
+    mobile_label = "手机空场" if supplements else "空场"
+    overall = f"🏸 {mobile_label} {len(found)} 条｜新增 {len(new)} 条｜已消失 {len(removed)} 条"
+    if supplements:
+        overall += f"｜电脑另见 {len(supplements)} 条"
     status = scan_status(total["confirmed"], total["planned"], unavailable_month_count)
     pending_removals = pending_removals or {}
     if pending_removals:
         overall += f"｜消失待复核 {len(pending_removals)} 条"
     overall += "｜" + STATUS_LABELS[status]
+    overdue = sum(now.timestamp()-v["at"] >= RECHECK_AGE for v in followups)
+    if followups:
+        overall += f"\n⚠️ 双端差异待复核 {len(followups)} 条"
+        if overdue:
+            overall += f"｜已满 30 分钟 {overdue} 条"
     if start_interval is not None and start_interval >= 1200:
         overall += f"\n⚠️ 两轮扫描启动相隔 {start_interval//60}分{start_interval%60:02d}秒"
-    from monitor_desktop import norm
-    listed = {(v["date"], norm(v["venue"]), v["time"]) for v in found.values()}
     if unavailable_month_count:
         overall += f"\n⚠️ 官网月份选项未提供 {unavailable_month_count} 天，未计入查询范围"
     if total["confirmed"] < total["planned"]:
@@ -503,9 +523,10 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
             summary += "\n⚠️ "+"｜".join(w for w in warnings if w)
         if unresolved:
             summary += "\n🔎 " + "｜".join(f"{NAMES.get(k,k)} {n}天" for k,n in sorted(unresolved.items()))
-        discrepancies = [v for v in (desktop_info or {}).get("comparison_conflicts",[]) if v[0][:7] == month]
+        discrepancies = [v for v in followups if v["date"][:7] == month]
+        extra = [(d,s,n,c) for (d,s,n),c in sorted(supplements.items()) if d[:7]==month]
         if discrepancies:
-            summary += "\n⚠️ 双来源时段差异（待复核）：" + "；".join(f"{d[5:]} {slot} {name}" for d,slot,name,_ in discrepancies)
+            summary += f"\n⚠️ 双端差异待复核 {len(discrepancies)} 条"
         if current or cache:
             summary += f"\n🖥️ 单场馆佐证 {current}天｜近期缓存 {cache}天（非全区确认）"
 
@@ -531,35 +552,27 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
                 blocks.append(heading+"\n"+line)
         if not slots:
             if not coverage["confirmed"]:
-                blocks.append("本月没有已确认结果，不能判断是否有空场。")
-            elif any(v["date"][:7] == month for v in pending_removals.values()) or discrepancies:
+                blocks.append("手机全区本月没有已确认结果，以下为单馆实测。" if extra
+                              else "本月没有已确认结果，不能判断是否有空场。")
+            elif any(v["date"][:7] == month for v in pending_removals.values()) or discrepancies or extra:
                 blocks.append("手机版本轮未列出匹配空场，以下记录待复核。")
             else:
                 blocks.append("已确认日期暂无匹配空场。"+("其余日期待确认。" if coverage["confirmed"]<coverage["planned"] else ""))
 
         # Preserve independently verified positive desktop observations, but
         # never mix them with confirmed mobile results or count them twice.
-        for probe in (desktop_info or {}).get("probes", [desktop_info] if desktop_info else []):
-            if probe.get("state")!="EVIDENCE":
-                continue
-            desktop_name = probe["venue"]
-            label = venue({"area":TARGETS.get(desktop_name,""),"venue":desktop_name})
-            for day, times in sorted(probe.get("dates",{}).items()):
-                if day[:7]!=month:
-                    continue
-                for hours, cell in sorted(times.items()):
-                    if (cell.get("status") != "AVAILABLE" or not slot_active(day, hours, now)
-                            or (day,norm(desktop_name),hours) in listed
-                            or hours not in relevant_slots(dt.date.fromisoformat(day))):
-                        continue
-                    blocks.append(f"🖥️ **电脑版独立空场（非全区确认）**\n"
-                                  f"**{day_label(day)} · {hours_label(hours)}**\n"
-                                  f"{label} · {cell['count']}面")
+        for day,hours,name,count in extra:
+            label = venue({"area":TARGETS[name],"venue":name})
+            blocks.append(f"🖥️ **电脑版独立空场（非全区确认）**\n"
+                          f"**{day_label(day)} · {hours_label(hours)}**\n"
+                          f"{label} · {count}面")
 
         print("DISCORD_MONTH_DIAGNOSTICS", month, summary, flush=True)
         year, m = month.split("-")
         description = (f"空场 {len(slots)} 条 · 新增 {new_count} 条"
                        f" · 确认 {coverage['confirmed']}/{coverage['planned']} 天")
+        if extra:
+            description = "手机"+description+f" · 电脑另见 {len(extra)} 条"
         combined_count = sum(day[:7] == month for day in compound_dates)
         if combined_count:
             description += f"\n含官网「无场或范围外」合并提示 {combined_count} 天"
@@ -571,8 +584,11 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
             description += f"\n⚠️ {reason} · {'、'.join(days)} 日"
         if coverage["confirmed"] < coverage["planned"] and not by_reason:
             description += "\n⚠️ 部分日期待确认"
-        if discrepancies:
-            description += "\n⚠️ 双来源差异待复核 · " + "、".join(f"{d[5:]} {slot} {name}" for d,slot,name,_ in discrepancies)
+        for v in sorted(discrepancies,key=lambda r:r["at"]):
+            minutes = int((now.timestamp()-v["at"])//60)
+            label = "🔶 优先复核" if now.timestamp()-v["at"]>=RECHECK_AGE else "🔎 待复核"
+            description += (f"\n{label} · {v['date'][5:]} {hours_label(v['time'])} {v['venue']}"
+                            f" · 双端差异已等待 {minutes} 分钟")
         for v in sorted(pending_removals.values(), key=lambda r: (r["date"],r["time"],r["venue"])):
             if v["date"][:7] == month:
                 blocks.append(f"🔎 消失待复核 · {v['date'][5:]} {hours_label(v['time'])} · {venue(v)}")
@@ -599,11 +615,13 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
     if len(description.encode("utf-16-le"))//2 > 4096:
         combined["_full_report"] = full_report
         description = "\n\n".join(
-            f"**🏸 {month[:4]}年{int(month[5:])}月**\n执行 {coverage['attempted']}/{coverage['planned']}天｜确认 {coverage['confirmed']}天｜空场记录 {sum(v['date'][:7]==month for v in found.values())}条"
+            f"**🏸 {month[:4]}年{int(month[5:])}月**\n执行 {coverage['attempted']}/{coverage['planned']}天｜确认 {coverage['confirmed']}天"
+            f"｜{mobile_label}记录 {sum(v['date'][:7]==month for v in found.values())}条"
+            + (f"｜电脑另见 {sum(d[:7]==month for d,_,_ in supplements)} 条" if supplements else "")
             for month,coverage in sorted(monthly.items()))
         combined["content"] += "\n完整分月空场见本消息附件。"
     combined["embeds"] = [{"title":"名古屋羽毛球空场｜全部月份","description":description,
-                           "color":0xE74C3C if status == "CRITICAL" else 0xE6A23C if status == "PARTIAL" or pending_removals or (desktop_info or {}).get("comparison_conflicts") else 0x2ECC71,
+                           "color":0xE74C3C if status == "CRITICAL" else 0xE6A23C if status == "PARTIAL" or pending_removals or followups else 0x2ECC71,
                            "footer":{"text":f"更新 {now:%m/%d %H:%M} JST · ⭐️重点区域 · 仅监控"}}]
     combined["embeds"][0]["footer"]["text"] += f" · 查询 {total['attempted']}/{total['planned']}天 · 确认 {total['confirmed']}天 · 待确认 {max(0,total['planned']-total['confirmed'])}天 · {elapsed//60}分{elapsed%60:02d}秒"
     footer = combined["embeds"][0]["footer"]
@@ -747,8 +765,8 @@ def main(*, snapshot_only=False):
     for field in ("deferred_dates", "retry_dates", "pending_removal_dates"):
         if isinstance(health.get(field), list):
             priority.update(k for k in health[field] if isinstance(k, str))
-    from monitor_desktop import (TARGETS, _valid_cell, current_probe, comparison_queue,
-                                 run as desktop_probe, norm, relevant_slots,
+    from monitor_desktop import (TARGETS, RECHECK_AGE, live_calendars, comparison_queue,
+                                 run as desktop_probe, norm,
                                  probe_summary, service_pause_until, load_state as load_desktop_state)
     offered_days = {d.isoformat() for d in query_days(now) if d.month in first.months}
     single_first = single_first_dates(health, offered_days, now)
@@ -1039,7 +1057,9 @@ def main(*, snapshot_only=False):
     # paired result is partial again. Query both independently this round.
     urgent = {d for d in dates if d.isoformat() in priority}
     pair_map = {a:b for a,b in pair_map.items() if a not in urgent and b not in urgent}
-    scan_order.sort(key=lambda d: (d != now.date(), d.isoformat() not in deferred_first, d not in urgent,
+    overdue_days = {v["date"] for v in followups if now.timestamp()-v["at"] >= RECHECK_AGE}
+    scan_order.sort(key=lambda d: (d != now.date(), d.isoformat() not in overdue_days,
+                                  d.isoformat() not in deferred_first, d not in urgent,
                                   successes.get(d.isoformat(), 0) if d in urgent else 0))
     print("FAILED_DATE_PRIORITY", sorted(d.isoformat() for d in urgent), flush=True)
     deferred_pair_singles = []
@@ -1055,12 +1075,20 @@ def main(*, snapshot_only=False):
     if isinstance(health.get("pending_removal_dates"), list):
         followup_days.update(d for d in health["pending_removal_dates"] if isinstance(d,str))
     try_early = recovering or (recent and bool(followup_days & offered_days))
+    rotate_early = recent and health.get("scan_status") == "HEALTHY" and not try_early
     early_attempt = False
+    early_reason = None
     planned_days = {d.isoformat() for d in dates}
     def desktop_priorities(missing_rows):
-        ranks = {(norm(v["venue"]),v["date"]):1 for k,v in found.items() if k not in previous}
-        ranks.update({(norm(v["venue"]),v["date"]):0 for k,v in missing_rows.items() if k not in found})
-        ranks.update({(norm(v["venue"]),v["date"]):0 for v in followups})
+        def mapped(row):
+            return TARGETS.get(norm(row["venue"])) == norm(row["area"])
+        ranks = {(norm(v["venue"]),v["date"]):1 for k,v in found.items() if k not in previous and mapped(v)}
+        ranks.update({(norm(v["venue"]),v["date"]):0 for k,v in missing_rows.items() if k not in found and mapped(v)})
+        for v in followups:
+            key = norm(v["venue"]),v["date"]
+            age = now.timestamp()-v["at"]
+            rank = -int(age//60) if age >= RECHECK_AGE else 0
+            ranks[key] = min(ranks.get(key,0),rank)
         return ranks
 
     wait_stop = None
@@ -1102,26 +1130,36 @@ def main(*, snapshot_only=False):
             postponed.add(day)
             scan_order.append(day)
             continue
-        if (try_early and not early_attempt and day != now.date() and day not in urgent
+        # After a healthy run move the existing rotating calendar forward
+        # once two weeks of mobile dates have succeeded. Keep gaps, newly
+        # missing rows and outstanding comparisons ahead of rotation.
+        rotate_now = (rotate_early and len(verified_dates)>=14 and not ambiguous and not partial
+                      and not (attempted.keys()-verified_dates))
+        due_now = bool(overdue_days) and overdue_days <= verified_dates
+        if ((try_early or rotate_now) and not early_attempt and day != now.date()
+                and (day not in urgent or due_now)
                 and verified_dates and desktop_date_session is None and not http_streak and not browser_streak
                 and budget_left(SCAN_BUDGET_SECONDS-120)):
             ranks = desktop_priorities({k:v for k,v in previous.items() if v["date"] in verified_dates})
             early_days = verified_dates & (compound_dates | priority | {d for _,d in ranks})
-            if not recovering:
+            if not recovering and not rotate_now:
                 # Only move a confirmed mobile date with an outstanding
                 # comparison or missing slot. A relisted slot needs no probe.
                 try_early = False
-                early_days &= followup_days & {d for (_,d),rank in ranks.items() if rank == 0}
+                early_days &= followup_days & {d for (_,d),rank in ranks.items() if rank <= 0}
             if early_days and not service_pause_until(load_desktop_state(),time.time()):
                 try_early = False
+                rotate_early = False
                 early_attempt = True
+                reason = "rotation" if rotate_now else "recovery" if recovering else "recheck"
                 try:
                     desktop_info = desktop_probe(early_days,previous,now.date(),deadline-10,
                         allowed_days=planned_days,priority=ranks,max_probes=1,
-                        priority_only=not recovering,
+                        priority_only=not (recovering or rotate_now),
                         shared_browser=getattr(browser_session,"browser",None))
                     early_attempt = bool((desktop_info or {}).get("probes"))
-                    print("DESKTOP_EARLY_RECOVERY" if recovering else "DESKTOP_EARLY_RECHECK",sorted(early_days),
+                    early_reason = reason if early_attempt else None
+                    print("DESKTOP_EARLY_"+reason.upper(),sorted(early_days),
                           (desktop_info or {}).get("state","NO_TARGET"),flush=True)
                 except Exception as exc:
                     print("DESKTOP_EARLY_RECOVERY_FAILED",type(exc).__name__,flush=True)
@@ -1451,47 +1489,42 @@ def main(*, snapshot_only=False):
     found = {k:v for k,v in found.items() if slot_active(v["date"], v["time"], finished)}
     previous = {k:v for k,v in previous.items() if slot_active(v["date"], v["time"], finished)}
     from monitor_evidence import classify, counts as evidence_counts, report as evidence_report, RUN_STATE as evidence_path
+    calendars = live_calendars(desktop_info,planned_days,int(now.timestamp()),finished.timestamp())
+    live_info = {"probes":calendars}
     diagnostics=classify(attempted,responded,verified_dates,found,ambiguous,outside_range,mobile_open,
-                         wide_attempted,load_desktop_state() if desktop_enabled else {},desktop_info,now.date(),time.time())
+                         wide_attempted,load_desktop_state() if desktop_enabled else {},live_info,now.date(),time.time())
     for key in partial:
         diagnostics[key]["reason"] = "incomplete"
     all_conflicts=[]
     agreed = set()
     desktop_positive = set()
     desktop_zeros = {}
-    mobile_keys = {(v["date"],norm(v["venue"]),v["time"]) for v in found.values()}
-    for probe in (desktop_info or {}).get("probes",[desktop_info] if desktop_info else []):
-        if probe.get("state") != "EVIDENCE":
-            continue
+    mobile_keys = {(v["date"],norm(v["area"]),norm(v["venue"]),v["time"]) for v in found.values()}
+    for probe in calendars:
         desktop_venue = norm(probe["venue"])
-        current = current_probe(probe, int(now.timestamp()), finished.timestamp())
+        area = norm(TARGETS[probe["venue"]])
         conflicts = []
-        for day, slots in probe.get("comparison_dates",probe.get("dates",{})).items():
+        for day, slots in probe["dates"].items():
             if day not in verified_dates:
                 continue
             for slot, cell in slots.items():
-                if (slot not in relevant_slots(dt.date.fromisoformat(day))
-                        or not slot_active(day, slot, finished) or not _valid_cell(cell)):
+                if not slot_active(day, slot, finished):
                     continue
-                present = (day,desktop_venue,slot) in mobile_keys
+                present = (day,area,desktop_venue,slot) in mobile_keys
                 if present and cell["status"] == "NO_VACANCY":
                     conflicts.append((day,slot,probe["venue"],"mobile_positive_desktop_zero"))
                 elif not present and cell["status"] == "AVAILABLE":
                     conflicts.append((day,slot,probe["venue"],"desktop_positive_mobile_not_listed"))
-                    desktop_positive.add((day,desktop_venue,slot))
-                    probe.setdefault("dates",{}).setdefault(day,{})[slot] = cell
+                    desktop_positive.add((day,area,desktop_venue,slot))
                 elif present and cell["status"] == "AVAILABLE":
                     agreed.add((day,probe["venue"],slot))
-                elif cell["status"] == "NO_VACANCY" and current and probe["venue"] in TARGETS:
-                    area = norm(TARGETS[probe["venue"]])
+                elif cell["status"] == "NO_VACANCY":
                     desktop_zeros[day,area,desktop_venue,slot] = probe["venue"]
                     if day not in compound_dates:
                         agreed.add((day,probe["venue"],slot))
         if conflicts:
             print("PUBLIC_SOURCE_DISCREPANCIES",json.dumps({"venue":probe["venue"],"items":conflicts},ensure_ascii=False),flush=True)
             all_conflicts.extend(conflicts)
-    if desktop_info:
-        desktop_info["comparison_conflicts"] = all_conflicts
     # A compound mobile recheck cannot settle a disappearance by itself.
     # Only the matching current calendar cell can resolve that one slot.
     # Failed, deferred or partial rechecks always keep the prior notification.
@@ -1502,7 +1535,7 @@ def main(*, snapshot_only=False):
         day, venue, slot = row["date"], norm(row["venue"]), row["time"]
         check = rechecks.get(day)
         confirmed_venue = desktop_zeros.get((day,norm(row["area"]),venue,slot))
-        if (day,venue,slot) in desktop_positive:
+        if (day,norm(row["area"]),venue,slot) in desktop_positive:
             pending_removals[key] = row
         elif check == "compound" and confirmed_venue:
             desktop_zero_removals[key] = row
@@ -1510,6 +1543,8 @@ def main(*, snapshot_only=False):
         elif check != "checked":
             pending_removals[key] = row
     followups = comparison_queue(followups, offered_days, finished, all_conflicts, agreed)
+    overdue = sum(finished.timestamp()-v["at"]>=RECHECK_AGE for v in followups)
+    print("DESKTOP_RECHECK_QUEUE",len(followups),"overdue",overdue,flush=True)
     pending_days = sorted({v["date"] for v in pending_removals.values()})
     for key in compound_dates:
         if diagnostics[key]["reason"] == "confirmed_empty" and rechecks.get(key) != "checked":
@@ -1625,6 +1660,7 @@ def main(*, snapshot_only=False):
             "slot_audit": audit, "comparison_queue": followups,
             "desktop_service": probe_summary(desktop_info),
             "desktop_early_attempt": early_attempt,
+            "desktop_early_reason": early_reason, "comparison_overdue": overdue,
             "single_first_since": single_first,
             "timestamp": timestamp, "started_at": int(now.timestamp()), "http_errors": http_errors,
             "run_id": os.environ.get("GITHUB_RUN_ID"),
@@ -1666,11 +1702,11 @@ def main(*, snapshot_only=False):
     if desktop_info:
         from monitor_desktop import report as desktop_report
         print("DESKTOP_EVIDENCE_REPORT", desktop_report(desktop_info), flush=True)
-    reports=build_monthly_reports(monthly,found,new,removed,diagnostics,desktop_info,
+    reports=build_monthly_reports(monthly,found,new,removed,diagnostics,live_info,
         dt.datetime.now(JST),query_end(now),elapsed,excluded_count,
         unavailable_month_count,discord_user_id, gaps=gaps, interval=interval,
         compound_dates=compound_dates, pending_removals=pending_removals,
-        desktop_zero_removals=desktop_zero_removals, start_interval=start_interval)
+        desktop_zero_removals=desktop_zero_removals, start_interval=start_interval, followups=followups)
     report_sent = bool(reports)
     for report in reports:
         if not (updates.finish(report) if updates else send_discord(report, "monthly monitoring report")):

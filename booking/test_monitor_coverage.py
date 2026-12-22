@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import chdir
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -133,6 +133,75 @@ class MatrixTests(unittest.TestCase):
         self.assertFalse(desktop.comparison_queue(queue,{DAY},NOW+timedelta(hours=25)))
         self.assertFalse(desktop.comparison_queue([dict(queue[0],time="09:00-12:00")],{DAY},NOW))
 
+    def test_exact_irregular_hours_held_to_identity_and_time_policy(self):
+        name,slot="庄内緑地室内広場","09:00-12:30"
+        ref = dict(sisetu="9901",syumoku="024",rimd=HOLIDAY.replace("-",""),kyocd="02")
+        positive = dict(status="AVAILABLE",count=3,public_identities=[ref])
+        raw = {(HOLIDAY,slot):positive,(HOLIDAY,"09:00-12:00"):dict(positive,public_identities=[]),
+               (HOLIDAY,"12:30-12:30"):positive,(HOLIDAY,"25:00-26:00"):positive,
+               (HOLIDAY,"12:30-14:70"):positive,(DAY,slot):positive}
+        dates=desktop.summarize(raw,"9901",{HOLIDAY,DAY})
+        self.assertEqual(dates,{HOLIDAY:{slot:dict(status="AVAILABLE",count=3)}})
+        self.assertFalse(desktop.summarize(raw,"9902",{HOLIDAY}))
+        self.assertFalse(desktop.monitored_slot(date.fromisoformat(DAY),slot))
+        self.assertTrue(desktop.monitored_slot(date.fromisoformat(DAY),"17:30-21:00"))
+        self.assertFalse(desktop.monitored_slot(date.fromisoformat(DAY),"18:00-20:59"))
+        current = dict(at=T-30,venue=name,state="EVIDENCE",dates=dates)
+        area=desktop.TARGETS[name]
+        rows=cov.matrix(health(),{HOLIDAY:dict(at=T-90,reason="transport")},{name:current},{},{name:area})
+        self.assertEqual([(r["slot"],r["count"]) for r in rows if r["direct"]],[(slot,3)])
+        self.assertEqual(desktop.cache_stats({HOLIDAY},{name:current},NOW.date(),T)["slots"],1)
+        self.assertEqual(desktop.comparison_queue([],{HOLIDAY},NOW,[(HOLIDAY,slot,name,"test")])[0]["time"],slot)
+        self.assertFalse(desktop.comparison_queue([],{DAY},NOW,[(DAY,slot,name,"test")]))
+
+    def test_live_windows_reject_noncurrent_malformed_out_of_scope_or_unknown(self):
+        p=dict(probe("AVAILABLE",2)[A],venue=A)
+        extra = dict(p,dates={},comparison_dates=p["dates"])
+        self.assertEqual(desktop.live_calendars(extra,{DAY},T-300,T),[p])
+        self.assertFalse(desktop.live_calendars(extra,{HOLIDAY},T-300,T))
+        for invalid in (dict(p,at=None),dict(p,at=T+1),dict(p,at=T-301),dict(p,state="CACHE_ONLY"),
+                        dict(p,venue="unknown"),dict(probe("AVAILABLE",True)[A],venue=A)):
+            self.assertFalse(desktop.live_calendars(invalid,{DAY},T-300,T))
+
+    def test_slot_rates_deduplicate_history_and_never_inflate_current(self):
+        h=health(days=2,listed=[ROW])
+        h["comparison_queue"]=[dict(venue=A,date=DAY,time=NIGHT,at=T-1800)]
+        history=probe("AVAILABLE",3,T-500)
+        zero=dict(status="NO_VACANCY",count=0)
+        history[A]["calendar"]={HOLIDAY:{
+            "09:00-12:00":dict(zero,at=T-86400),"12:00-15:00":dict(zero,at=T-86399),
+            "15:00-18:00":dict(zero,at=T-600),NIGHT:dict(zero,at=T+1)}}
+        live=probe()
+        live[A]["dates"][HOLIDAY]={"15:00-18:00":dict(status="UNAVAILABLE_MARK",count=None)}
+        ev={**evidence(),HOLIDAY:dict(at=T-100,reason="confirmed_empty")}
+        rows=cov.matrix(h,ev,live,history,{A:AREA,B:AREA})
+        rates=cov.venue_coverage(rows,h)
+        v=rates[AREA,A]
+        self.assertEqual((v["current"],v["recent"],v["slots"],v["last"]),(1,2,5,T-30))
+        self.assertEqual((v["queued"],v["overdue"],rates[AREA,B]["recent"]),(1,1,0))
+        summary,details,stats=cov.build_report(h,rows,[],1,T)
+        self.assertIn("1/10",summary)
+        self.assertIn("2 (40.0%)",details)
+        self.assertIn("30 分钟 · 优先",details)
+        self.assertEqual(stats["desktop_venues_24h"],1)
+        failure={A:dict(state="QUERY_FAILED",start=DAY,at=T-25)}
+        rows=cov.matrix(h,ev,failure,history,{A:AREA})
+        self.assertEqual(cov.venue_coverage(rows,h)[AREA,A]["current"],0)
+        self.assertTrue(all(r["count"] is None for r in rows))
+
+    def test_priority_at_horizon_uses_full_offered_window_and_obeys_cooldown(self):
+        end=date.fromisoformat("2027-02-28")
+        allowed={(end-timedelta(days=i)).isoformat() for i in range(20)}
+        target=end.isoformat()
+        ranks={(A,target):-30,(B,target):0}
+        def plan(state):
+            return desktop.plan({target},{},state,NOW.date(),T,allowed_days=allowed,priority=ranks)
+        self.assertEqual(plan({}),(A,end-timedelta(days=13),{target}))
+        self.assertEqual(plan({A:dict(at=T-1799)})[0],B)
+        allowed.clear()
+        allowed.add(target)
+        self.assertEqual(plan({}),(A,end,{target}))
+
     def test_rotating_probe_yields_to_conflicts_and_respects_cooldown(self):
         other="東SC第1競技場"
         def choice(state,priority=None):
@@ -192,13 +261,14 @@ class HistoryTests(unittest.TestCase):
     def test_desktop_counts_last_day_and_deduplicates_run(self):
         stats=cov.Counter()
         service=dict(probes=1,calendars=1,retries=1,recovered=1,entry_503=1,entry_timeouts=0,paused=0)
-        sample=dict(desktop_service=service)
+        sample=dict(desktop_service=service,desktop_early_attempt=True)
         history=[(T-86400,"a",sample,{}),(T-86399,"b",sample,{}),(T-86000,"b",sample,{}),
                  (T-100,"c",{},{}),(T,"d",dict(desktop_service={"paused":1}),{})]
         events,runs,first=cov.timeline(history,T,stats)
         self.assertEqual((stats["calendars"],stats["probes"],stats["paused"]),(1,1,1))
         report,_,metrics=cov.build_report(health(),[],events,runs,first,stats)
         self.assertIn("重试 1 次，其中 1 次拿到有效日历",report)
+        self.assertIn("提前补查 1/1 次",report)
         self.assertEqual(metrics["desktop_24h"]["entry_503"],1)
 
     def test_cutoff_baseline_short_reappearance_expiry_and_deduplication(self):
@@ -241,6 +311,10 @@ class HistoryTests(unittest.TestCase):
             self.assertIn("新增 1",report)
             with open("coverage/slots.csv",encoding="utf-8-sig") as f:
                 self.assertEqual(len(list(csv.reader(f))),1+len(desktop.TARGETS))
+            with open("coverage/venues.csv",encoding="utf-8-sig") as f:
+                venues = list(csv.DictReader(f))
+                self.assertEqual(len(venues),len(desktop.TARGETS))
+                self.assertTrue(all(v["近24小时电脑实测率"]=="0.0%" for v in venues))
             self.assertIn(A,Path("coverage/changes.csv").read_text())
             with patch.dict(os.environ,{"GITHUB_RUN_ATTEMPT":"2"}), self.assertRaises(ValueError):
                 cov.main()

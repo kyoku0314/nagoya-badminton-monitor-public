@@ -390,7 +390,7 @@ class CalendarTests(unittest.TestCase):
             if path=="sps04001":
                 return '<form name="user"><input name="syumoku" value="024"></form><select name="month"><option value="02">2</option></select>'
             return "<p>空き検索結果</p><p>"+("該当する施設はありません" if fields["day"]=="09" else "空き施設がないか、空き照会可能期間外です")+"</p>"
-        desktop={"venue":"東SC第1競技場","state":"EVIDENCE","dates":{d:{"18:00-21:00":{"status":"AVAILABLE","count":3}}}}
+        desktop={"venue":"東SC第1競技場","state":"EVIDENCE","at":t,"dates":{d:{"18:00-21:00":{"status":"AVAILABLE","count":3}}}}
         previous=os.getcwd()
         with tempfile.TemporaryDirectory() as tmp:
             try:

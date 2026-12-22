@@ -11,8 +11,8 @@ from datetime import date, datetime
 from itertools import chain
 from pathlib import Path
 
-from monitor_desktop import (TARGETS, SHOWA, current_probe, norm, relevant_slots,
-                             _observations, _valid_cell)
+from monitor_desktop import (TARGETS, SHOWA, RECHECK_AGE, current_probe, norm, relevant_slots,
+                             monitored_slot, _observations, _valid_cell)
 from site_calendar import JST, is_holiday
 
 WEEK = 7 * 86400
@@ -114,14 +114,17 @@ def matrix(health, evidence, probes, cache, targets=TARGETS):
         current = current_probe(probe,health["started_at"],stamp)
         for d in days:
             day = date.fromisoformat(d)
-            for slot in sorted(relevant_slots(day) | extra[d,area,venue]):
+            live = probe.get("dates",{}).get(d,{}) if current and probe.get("state")=="EVIDENCE" else {}
+            observed = {s for source in (live,historical.get(d,{})) for s,c in source.items()
+                        if monitored_slot(day,s) and _valid_cell(c)}
+            for slot in sorted(relevant_slots(day) | extra[d,area,venue] | observed):
                 if day<now.date() or (day==now.date() and slot[-5:]<=now.strftime("%H:%M")):
                     continue
                 key = d,area,venue,slot
                 mobile = mobile_status(key,listed,pending,evidence,compound_dates)
                 desk, count, checked = "", None, None
-                cell = probe.get("dates",{}).get(d,{}).get(slot)
-                if current and probe.get("state")=="EVIDENCE" and _valid_cell(cell):
+                cell = live.get(slot)
+                if _valid_cell(cell):
                     desk, count, checked = cell["status"], cell["count"], probe["at"]
                 elif current and probe.get("state")=="QUERY_FAILED" and probe.get("start"):
                     if 0 <= (day-date.fromisoformat(probe["start"])).days < 14:
@@ -205,6 +208,12 @@ def timeline(history, stamp, desktop_totals=None):
             service=health.get("desktop_service")
             if isinstance(service,dict):
                 desktop_totals.update({k:v for k,v in service.items() if type(v) is int and v>=0})
+                if type(health.get("desktop_early_attempt")) is bool:
+                    phase = "early" if health["desktop_early_attempt"] else "late"
+                    for key in ("probes","calendars"):
+                        value = service.get(key)
+                        if type(value) is int and value>=0:
+                            desktop_totals[phase+"_"+key] += value
         audit=health.get("slot_audit")
         def emit(kind, key, origin):
             day,area,venue,slot=key
@@ -261,7 +270,33 @@ def csv_file(path, header, rows):
             w.writerow([safe(v) for v in row])
 
 
-def export(rows,events):
+def venue_coverage(rows,health):
+    """One denominator per venue. History never changes the live matrix."""
+    stamp = health["timestamp"]
+    totals = defaultdict(Counter)
+    measured = ("AVAILABLE","NO_VACANCY")
+    for row in rows:
+        stats = totals[row["area"],row["venue"]]
+        stats["slots"] += 1
+        stats["listed"] += row["mobile"]=="listed"
+        stats["current"] += row["desktop"] in measured
+        # Use the latest observation per coordinate. A new marker supersedes
+        # a previous count. A failed request supplied no observation.
+        state,at = row["desktop"],row["desktop_at"]
+        if state in ("","QUERY_FAILED"):
+            state,at = row["prior"],row["prior_at"]
+        if state in measured and at is not None and 0<=stamp-at<86400:
+            stats["recent"] += 1
+            stats["last"] = max(stats["last"],at)
+    for item in health.get("comparison_queue",[]):
+        key = TARGETS.get(item["venue"]),item["venue"]
+        if key in totals:
+            totals[key]["queued"] += 1
+            totals[key]["overdue"] += stamp-item["at"] >= RECHECK_AGE
+    return dict(totals)
+
+
+def export(rows,events,venues):
     csv_file(REPORT/"slots.csv",["场次日期","星期","祝日","区域","场馆","时段","本轮状态","手机全区",
             "手机查询时间 JST","电脑日历","电脑查询时间 JST","本轮电脑面数","此前电脑标记","此前观察时间 JST"],
         ((r["day"],"一二三四五六日"[date.fromisoformat(r["day"]).weekday()],
@@ -270,6 +305,11 @@ def export(rows,events):
           r["count"],DESK.get(r["prior"],"") if r["prior"] else "",stamp_text(r["prior_at"])) for r in rows))
     csv_file(REPORT/"changes.csv",["观察时间 JST","运行或提交","尝试","事件","场次日期","区域","场馆","时段","证据"],
              ((stamp_text(t),*rest) for t,*rest in events))
+    csv_file(REPORT/"venues.csv",["区域","场馆","目标时段","本轮手机列出","本轮电脑实测","本轮电脑实测率",
+              "近24小时电脑实测","近24小时电脑实测率","最近实测 JST","双端差异待复核","已满30分钟"],
+             ((area,name,v["slots"],v["listed"],v["current"],f"{v['current']/v['slots']:.1%}",
+               v["recent"],f"{v['recent']/v['slots']:.1%}",stamp_text(v["last"]),v["queued"],v["overdue"])
+              for (area,name),v in sorted(venues.items())))
 
 
 def cell_code(row):
@@ -307,8 +347,13 @@ def grid(by_venue):
     return lines
 
 
-def build_report(health, rows, events, runs, first, desktop_totals=None):
+def build_report(health, rows, events, runs, first, desktop_totals=None, venues=None):
     stamp=health["timestamp"]
+    if venues is None:
+        venues = venue_coverage(rows,health)
+    current_slots = sum(v["current"] for v in venues.values())
+    recent_slots = sum(v["recent"] for v in venues.values())
+    recent_venues = sum(v["recent"]>0 for v in venues.values())
     by_venue=defaultdict(lambda:defaultdict(list))
     for r in rows:
         by_venue[r["area"],r["venue"]][r["day"]].append(r)
@@ -321,16 +366,20 @@ def build_report(health, rows, events, runs, first, desktop_totals=None):
                      if TARGETS.get(venue)!=area})
     run=health.get("run_id")
     link=f"[运行 {run}]({REPO}/actions/runs/{run})" if str(run).isdigit() else "本地回放"
-    queue=len(health.get("comparison_queue",[]))
+    comparisons = health.get("comparison_queue",[])
+    queue=len(comparisons)
+    overdue=sum(stamp-v["at"]>=RECHECK_AGE for v in comparisons)
     summary=[
         "## 名古屋羽毛球场馆覆盖与近 7 天变化","",
-        f"{stamp_text(stamp)} JST · {link} · 在运行页下载 venue-coverage 可查看两个 CSV 明细表。","",
+        f"{stamp_text(stamp)} JST · {link} · 运行页的 venue-coverage 包含场馆、时段和变化三份 CSV。","",
         f"全区查询已确认 **{health['confirmed']}/{health['planned']} 天**，"
         f"其中 {len(health.get('compound_dates',[]))} 天出现过“无场或范围外”合并提示。"
         f"另有 {health.get('unavailable_month_count',0)} 天官网未提供月份选项。","",
         f"共 **{len(by_venue)} 馆，{len(rows)} 个未结束的场馆时段**。"
         f"本轮 {direct} 个有逐馆空场记录或明确零面。"
-        f"消失待复核 {pending} 个，两端差异复查队列 {queue} 项。","",
+        f"消失待复核 {pending} 个，两端差异复查队列 {queue} 项，其中已满 30 分钟 {overdue} 项。","",
+        f"电脑版本轮实测 **{current_slots}/{len(rows)}** 个时段。近 24 小时按场馆、日期和时段去重，"
+        f"有 **{recent_venues}/{len(venues)}** 馆、**{recent_slots}/{len(rows)}** 个时段有明确面数。","",
         " · ".join(f"{k} {states[k]}" for k in CODES),"",
         "全区未列出和合并提示都归到待复核。只有本轮电脑日历明确显示 0 面才记为零。"
         "历史记录只供对照，不参与本轮判定。","",
@@ -364,10 +413,21 @@ def build_report(health, rows, events, runs, first, desktop_totals=None):
                     f"入口返回 503 共 {stats['entry_503']} 次，超时 {stats['entry_timeouts']} 次。"
                     f"重试 {stats['retries']} 次，其中 {stats['recovered']} 次拿到有效日历。"
                     f"冷却跳过 {stats['paused']} 轮。仅统计启用此记录后的补查。",""]
+        phases = [f"{label} {stats.get(key+'_calendars',0)}/{stats[key+'_probes']} 次"
+                  for key,label in (("early","提前补查"),("late","全区扫描后补查")) if stats.get(key+"_probes")]
+        if phases:
+            summary += ["分时机统计有效日历，"+"，".join(phases)+"。",""]
     if health.get("single_first_since"):
         days="、".join(sorted(health["single_first_since"]))
         summary += [f"近期有空场经复查找回，本轮优先单独查询 {days}，仍按原时段筛选。",""]
     details=["### 本轮空场与分歧",""]
+    if comparisons:
+        details += ["|待复核日期|时段|场馆|首次发现 JST|等待时间|","|---|---|---|---|---|"]
+        for v in sorted(comparisons,key=lambda r:r["at"]):
+            age = int(stamp-v["at"])
+            flag = " · 优先" if age>=RECHECK_AGE else ""
+            details.append(f"|{v['date']}|{v['time']}|{md(v['venue'])}|{stamp_text(v['at'])}|{age//60} 分钟{flag}|")
+        details += ["","差异记录只保留复查位置和首次发现时间。最新空场见本轮结果。",""]
     positives=sorted((r for r in rows if r["state"]=="有空场" or cell_code(r)=="!"),
                      key=lambda r:(r["day"],r["slot"],r["area"],r["venue"]))
     if positives:
@@ -381,9 +441,19 @@ def build_report(health, rows, events, runs, first, desktop_totals=None):
         details.append("")
     else:
         details+=["本轮没有直接观察到的空场。如有未查完的日期或复查项，请参考下表。",""]
-    details+=["### 本轮场馆明细","","|区域|场馆|有空场|明确零面|全区未列出¹|合并提示¹|其余待复核|查询失败|未开放或范围外|",
-              "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
     order=sorted(by_venue,key=lambda k:(k[1] not in SHOWA,k))
+    details+=["### 各馆电脑版实测率","",
+              "分母为未结束的计划时段，含官网另列的时段。实测只计明确面数（含 0 面），每个时段取最新观察。"
+              "未开放、横线和连接失败不计作实测。近 24 小时含本轮，历史面数仅供核对。","",
+              "|区域|场馆|目标时段|手机列出|本轮实测|近 24 小时实测|差异待复核|已满 30 分钟|",
+              "|---|---|---:|---:|---:|---:|---:|---:|"]
+    for area,venue in order:
+        v=venues[area,venue]
+        details.append(f"|{md(area)}|{md(venue)}|{v['slots']}|{v['listed']}|"
+                       f"{v['current']} ({v['current']/v['slots']:.1%})|"
+                       f"{v['recent']} ({v['recent']/v['slots']:.1%})|{v['queued']}|{v['overdue']}|")
+    details+=["","### 本轮场馆明细","","|区域|场馆|有空场|明确零面|全区未列出¹|合并提示¹|其余待复核|查询失败|未开放或范围外|",
+              "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
     for area,venue in order:
         counter=Counter(cell_code(r) for batch in by_venue[area,venue].values() for r in batch)
         stats=[counter[x] for x in ("有","零","·","合")]+[
@@ -408,7 +478,8 @@ def build_report(health, rows, events, runs, first, desktop_totals=None):
                  scan_status=health.get("scan_status"),scan_interval_seconds=health.get("scan_interval_seconds"),
                  retry_dates=health.get("retry_dates",[]),recovery_wait_seconds=health.get("recovery_wait_seconds"),
                  slots=len(rows),direct=direct,states=dict(states),queued=queue,pending_removals=pending,
-                 unmapped_venues=len(unmapped),
+                 unmapped_venues=len(unmapped),comparison_overdue=overdue,
+                 desktop_slots_current=current_slots,desktop_slots_24h=recent_slots,desktop_venues_24h=recent_venues,
                  desktop_24h=dict(desktop_totals or {}),
                  snapshots=runs,events=dict(counts),first_jst=stamp_text(first))
     return "\n".join(summary), "\n".join(details), metrics
@@ -428,9 +499,10 @@ def main():
     current=(stamp,str(health.get("run_id") or "local"),health,read_json("seen.json",{}))
     totals=Counter()
     events,runs,first=timeline(chain(snapshots(stamp),[current]),stamp,totals)
-    summary,details,metrics=build_report(health,rows,events,runs,first,totals)
+    venues=venue_coverage(rows,health)
+    summary,details,metrics=build_report(health,rows,events,runs,first,totals,venues)
     REPORT.mkdir(exist_ok=True)
-    export(rows,events)
+    export(rows,events,venues)
     (REPORT/"monitor_coverage.md").write_text(f"<!-- scan {stamp} -->\n"+summary+"\n"+details, encoding="utf-8")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as out:
