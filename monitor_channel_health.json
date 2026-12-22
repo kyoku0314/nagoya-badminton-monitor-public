@@ -3,7 +3,14 @@
   "browser_errors": 4,
   "browser_recovered": 21,
   "comparison_overdue": 0,
-  "comparison_queue": [],
+  "comparison_queue": [
+    {
+      "date": "2026-12-24",
+      "venue": "昭和SC第1競技場",
+      "time": "18:00-21:00",
+      "at": 1797945951
+    }
+  ],
   "compound_dates": [
     "2026-12-26",
     "2026-12-27",
