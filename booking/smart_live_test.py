@@ -47,6 +47,42 @@ def read_public_rows(started=None):
         return []
 
 
+def desktop_checks(snapshot,rows,now):
+    """Compare only current-run public observations. No history or cached fallback."""
+    from monitor_desktop import RUN_STATE, TARGETS, linked_pair, current_probe
+    run,attempt=os.getenv("GITHUB_RUN_ID"),os.getenv("GITHUB_RUN_ATTEMPT")
+    if not run or not attempt or (run,attempt)!=(snapshot.get("run_id"),snapshot.get("attempt")):
+        return {}
+    try:
+        probes=json.loads(RUN_STATE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    result={}
+    for row in snapshot["slots"]:
+        day,v,t=row["date"],venue_key(row["venue"]),row["time"]
+        if day not in snapshot["verified_dates"] or TARGETS.get(v)!=venue_key(row["area"]):
+            continue
+        p=probes.get(v,{})
+        if ((p.get("run_id"),p.get("attempt"))!=(run,attempt) or p.get("state")!="EVIDENCE"
+                or not current_probe(p,now-1800,now)):
+            continue
+        cell=p.get("dates",{}).get(day,{}).get(t)
+        if not cell:
+            continue
+        mobile,desktop=public_pair(row,rows),linked_pair(cell)
+        if cell.get("status")=="NO_VACANCY":
+            state="VACANCY_CONFLICT"
+        elif not mobile or not desktop:
+            state="INCOMPLETE"
+        elif mobile!=desktop:
+            state="CODE_CONFLICT"
+        else:
+            state="PUBLIC_MATCH"
+        result[(day,v,t)]=state
+        print("PUBLIC_CROSSCHECK",day,v,t,state,"booking_authorized=False",flush=True)
+    return result
+
+
 def main():
     print("Stage: configuration", flush=True)
     cfg=json.loads(Path(__file__).with_name("config.json").read_text())
@@ -118,6 +154,15 @@ def main():
     probe_report="未找到可验证候选"
     shadow=Counter({(d,venue_key(v),t):n for (d,v,t),n in history.items()})
     rows=read_public_rows(started)
+    checks=desktop_checks(snapshot,rows,dt.datetime.now(JST).timestamp()) if "--shared" in sys.argv else {}
+    for (day,slot),venues in groups.items():
+        for v,row in list(venues.items()):
+            status=checks.get((day,v,slot))
+            if status and status!="PUBLIC_MATCH":
+                reason(row,"双端核对未通过，停止该场次演练 "+status)
+                del venues[v]
+                diag["cross_blocked"]+=1
+    groups={k:v for k,v in groups.items() if v}
     # Audit even near-term public vacancies, without sending them to confirmation.
     for item in snapshot["slots"]:
         if item["date"] in snapshot["verified_dates"]:
@@ -195,6 +240,7 @@ def main():
             d=dt.date.fromisoformat(day)
             lines.append(f"**{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}）** {slot.replace(':00','')}\n{row['area']}｜{row['venue']}｜已有{n}面｜最多可补{room}面｜{'已核对确认页' if confirmed_key==key else '未核对确认页'}｜假设持续有空场，模拟新增{simulated}面")
     header=f"🧪 **智能预约联合测试｜未预约**\n查询覆盖 {checked}/{cfg['days_ahead']} 天\n电话预约疑似日期已排除（{skipped}个候选时段）。\n以下为候选；实际空余面数及官网上限尚未核实。"
+    header += f"\n双端公开编号一致 {list(checks.values()).count('PUBLIC_MATCH')} 场｜拦截 {diag['cross_blocked']} 场｜其余未双端验证"
     header += f"\n公开参数记录：{len(rows)} 条（不授权预约）"
     header += f"\n只读验证：{probe_report}｜模拟总新增：{initial_budget-budget}面（非实际预约）"
     header += f"\n空场记录：{diag['rows']}｜近期排除：{diag['too_soon']}｜非重点区域：{diag['area']}｜时段不符：{diag['time']}｜未验证：{diag['unverified']}\n筛选时段：{len(groups)}｜电话过滤：{skipped}｜场馆冲突：{diag['conflict']}｜已达预约上限：{diag['full']}｜候选：{len(lines)}"
