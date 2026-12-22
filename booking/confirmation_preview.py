@@ -95,6 +95,12 @@ def preview(day, venue, slot):
             evidence=form.evaluate("""f=>Array.from(f.elements).filter(e=>
                 ['sh_cd','kyo_cd','sy_cd','men','ymd'].includes(e.name)).map(e=>
                 [e.name,e.type,/^[0-9]{1,8}$/.test(e.value)?e.value:null])""")
+            # Return only a classification of the public field, never arbitrary data.
+            men=form.evaluate("""f=>Array.from(f.elements).filter(e=>e.name==='men').map(e=>{
+                const v=e.value.normalize('NFKC').trim()
+                return v===''?'EMPTY':/^[0-9]{1,3}(面)?$/.test(v)?v:'OTHER'
+            })""")
+            print("PUBLIC_MEN_CLASS",men,flush=True)
             print("PUBLIC_FIELD_STRUCTURE",json.dumps(evidence),flush=True)
             public={}
             for name,pattern in (("sh_cd",r"[0-9]{4}"),("kyo_cd",r"[0-9]{2}"),("sy_cd",r"[0-9]{3}")):
@@ -103,6 +109,7 @@ def preview(day, venue, slot):
                     public[name]=vals[0]
             print("PUBLIC_FORM_CODES",json.dumps(public),flush=True)
             lines=body.splitlines()
+            print("PUBLIC_SINGLE_INSTRUCTION", any(re.search(r"(?:1回|一回|申込|予約).{0,16}(?:1面|一面)",clean(x)) for x in lines),flush=True)
             # A single vacancy on the result row does not prove a requested quantity.
             for value in re.findall(r"(?:空き面数|空面数|空き数|残面数):?[0-9]+面?",result_text):
                 lines.append(value)
