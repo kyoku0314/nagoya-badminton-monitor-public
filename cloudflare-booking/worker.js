@@ -1,5 +1,12 @@
 export default {
  async fetch(req, env) {
+  const path=new URL(req.url).pathname;
+  if (path.startsWith("/single/")) {
+   if (req.method!=="POST" || env.SINGLE_ENABLED!=="YES" || !env.SINGLE_TOKEN ||
+       env.SINGLE_TOKEN===env.GUARD_TOKEN || req.headers.get("Authorization")!=="Bearer "+env.SINGLE_TOKEN)
+    return new Response("Disabled",{status:403});
+   return env.GUARD.get(env.GUARD.idFromName("single-account-v1")).fetch(req);
+  }
   if (!env.GUARD_TOKEN || req.headers.get("Authorization") !== "Bearer "+env.GUARD_TOKEN) return new Response("Unauthorized",{status:401});
   if (req.method !== "POST") return new Response("Method",{status:405});
   return env.GUARD.get(env.GUARD.idFromName("offline-test-only")).fetch(req);
@@ -11,6 +18,7 @@ export class BookingGuard {
   const action=new URL(req.url).pathname;
   let b;
   try { b=await req.json(); } catch { return new Response("Bad JSON",{status:400}); }
+  if (action.startsWith("/single/")) return this.single(action,b);
   if (action.startsWith("/code-test/")) return this.codeTest(action,b);
   if (action.startsWith("/sync/")) return this.reconcile(action,b);
   if (action.startsWith("/joint/")) return this.joint(action,b);
@@ -34,6 +42,46 @@ export class BookingGuard {
    return {accepted:false,state:old||null};
   });
   return Response.json(result);
+ }
+ async single(action,b) {
+  // A pending operation never expires into permission to resubmit.
+  const deny=reason=>({accepted:false,reason});
+  const valid=(s,pattern)=>typeof s==="string" && pattern.test(s);
+  const now=Date.now();
+  if (!valid(b?.day,/^\d{4}-\d{2}-\d{2}$/) || !valid(b.op,/^[a-f0-9]{32}$/) ||
+      !valid(b.sh,/^\d{4}$/) || b.sh==="0000" || !valid(b.kyo,/^\d{2}$/) ||
+      !Number.isInteger(b.start)||!Number.isInteger(b.end)||b.start<0||b.start>=b.end||b.end>1440||
+      !Number.isInteger(b.before)||b.before<0||b.before>=4||b.quantity!==1||
+      !Number.isSafeInteger(b.captured)||b.captured>now+2000||now-b.captured>120000)
+   return Response.json(deny("INVALID"));
+  const day=Date.parse(b.day+"T00:00:00Z");
+  if (!Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==b.day)
+   return Response.json(deny("DATE"));
+  const key="single:v1:"+b.day;
+  return Response.json(await this.ctx.storage.transaction(async tx=>{
+   const rows=(await tx.get(key))??[];
+   const same=r=>r.sh===b.sh&&r.kyo===b.kyo&&r.start===b.start&&r.end===b.end;
+   const old=rows.find(r=>r.op===b.op);
+   if(action==="/single/verify"){
+    if(!old||!same(old)||old.phase!=="pending"||old.before!==b.before||
+       b.ack!==true||b.observed!==old.before+1||b.captured<old.captured)
+     return deny("UNVERIFIED");
+    old.phase="confirmed";
+    await tx.put(key,rows);
+    return {accepted:true,phase:"confirmed",op:b.op};
+   }
+   if(action!=="/single/begin"||old) return deny("DUPLICATE_OR_UNKNOWN");
+   const days=day/86400000-Math.floor((now+9*3600000)/86400000);
+   if(days<3||days>=30) return deny("OUTSIDE_WINDOW");
+   const overlap=rows.filter(r=>r.start<b.end&&b.start<r.end);
+   if(overlap.some(r=>!same(r)||r.phase!=="confirmed")) return deny("PENDING_OR_CONFLICT");
+   if(overlap.length && Math.max(...overlap.map(r=>r.before+1))!==b.before)
+    return deny("HISTORY_CHANGED");
+   const {op,sh,kyo,start,end,before,captured}=b;
+   rows.push({op,sh,kyo,start,end,before,captured,phase:"pending"});
+   await tx.put(key,rows);
+   return {accepted:true,phase:"pending",op};
+  }));
  }
  async codeTest(action,b) {
   // Isolated synthetic namespace, never accepts actual reservation dates.
