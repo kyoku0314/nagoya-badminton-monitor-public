@@ -1,9 +1,6 @@
 name: Booking Guard Deploy
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/booking-guard-deploy.yml']
 permissions:
   contents: read
 concurrency:
@@ -11,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'c32bcb84fae5d937d4a1143a55f98d9e2b721c24')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
