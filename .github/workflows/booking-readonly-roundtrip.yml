@@ -1,40 +1,30 @@
 name: Single court read-only roundtrip
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/booking-readonly-roundtrip.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: single-read-only-roundtrip
   cancel-in-progress: false
 jobs:
-  credential:
-    if: github.ref == 'refs/heads/main' && github.event.before == '8fc53f39581bb9b5f1f1847d9ae7da4caaa64b57' && github.run_attempt == 1
+  preview:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 6
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
     steps:
-      - env:
-          SINGLE_GUARD_TOKEN: ${{ secrets.SINGLE_GUARD_TOKEN }}
-          TEST_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
-        run: |
-          python - <<'PY'
-          import os,urllib.request as u,urllib.error,json,time
-          class Block(u.HTTPRedirectHandler):
-              def redirect_request(self,*a):return None
-          def check(t,agent=None):
-              req=u.Request("https://nagoya-booking-guard.kyoku0314.workers.dev/single/check",data=b"{}",headers={"Authorization":"Bearer "+t})
-              if agent:req.add_header("User-Agent",agent)
-              try:
-                  with u.build_opener(Block()).open(req,timeout=10) as r:return json.load(r)
-              except urllib.error.HTTPError as e:
-                  body=e.read(2048)
-                  return (e.code,'WORKER' if body==b'Disabled' else 'EDGE_1010' if b'1010' in body else 'OTHER')
-          token=os.environ["SINGLE_GUARD_TOKEN"]
-          assert token,"Missing GitHub secret"
-          assert token!=os.environ["TEST_TOKEN"]
-          for agent in (None,'NagoyaBookingGuard/1.0'):
-              for name,key in [('PRODUCTION',token),('TEST',os.environ["TEST_TOKEN"])]:
-                  result=check(key,agent)
-                  print("CHECK",name,agent,result if type(result)==tuple else (200,result==dict(authenticated=True,enabled=False)))
-          PY
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python -m pip install --timeout 20 --retries 2 playwright==1.58.0
+      - name: Check public form and compare history without submitting
+        env:
+          BOOKING_MODE: "OFF"
+          BOOKING_SUBMIT: "NO"
+          BOOKING_SINGLE_TEST: "NO"
+          GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+          GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
+          NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
+          NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
+        run: python booking/read_only_roundtrip.py
