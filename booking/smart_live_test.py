@@ -147,7 +147,8 @@ def main():
         raise HistoryReadError("Reservation records changed during scan; rehearsal frozen")
     print("Stage: candidate planning", flush=True)
     blocked_dates={d for d,v,t in blocked}
-    from live_booking import single_booking, overlaps
+    from live_booking import overlaps
+    from confirmation_preview import preview
     from smart_simulation import topup_controller
     from threading import Lock
     probe_done=False
@@ -221,9 +222,18 @@ def main():
             if pair and not probe_done and "--cloud-readonly" not in sys.argv:
                 probe_done=True
                 try:
-                    single_booking(real=False,probe=True,target=(day,row["venue"],slot,"20","07"))
+                    verified=preview(day,row["venue"],slot)
+                    if (verified.get("booking_authorized") is not False or
+                            (verified["date"],venue_key(verified["venue"]),verified["time"])!=key or
+                            verified.get("requested") not in (None,1) or verified.get("available")==0):
+                        raise ValueError("Preview mismatch")
+                    def amount(field):
+                        value=verified.get(field)
+                        return f"{value:,}円" if type(value) is int and value>=0 else "未确认"
                     confirmed_key=key
-                    probe_report=f"{day} {v} {slot} 确认页通过（只读）"
+                    probe_report=(f"{day} {v} {slot} 确认页通过（只读）"
+                                  f"｜使用料 {amount('fee_yen')}｜附属料金 {amount('additional_yen')}"
+                                  f"｜合计 {amount('total_yen')}｜申请面数 {verified.get('requested') or '未确认'}")
                 except (Exception,SystemExit) as exc:
                     probe_report="候选确认页未核实："+type(exc).__name__
             simulated=0
