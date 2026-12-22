@@ -55,6 +55,50 @@ class TestReadOnly(unittest.TestCase):
             self.smart.main()
         return stream.getvalue()+"".join(json.loads(c.args[0].data)["content"] for c in send.call_args_list)
 
+    def test_desktop_links_and_cache(self):
+        import monitor_desktop as desktop
+        day,slot="2026-12-24","18:00-21:00"
+        venue="昭和SC第1競技場"
+        form=dict(sisetu="9999",kyocd="99",syumoku="024",rimd="20261224")
+        def scan(forms):
+            cells={(day,slot):dict(status="AVAILABLE",count=1,public_identities=forms)}
+            return desktop.summarize(cells,"9999",{day},include_pairs=True)
+        dates=scan([form])
+        state=desktop.merge_state({}, {venue:dict(at=100,dates=dates)},110)
+        cell=state[venue]["calendar"][day][slot]
+        self.assertEqual(desktop.linked_pair(cell),("9999","99"))
+        self.assertFalse(scan([form,dict(form,kyocd="98")]))
+        self.assertFalse(scan([dict(form,rimd="20261225")]))
+        self.assertFalse(scan([dict(form,syumoku="025")]))
+        self.assertFalse(scan([dict(form,sisetu="8888")]))
+        zero={day:{slot:dict(status="NO_VACANCY",count=0)}}
+        merged=desktop.merge_state(state,{venue:dict(at=120,dates=zero)},130)
+        self.assertNotIn("public_pair",merged[venue]["calendar"][day][slot])
+
+    def test_current_run_comparison(self):
+        import monitor_desktop as desktop
+        r=dict(vacancy("2026-12-24"),venue="昭和SC第1競技場")
+        d,v,t=r["date"],r["venue"],r["time"]
+        snapshot=dict(run_id="123",attempt="1",slots=[r],verified_dates=[d])
+        cell=dict(status="AVAILABLE",count=1,public_pair=["9999","99"])
+        probe=dict(run_id="123",attempt="1",at=4999,state="EVIDENCE",dates={d:{t:cell}})
+        def check():
+            path=Mock()
+            path.read_text.return_value=json.dumps({v:probe})
+            with patch.object(desktop,"RUN_STATE",path), patch.dict(os.environ,GITHUB_RUN_ID="123",GITHUB_RUN_ATTEMPT="1"):
+                return self.smart.desktop_checks(snapshot,[evidence(r)],5000).get((d,v,t))
+        self.assertEqual(check(),"PUBLIC_MATCH")
+        cell["public_pair"]=["9999","98"]
+        self.assertEqual(check(),"CODE_CONFLICT")
+        del cell["public_pair"]
+        self.assertEqual(check(),"INCOMPLETE")
+        cell.update(status="NO_VACANCY",count=0)
+        self.assertEqual(check(),"VACANCY_CONFLICT")
+        probe["attempt"]="2"
+        self.assertIsNone(check())
+        probe.update(attempt="1",at=3000)
+        self.assertIsNone(check())
+
     def test_confirm_one_session_only(self):
         a,b=vacancy("2026-12-25"),vacancy("2026-12-26")
         self.history.return_value=({(a["date"],a["venue"],a["time"]):3},[])
