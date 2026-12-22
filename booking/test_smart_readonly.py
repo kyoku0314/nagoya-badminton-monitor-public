@@ -28,12 +28,14 @@ def evidence(r):
 
 class TestReadOnly(unittest.TestCase):
     def setUp(self):
-        self.probe=Mock(return_value=1)
+        self.probe=Mock(side_effect=lambda day,v,t:dict(date=day,venue=v,time=t,
+                        booking_authorized=False,fee_yen=1000,additional_yen=1000))
         self.scan=Mock()
         self.history=Mock(return_value=({},[]))
         fake={"monitor":SimpleNamespace(main=self.scan,JST=JST),
               "history":SimpleNamespace(read_history_retry=self.history,HistoryReadError=RuntimeError,norm=str),
-              "live_booking":SimpleNamespace(single_booking=self.probe,overlaps=lambda a,b:a==b)}
+              "confirmation_preview":SimpleNamespace(preview=self.probe),
+              "live_booking":SimpleNamespace(overlaps=lambda a,b:a==b)}
         modules=patch.dict(sys.modules,fake)
         modules.start()
         self.addCleanup(modules.stop)
@@ -153,7 +155,8 @@ class TestReadOnly(unittest.TestCase):
         a,b=vacancy("2026-12-25"),vacancy("2026-12-26")
         self.history.return_value=({(a["date"],a["venue"],a["time"]):3},[])
         out=self.exercise([a,b],[evidence(a),evidence(b)])
-        self.probe.assert_called_once_with(real=False,probe=True,target=(a["date"],a["venue"],a["time"],"20","07"))
+        self.probe.assert_called_once_with(a["date"],a["venue"],a["time"])
+        self.assertIn("使用料 1,000円｜附属料金 1,000円｜合计 未确认",out)
         self.assertIn("模拟总新增：1面",out)
         self.assertIn("未核对确认页",out)
 
@@ -181,6 +184,11 @@ class TestReadOnly(unittest.TestCase):
         a=vacancy("2027-01-11","09:00-12:00")
         self.exercise([a],[evidence(a)])
         self.probe.assert_called_once()
+
+    def test_wrong_quantity(self):
+        a=vacancy("2026-12-25")
+        self.probe.side_effect=lambda d,v,t:dict(date=d,venue=v,time=t,requested=2,booking_authorized=False)
+        self.assertIn("模拟总新增：0面",self.exercise([a],[evidence(a)]))
 
     def test_confirmation_failure(self):
         a=vacancy("2026-12-25")
