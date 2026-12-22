@@ -57,6 +57,13 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
         raise SystemExit('Forced timeout requires read-only mode')
     submit = real
     if real:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        lead=cfg.get("min_days_ahead")
+        today=datetime.now(ZoneInfo("Asia/Tokyo")).date()
+        if (type(lead) is not int or lead<3 or (parsed-today).days<lead
+                or cfg.get("courts_per_submission")!=1):
+            raise SystemExit("Invalid lead time or single-court policy")
         if not (cfg.get("single_live_test_enabled") is True and os.getenv("BOOKING_SINGLE_TEST") == "YES" and os.getenv("BOOKING_SUBMIT") == "YES" and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES"):
             raise SystemExit("Single live test disabled")
     elif os.getenv("BOOKING_SUBMIT") != "NO" and not (probe and cfg.get("single_live_test_enabled") is True and os.getenv("BOOKING_SINGLE_TEST") == "YES"):
@@ -257,14 +264,14 @@ def single_live_test():
     if not (cfg.get("single_live_test_enabled") is True and cfg.get("mode") == "OFF" and os.getenv("BOOKING_MODE") == "OFF" and os.getenv("BOOKING_SINGLE_TEST") == "YES" and os.getenv("BOOKING_SUBMIT") == "YES" and os.getenv("BOOKING_RULES_CONFIRMED") == "YES" and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES"):
         raise SystemExit("Single live test disabled or permission unverified")
     target = ("2026-12-07", "枇杷島SC第1競技場", "18:00-21:00")
+    from smart_simulation import target_counter
+    checked_count=None
     def count(*, playwright=None):
-        print("STAGE: read official history", flush=True)
+        nonlocal checked_count
         history, blocked = read_history(include_eligibility=True, playwright=playwright)
-        if any(d == target[0] for d,v,t in blocked):
-            raise ValueError("History restriction")
-        if any(d == target[0] and n > 0 and norm(v) != norm(target[1]) and overlaps(t, target[2]) for (d,v,t),n in history.items()):
-            raise ValueError("Overlapping venue conflict")
-        return sum(n for (d,v,t),n in history.items() if d == target[0] and t == target[2] and norm(v) == norm(target[1]))
+        if checked_count is None:
+            checked_count=target_counter(target,history,blocked)
+        return checked_count(history,blocked)
     try:
         initial = count()
         print(f"STAGE: initial count={initial}", flush=True)
