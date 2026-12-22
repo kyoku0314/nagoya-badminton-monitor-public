@@ -744,7 +744,7 @@
     "state": "EVIDENCE"
   },
   "中SC第2競技場": {
-    "at": 1797927977,
+    "at": 1797931748,
     "calendar": {
       "2027-01-04": {
         "09:00-12:00": {
@@ -1166,20 +1166,26 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 1324,
+      "elapsed_ms": 22032,
       "entry_attempts": [
         {
-          "elapsed_ms": 659,
-          "http": 200
+          "elapsed_ms": 10002,
+          "timeout": true,
+          "wait_seconds": 4
+        },
+        {
+          "elapsed_ms": 7521,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1797932071,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
-    "start": "2027-01-09",
-    "state": "EVIDENCE"
+    "start": "2026-12-22",
+    "state": "QUERY_FAILED"
   },
   "中村SC第1競技場": {
     "at": 1797848980,
@@ -2634,50 +2640,6 @@
   "名東SC第2競技場": {
     "at": 1797924073,
     "calendar": {
-      "2026-12-20": {
-        "09:00-12:00": {
-          "at": 1797758953,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797758953,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797758953,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797758953,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2026-12-21": {
-        "09:00-12:00": {
-          "at": 1797758953,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1797758953,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1797758953,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1797758953,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
       "2026-12-22": {
         "09:00-12:00": {
           "at": 1797828754,
