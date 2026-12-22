@@ -201,6 +201,13 @@ class TestReadOnly(unittest.TestCase):
         self.probe.side_effect=lambda d,v,t:dict(date=d,venue=v,time=t,requested=2,booking_authorized=False)
         self.assertIn("模拟总新增：0面",self.exercise([a],[evidence(a)]))
 
+    def test_history_changed_during_preview(self):
+        row=vacancy("2026-12-25")
+        self.history.side_effect=[({},set()),({},set()),({(row["date"],row["venue"],row["time"]):1},set())]
+        with self.assertRaisesRegex(RuntimeError,"changed during preview"):
+            self.exercise([row],[evidence(row)])
+        self.probe.assert_called_once()
+
     def test_confirmation_failure(self):
         a=vacancy("2026-12-25")
         self.probe.side_effect=SystemExit("stop")
