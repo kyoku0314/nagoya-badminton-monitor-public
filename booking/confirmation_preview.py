@@ -18,10 +18,13 @@ def clean(text):
 
 
 def fields(lines):
+    # The public page can put two charge labels in adjacent cells of one row.
+    lines=[part for line in lines for part in re.split(r"(?<=円)(?=附属料金|付属料金|使用料|合計)",clean(line))]
     result = {}
     rules = {
         "total_yen": r"(?:合計金額|料金合計|使用料合計|合計料金|支払金額|お支払金額|合計):?[¥￥]?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)円",
         "fee_yen": r"(?:使用料|利用料|利用料金|施設使用料|料金|施設利用料):?[¥￥]?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)円",
+        "additional_yen": r"(?:附属料金|付属料金):?[¥￥]?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)円",
         "available": r"(?:空き面数|空面数|空き数|残面数):?([0-9]+)面?",
         "requested": r"(?:予約面数|申込面数|申請面数|利用面数|使用面数):?([0-9]+)面?",
     }
@@ -75,6 +78,7 @@ def preview(day, venue, slot):
             rows=[row for row in result.all() if matches(clean(row.inner_text(timeout=remaining())))]
             if len(rows)!=1:
                 raise ValueError("No unique vacancy")
+            result_text=clean(rows[0].inner_text(timeout=remaining()))
             rows[0].locator(selector).click(timeout=remaining())
             page.wait_for_url(ROOT+"sp04003",timeout=remaining())
             body=page.locator("body").inner_text(timeout=remaining())
@@ -84,10 +88,15 @@ def preview(day, venue, slot):
                     page.locator('form[name="user"][action="sp04004"]').count()!=1):
                 raise ValueError("Confirmation mismatch")
             lines=body.splitlines()
+            # A single vacancy on the result row does not prove a requested quantity.
+            for value in re.findall(r"(?:空き面数|空面数|空き数|残面数):?[0-9]+面?",result_text):
+                lines.append(value)
             for line in lines:
                 label=clean(line)
-                if len(label)<=65 and re.search("料金|使用料|利用料|円|面数|[0-9]面|金額",label):
+                if len(label)<=70 and re.search("面|数量|単位|コート|利用数|申込数|件数|区分|付属|附属|円",label):
                     print("PUBLIC_LABEL",label,flush=True)
+            print("PUBLIC_QUANTITY_CONTROLS",page.locator("select").evaluate_all(
+                "xs=>xs.map(x=>x.name).filter(n=>/^[a-zA-Z0-9_]{1,24}$/.test(n))"),flush=True)
             remaining()
             return dict(date=day,venue=venue,time=slot,booking_authorized=False,**fields(lines))
         finally:
