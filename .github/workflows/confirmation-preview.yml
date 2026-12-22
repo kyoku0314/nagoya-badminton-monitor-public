@@ -1,9 +1,6 @@
 name: Anonymous confirmation preview
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/confirmation-preview.yml']
 permissions:
   contents: read
 concurrency:
@@ -11,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '3d3711d31434ac358792e7eba10378ef044f7324')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     container:
@@ -26,10 +23,4 @@ jobs:
           BOOKING_MODE: "OFF"
           BOOKING_SUBMIT: "NO"
           BOOKING_SINGLE_TEST: "NO"
-        run: |
-          cd booking
-          python - <<'PY'
-          import json
-          from confirmation_preview import preview
-          print(json.dumps(preview("2027-01-06","稲永SC第1競技場","18:00-21:00"),ensure_ascii=False))
-          PY
+        run: python booking/confirmation_preview.py
