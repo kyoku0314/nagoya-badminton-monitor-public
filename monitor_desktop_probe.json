@@ -3147,7 +3147,7 @@
     "state": "EVIDENCE"
   },
   "天白SC第1競技場": {
-    "at": 1797929877,
+    "at": 1797933486,
     "calendar": {
       "2026-12-21": {
         "09:00-12:00": {
@@ -3635,20 +3635,20 @@
       }
     },
     "diagnostic": {
-      "elapsed_ms": 15147,
+      "elapsed_ms": 14957,
       "entry_attempts": [
         {
-          "elapsed_ms": 10003,
+          "elapsed_ms": 10004,
           "timeout": true,
           "wait_seconds": 4
         },
         {
-          "elapsed_ms": 572,
+          "elapsed_ms": 389,
           "http": 503
         }
       ],
       "http": 503,
-      "pause_until": 1797930193,
+      "pause_until": 1797933802,
       "reason": "unexpected_response",
       "stage": "entry"
     },
