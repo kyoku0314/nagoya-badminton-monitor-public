@@ -87,6 +87,17 @@ def preview(day, venue, slot):
                     or set(dates)!={d.strftime("%Y%m%d")} or
                     page.locator('form[name="user"][action="sp04004"]').count()!=1):
                 raise ValueError("Confirmation mismatch")
+            form=page.locator('form[name="user"][action="sp04004"]')
+            names=form.evaluate("f=>Array.from(f.elements,e=>e.name).filter(n=>/^[a-zA-Z0-9_]{1,30}$/.test(n))")
+            print("CONFIRMATION_FIELD_NAMES",json.dumps(sorted(set(names))),flush=True)
+            public={}
+            for name,pattern in (("sh_cd",r"[0-9]{4}"),("kyo_cd",r"[0-9]{2}"),("sy_cd",r"[0-9]{3}")):
+                loc=form.locator('input[type=hidden][name="'+name+'"]')
+                if loc.count()==1:
+                    val=loc.input_value(timeout=remaining())
+                    if re.fullmatch(pattern,val):
+                        public[name]=val
+            print("PUBLIC_FORM_CODES",json.dumps(public),flush=True)
             lines=body.splitlines()
             # A single vacancy on the result row does not prove a requested quantity.
             for value in re.findall(r"(?:空き面数|空面数|空き数|残面数):?[0-9]+面?",result_text):
@@ -98,7 +109,7 @@ def preview(day, venue, slot):
             print("PUBLIC_QUANTITY_CONTROLS",page.locator("select").evaluate_all(
                 "xs=>xs.map(x=>x.name).filter(n=>/^[a-zA-Z0-9_]{1,24}$/.test(n))"),flush=True)
             remaining()
-            return dict(date=day,venue=venue,time=slot,booking_authorized=False,**fields(lines))
+            return dict(date=day,venue=venue,time=slot,booking_authorized=False,public_codes=public,**fields(lines))
         finally:
             browser.close()
 
