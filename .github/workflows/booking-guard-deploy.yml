@@ -1,6 +1,9 @@
 name: Booking Guard Deploy
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/booking-guard-deploy.yml']
 permissions:
   contents: read
 concurrency:
@@ -8,6 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'c32bcb84fae5d937d4a1143a55f98d9e2b721c24')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -15,6 +19,8 @@ jobs:
       BOOKING_SUBMIT: 'NO'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -22,10 +28,11 @@ jobs:
         run: |
           python -c 'import json; c=json.load(open("booking/config.json")); assert c["mode"]=="OFF" and c["single_live_test_enabled"] is False'
           grep -Fx 'name = "nagoya-booking-guard"' cloudflare-booking/wrangler.toml
+      - run: node cloudflare-booking/test_single.mjs
       - name: Validate Worker bundle
         working-directory: cloudflare-booking
         run: npx --yes wrangler@4 deploy --dry-run
-      - name: Deploy isolated synthetic guard
+      - name: Deploy guard with single-court operations disabled
         working-directory: cloudflare-booking
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -36,5 +43,30 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test -n "$GUARD_TOKEN"
-          npx --yes wrangler@4 deploy
-          printf '%s' "$GUARD_TOKEN" | npx --yes wrangler@4 secret put GUARD_TOKEN
+          npx --yes wrangler@4 deploy --var SINGLE_ENABLED:NO --keep-vars
+      - name: Verify isolation without modifying any lock
+        env:
+          GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+          GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
+          SINGLE_GUARD_TOKEN: ${{ secrets.SINGLE_GUARD_TOKEN }}
+        working-directory: booking
+        run: |
+          python - <<'PY'
+          from remote_guard_test import call, GuardError
+          import os,time
+          print("Separate production credential configured:",bool(os.getenv("SINGLE_GUARD_TOKEN")))
+          for i in range(5):
+              try:
+                  assert 'state' in call('/status',{'id':'test-0','before':0})
+                  try:
+                      call('/single/status',{})
+                  except GuardError as e:
+                      if 'HTTP 403' in str(e):
+                          print("PASS existing guard readable, production route rejects test credential")
+                          break
+                      raise
+                  raise RuntimeError('production route not isolated')
+              except Exception:
+                  if i==4: raise
+                  time.sleep(4)
+          PY
