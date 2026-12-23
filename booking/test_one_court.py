@@ -46,6 +46,28 @@ class Tests(unittest.TestCase):
         self.assertFalse(valid_fixed_unit("men=2","Shift_JIS","2"))
         self.assertFalse(valid_fixed_unit("men=%81%40","UTF-8","\u3000"))
 
+    def test_cancellation_receipt(self):
+        from read_only_roundtrip import cancellation_check
+        now=datetime(2027,1,8,9,tzinfo=JST)
+        target="|".join((*self.key,"9999","99"))
+        empty=({},set())
+        present=({self.key:1},set())
+        for start,end,phase,ok in [(empty,empty,"SUPPRESSED",True),
+                                   (present,empty,"SUPPRESSED",False),
+                                   (empty,present,"SUPPRESSED",False),
+                                   (empty,empty,"PENDING",False),
+                                   (empty,empty,"EMPTY",False)]:
+            with patch("read_only_roundtrip.history",side_effect=[start,end]), \
+                 patch("one_court.verify_disabled_guard"), \
+                 patch("one_court.transport",return_value=dict(phase=phase,accepted=False)) as api:
+                if ok:
+                    cancellation_check(target,now)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        cancellation_check(target,now)
+                api.assert_called_once()
+                self.assertEqual(api.call_args.args[0],"/single/status")
+
     def test_disabled(self):
         with patch.dict(os.environ,{"BOOKING_MODE":"OFF","BOOKING_SUBMIT":"NO"},clear=True):
             with self.assertRaises(RuntimeError):
