@@ -1,8 +1,12 @@
 name: Single court read-only roundtrip
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/booking-readonly-roundtrip.yml']
+  workflow_dispatch:
+    inputs:
+      receipt:
+        description: 'Optional cancellation check using confirmed date|venue|time|sh_cd|kyo_cd'
+        required: false
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -10,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main' && github.event.before == '4883d6bf5dd93b8ed4fbf39e9e31ea28391daa2a' && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     container:
@@ -25,8 +29,8 @@ jobs:
           BOOKING_MODE: "OFF"
           BOOKING_SUBMIT: "NO"
           BOOKING_SINGLE_TEST: "NO"
-          RECEIPT_TARGET: "2027-01-06|稲永SC第1競技場|18:00-21:00|0601|05"
-          SINGLE_GUARD_TOKEN: ${{ secrets.SINGLE_GUARD_TOKEN }}
+          RECEIPT_TARGET: ${{ inputs.receipt }}
+          SINGLE_GUARD_TOKEN: ${{ inputs.receipt && secrets.SINGLE_GUARD_TOKEN || '' }}
           GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
           GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
           NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
