@@ -1,7 +1,7 @@
 {
   "attempted": 62,
-  "browser_errors": 2,
-  "browser_recovered": 55,
+  "browser_errors": 3,
+  "browser_recovered": 28,
   "comparison_overdue": 0,
   "comparison_queue": [],
   "compound_dates": [
@@ -14,42 +14,25 @@
     "2027-01-09",
     "2027-01-10",
     "2027-01-11",
-    "2027-01-12",
-    "2027-01-13",
-    "2027-01-14",
     "2027-01-16",
     "2027-01-17",
     "2027-01-18",
     "2027-01-19",
-    "2027-01-20",
-    "2027-01-21",
     "2027-01-22",
     "2027-01-23",
     "2027-01-24",
     "2027-01-25",
-    "2027-01-26",
-    "2027-01-27",
-    "2027-01-28",
-    "2027-01-29",
     "2027-01-30",
     "2027-01-31",
-    "2027-02-01",
-    "2027-02-02",
-    "2027-02-03",
-    "2027-02-04",
     "2027-02-05",
     "2027-02-06",
     "2027-02-07",
     "2027-02-08",
-    "2027-02-09",
-    "2027-02-10",
     "2027-02-11",
     "2027-02-12",
     "2027-02-13",
     "2027-02-14",
     "2027-02-15",
-    "2027-02-16",
-    "2027-02-17",
     "2027-02-18",
     "2027-02-19",
     "2027-02-20",
@@ -57,8 +40,6 @@
     "2027-02-22",
     "2027-02-23",
     "2027-02-24",
-    "2027-02-25",
-    "2027-02-26",
     "2027-02-27",
     "2027-02-28"
   ],
@@ -66,28 +47,28 @@
   "deferred_dates": [],
   "desktop_conflicts": [],
   "desktop_early_attempt": true,
-  "desktop_early_reason": "recheck",
+  "desktop_early_reason": "rotation",
   "desktop_mobile_rechecks": {},
   "desktop_service": {
     "calendars": 1,
     "entry_503": 0,
-    "entry_timeouts": 0,
+    "entry_timeouts": 1,
     "paused": 0,
     "probes": 1,
-    "recovered": 0,
-    "retries": 0
+    "recovered": 1,
+    "retries": 1
   },
-  "direct_refreshes": 2,
-  "elapsed_seconds": 117,
-  "final_retries": 0,
-  "final_retry_confirmed": 0,
-  "http_errors": 4,
-  "interval_seconds": 513,
-  "mobile_503": 1,
+  "direct_refreshes": 6,
+  "elapsed_seconds": 203,
+  "final_retries": 1,
+  "final_retry_confirmed": 1,
+  "http_errors": 6,
+  "interval_seconds": 1230,
+  "mobile_503": 3,
   "mobile_pause_until": 0,
-  "mobile_timeouts": 5,
+  "mobile_timeouts": 6,
   "outside_range": [],
-  "pair_browser_attempts": 1,
+  "pair_browser_attempts": 11,
   "pair_efficiency": {
     "2026-12-24/2026-12-25": {
       "confirmed_days": 1,
@@ -136,7 +117,7 @@
         2,
         2
       ],
-      "timestamp": 1798014131
+      "timestamp": 1798015273
     },
     "2027-01-08/2027-01-09": {
       "confirmed_days": 1,
@@ -171,7 +152,7 @@
         2,
         2
       ],
-      "timestamp": 1798013674
+      "timestamp": 1798015274
     },
     "2027-01-14/2027-01-15": {
       "confirmed_days": 2,
@@ -185,7 +166,7 @@
         2,
         2
       ],
-      "timestamp": 1798013679
+      "timestamp": 1798015278
     },
     "2027-01-16/2027-01-17": {
       "confirmed_days": 1,
@@ -220,7 +201,7 @@
         2,
         2
       ],
-      "timestamp": 1798013684
+      "timestamp": 1798015295
     },
     "2027-01-22/2027-01-23": {
       "confirmed_days": 1,
@@ -255,7 +236,7 @@
         2,
         2
       ],
-      "timestamp": 1798013685
+      "timestamp": 1798015297
     },
     "2027-01-28/2027-01-29": {
       "confirmed_days": 2,
@@ -269,7 +250,7 @@
         2,
         2
       ],
-      "timestamp": 1798013676
+      "timestamp": 1798015275
     },
     "2027-01-30/2027-01-31": {
       "confirmed_days": 1,
@@ -290,7 +271,7 @@
         2,
         2
       ],
-      "timestamp": 1798013688
+      "timestamp": 1798015299
     },
     "2027-02-03/2027-02-04": {
       "confirmed_days": 2,
@@ -304,7 +285,7 @@
         2,
         2
       ],
-      "timestamp": 1798013677
+      "timestamp": 1798015276
     },
     "2027-02-05/2027-02-06": {
       "confirmed_days": 1,
@@ -339,7 +320,7 @@
         2,
         2
       ],
-      "timestamp": 1798013683
+      "timestamp": 1798015296
     },
     "2027-02-11/2027-02-12": {
       "confirmed_days": 1,
@@ -381,7 +362,7 @@
         2,
         2
       ],
-      "timestamp": 1798013687
+      "timestamp": 1798015298
     },
     "2027-02-18/2027-02-19": {
       "confirmed_days": 1,
@@ -437,7 +418,7 @@
         2,
         2
       ],
-      "timestamp": 1798013678
+      "timestamp": 1798015277
     },
     "2027-02-27/2027-02-28": {
       "confirmed_days": 1,
@@ -459,18 +440,16 @@
   "partial_dates": [],
   "pending_removal_dates": [],
   "planned": 62,
-  "recovery_pauses": 2,
+  "recovery_pauses": 5,
   "recovery_stop": null,
   "recovery_wait_limit": 180,
-  "recovery_wait_seconds": 10,
-  "refresh_errors": 2,
-  "removal_rechecks": {
-    "2027-02-14": "compound"
-  },
+  "recovery_wait_seconds": 67,
+  "refresh_errors": 3,
+  "removal_rechecks": {},
   "retry_dates": [],
   "run_attempt": "1",
-  "run_id": "51285141882",
-  "scan_interval_seconds": 454,
+  "run_id": "51288979765",
+  "scan_interval_seconds": 1145,
   "scan_status": "HEALTHY",
   "server_pauses": 0,
   "single_first_since": {
@@ -478,15 +457,8 @@
   },
   "slot_audit": {
     "desktop_recovered": [],
-    "desktop_zero_removals": [
-      [
-        "2027-02-14",
-        "\u5b88\u5c71\u533a",
-        "\u5b88\u5c71SC\u7b2c2\u7af6\u6280\u5834",
-        "12:00-15:00"
-      ]
-    ],
-    "first_alert_ack_ms": null,
+    "desktop_zero_removals": [],
+    "first_alert_ack_ms": 234,
     "listed": [
       [
         "2026-12-23",
@@ -498,6 +470,12 @@
         "2026-12-23",
         "\u540d\u6771\u533a",
         "\u540d\u6771SC\u7b2c1\u7af6\u6280\u5834",
+        "18:00-21:00"
+      ],
+      [
+        "2026-12-23",
+        "\u540d\u6771\u533a",
+        "\u540d\u6771SC\u7b2c2\u7af6\u6280\u5834",
         "18:00-21:00"
       ],
       [
@@ -531,27 +509,27 @@
         "17:00-21:00"
       ]
     ],
-    "new": [],
+    "new": [
+      [
+        "2026-12-23",
+        "\u540d\u6771\u533a",
+        "\u540d\u6771SC\u7b2c2\u7af6\u6280\u5834",
+        "18:00-21:00"
+      ]
+    ],
     "pair_recovered": [],
     "pending": [],
     "recovered": [],
-    "removed": [
-      [
-        "2027-02-14",
-        "\u5b88\u5c71\u533a",
-        "\u5b88\u5c71SC\u7b2c2\u7af6\u6280\u5834",
-        "12:00-15:00"
-      ]
-    ],
+    "removed": [],
     "report_sent": true
   },
-  "started_at": 1798014122,
+  "started_at": 1798015267,
   "submit_attempts": {
-    "browser": 56,
-    "http": 9,
-    "total": 65
+    "browser": 39,
+    "http": 15,
+    "total": 54
   },
-  "timestamp": 1798014240,
+  "timestamp": 1798015470,
   "transport_failed": 0,
   "unavailable_month_count": 0
 }
