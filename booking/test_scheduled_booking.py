@@ -24,6 +24,23 @@ class ScheduledTests(unittest.TestCase):
     def run_slot(self,n=4):
         return a.book(self.row,self.cfg,n,time.monotonic()+5)
 
+    def test_full_monitor_gate(self):
+        env=dict(GITHUB_REPOSITORY="kyoku0314/nagoya-badminton-monitor-public",
+                 GITHUB_EVENT_NAME="workflow_dispatch",GITHUB_REF="refs/heads/main",
+                 GITHUB_RUN_ATTEMPT="1",BOOKING_MODE="AUTO",BOOKING_SUBMIT="YES",
+                 BOOKING_RULES_CONFIRMED="YES",BOOKING_SINGLE_TEST="NO",
+                 SINGLE_GUARD_TOKEN="fixture",DISCORD_WEBHOOK_URL="fixture")
+        with patch.dict(os.environ,env,clear=True):
+            self.assertFalse(a.scheduled(self.cfg))
+            os.environ["FULL_MONITOR_BOOKING"]="YES"
+            self.assertTrue(a.scheduled(self.cfg))
+            os.environ["GITHUB_EVENT_NAME"]="push"
+            self.assertFalse(a.scheduled(self.cfg))
+            os.environ["GITHUB_EVENT_NAME"]="schedule"
+            self.assertTrue(a.scheduled(self.cfg))
+            os.environ["GITHUB_RUN_ATTEMPT"]="2"
+            self.assertFalse(a.scheduled(self.cfg))
+
     def test_cap_and_details(self):
         self.history.return_value=({self.key:2},set())
         self.assertEqual(self.run_slot(),2)
