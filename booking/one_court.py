@@ -323,4 +323,5 @@ def fresh_single(page,pw,key,*,rehearse=False):
         if target_counter(key,records,blocked)(records,blocked)>=cfg["max_courts_per_session"]:
             raise ValueError("Cap")
         return "REHEARSAL_OK"
-    return guarded_submit(page,pw,key,confirm,pair,cfg)
+    outcome=guarded_submit(page,pw,key,confirm,pair,cfg)
+    return (outcome,cell["count"]) if scheduled(cfg) else outcome
