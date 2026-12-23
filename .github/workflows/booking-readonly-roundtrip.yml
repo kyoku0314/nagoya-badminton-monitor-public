@@ -1,8 +1,6 @@
 name: Single court read-only roundtrip
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/booking-readonly-roundtrip.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -10,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main' && github.event.before == '72975f0d76a18063dd1145f5992a9c1e33d4f35c' && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     container:
@@ -22,71 +20,11 @@ jobs:
       - run: python -m pip install --timeout 20 --retries 2 playwright==1.58.0
       - name: Check public form and compare history without submitting
         env:
-          REHEARSE_OTHER_AREA: "YES"
           BOOKING_MODE: "OFF"
           BOOKING_SUBMIT: "NO"
           BOOKING_SINGLE_TEST: "NO"
-          AUTHORIZED_SINGLE_TARGET: "2027-01-06|稲永SC第1競技場|18:00-21:00|0601|05"
-          FIXED_UNIT_TARGET: "2027-01-06|稲永SC第1競技場|18:00-21:00|0601|05"
-        run: |
-          PYTHONPATH=booking python - <<'PY'
-          import os
-          from one_court import verify_disabled_guard
-          from live_booking import single_booking
-          from pathlib import Path
-          import one_court
-          def inspect_form(page):
-              import re
-              from urllib.parse import parse_qs
-              from confirmation_preview import ROOT
-              requests=[]
-              encoding=page.evaluate("document.characterSet")
-              print("DRY_ENCODING",encoding,flush=True)
-              rawmen=page.locator('input[name=men]').input_value()
-              print("DRY_SPACE",rawmen.isspace(),rawmen=="　",flush=True)
-              def deny(route):
-                  r=route.request
-                  if r.method=="POST" and r.url==ROOT+"sp04004":
-                      values=parse_qs(r.post_data or "",keep_blank_values=True)
-                      import unicodedata
-                      m=values.get("men",[""])[0]
-                      import urllib.parse
-                      raw=[urllib.parse.unquote_to_bytes(k[4:].replace("+"," ")) for k in r.post_data.split("&") if k.startswith("men=")]
-                      print("DRY_RAW",raw==[rawmen.encode("cp932")],raw==[rawmen.encode("utf8")],raw==[b"\\x81\\x40"],flush=True)
-                      print("DRY_MEN",m if re.fullmatch("[0-9]{1,2}",m) else "NONNUMERIC",flush=True)
-                      print("DRY_FORM",[(k,len(values.get(k,[])),values.get(k)==[v]) for k,v in dict(ymd="20270106",sh_cd="0601",kyo_cd="05",sy_cd="024").items()],len(values.get("men",[])),all(not v.strip() for v in values.get("men",[])),flush=True)
-                      requests.append(1)
-                  route.abort()
-              import json
-              src=page.evaluate("()=>String(window.Check)")
-              print("DRY_MESSAGES",json.dumps([x for x in re.findall(r"""(?:alert|confirm)\(\s*['"]([^'"]{1,80})['"]""",src) if not re.search("[0-9]{4}",x)],ensure_ascii=False),flush=True)
-              print("DRY_ASSIGN",re.findall(r"""[.a-zA-Z_0-9]+\.value\s*=\s*['"]?[0-9]{1,2}['"]?;""",src),flush=True)
-              print("DRY_SIZES",re.findall(r'length\s*[<>=!]+\s*[0-9]+',src),flush=True)
-              page.route("**/*",deny)
-              page.context.set_offline(True)
-              page.set_default_timeout(4000)
-              def dialog(d):
-                  print("DRY_DIALOG",d.type,d.message=="予約しますか？",d.message if d.message in src and not re.search("[0-9]{4}",d.message) else "OTHER",flush=True)
-                  if d.type=="confirm":d.accept()
-                  else:d.dismiss()
-              page.on("dialog",dialog)
-              for name,dummy in (("id","1234567"),("pass","1234")):
-                  field=page.locator('input[name='+name+']')
-                  print("DRY_FIELD",name,field.count(),field.first.is_editable(),flush=True)
-                  page.locator('input[name='+name+'][type='+("text" if name=="id" else "password")+']').fill(dummy)
-              try:
-                  page.locator('a[href*="Check()"] img.sp031a').click(timeout=4000,no_wait_after=True)
-                  page.wait_for_timeout(500)
-              except Exception as exc:
-                  print("DRY_CLICK",type(exc).__name__,flush=True)
-              print("DRY_BLOCKED",len(requests),flush=True)
-          def inspect(page,pw,key,*,rehearse):
-              assert rehearse
-              inspect_form(page)
-              return "REHEARSAL_OK"
-          one_court.fresh_single=inspect
-          key=tuple(os.environ["AUTHORIZED_SINGLE_TARGET"].split("|")[:3])
-          result=single_booking(target=(*key,"20","07"),fresh_check=True)
-          print("RESULT",result,flush=True)
-          assert result=="REHEARSAL_OK"
-          PY
+          GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+          GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
+          NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
+          NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
+        run: python booking/read_only_roundtrip.py
