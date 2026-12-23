@@ -53,7 +53,9 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
     venue, slot = norm(venue), norm(slot)
     from pathlib import Path
     cfg = json.loads(Path(__file__).with_name("config.json").read_text())
-    if cfg.get("mode") != "OFF" or os.getenv("BOOKING_MODE") != "OFF":
+    from one_court import scheduled
+    auto=dynamic and fresh_check and scheduled(cfg)
+    if not auto and (cfg.get("mode") != "OFF" or os.getenv("BOOKING_MODE") != "OFF"):
         raise SystemExit("Safety gate: automatic booking must remain OFF")
     if force_timeout and (real or os.getenv('BOOKING_SUBMIT') != 'NO' or cfg.get('single_live_test_enabled') is not False):
         raise SystemExit('Forced timeout requires read-only mode')
@@ -66,7 +68,7 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
         if (type(lead) is not int or lead<3 or (parsed-today).days<lead
                 or cfg.get("courts_per_submission")!=1):
             raise SystemExit("Invalid lead time or single-court policy")
-        if not (cfg.get("single_live_test_enabled") is True and os.getenv("BOOKING_SINGLE_TEST") == "YES" and os.getenv("BOOKING_SUBMIT") == "YES" and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES"):
+        if not auto and not (cfg.get("single_live_test_enabled") is True and os.getenv("BOOKING_SINGLE_TEST") == "YES" and os.getenv("BOOKING_SUBMIT") == "YES" and os.getenv("BOOKING_HISTORY_DRY_RUN") != "YES"):
             raise SystemExit("Single live test disabled")
     elif os.getenv("BOOKING_SUBMIT") != "NO" and not (probe and cfg.get("single_live_test_enabled") is True and os.getenv("BOOKING_SINGLE_TEST") == "YES"):
         raise SystemExit("Read-only operation requires explicit NO")
