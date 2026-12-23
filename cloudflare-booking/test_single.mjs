@@ -69,3 +69,16 @@ assert.equal((await call(115,{...slot,start:1260,end:1320})).accepted,true);
 assert.equal((await call(116,{...proof,start:1260,end:1320,from:ts-90000,until:ts-80000},"suppress",closed)).phase,"SUPPRESSED");
 assert.equal((await call(117,{...slot,start:1260,end:1320},"status",closed)).retired,false);
 console.log("PASS cancellation hold, stale evidence, scope, repeat safety and reviewed retirement");
+
+const automatic={...closed,AUTO_ENABLED:"YES"};
+const autoRequest=(path,config=automatic,token=env.SINGLE_TOKEN)=>worker.fetch(
+ new Request("https://example.invalid/single/"+path,{method:"POST",
+ headers:{Authorization:"Bearer "+token,"X-Booking-Mode":"scheduled"},
+ body:JSON.stringify({...base,start:360,end:540,captured:Date.now(),op:"a".repeat(32)})}),config);
+assert.equal((await autoRequest("begin",closed)).status,403);
+assert.equal((await autoRequest("begin",automatic,env.GUARD_TOKEN)).status,403);
+assert.equal((await req(121,{},"begin",automatic)).status,403);
+assert.equal((await (await autoRequest("check")).json()).enabled,true);
+assert.equal((await (await autoRequest("begin")).json()).accepted,true);
+assert.equal((await (await autoRequest("begin")).json()).accepted,false);
+console.log("PASS scheduled mode, manual isolation and duplicate rejection");
