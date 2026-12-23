@@ -68,11 +68,13 @@ class Guard:
         return self.started and fresh==n+1 and self.send("/single/verify","confirmed",n,ack=True,observed=fresh)
 
 
-def drive(key, cap, read, submit, guard):
+def drive(key, cap, read, submit, guard, *, expected=None):
     # The confirmation page is open. Reconcile every attempted write, even a timeout.
     baseline,blocked=read()
     count=target_counter(key,baseline,blocked)
     initial=count(baseline,blocked)
+    if expected is not None and initial!=expected:
+        return "HISTORY_CHANGED"
     if initial>=min(4,cap):
         return "CAP"
     def current():
@@ -92,9 +94,21 @@ def drive(key, cap, read, submit, guard):
     return "VERIFIED_ONE" if attempted and status=="DONE" else "STOP_UNVERIFIED"
 
 
+def scheduled(cfg):
+    return (cfg.get("scheduled_booking_enabled") is True and
+            os.getenv("BOOKING_MODE")=="AUTO" and os.getenv("BOOKING_SUBMIT")=="YES" and
+            os.getenv("BOOKING_RULES_CONFIRMED")=="YES" and os.getenv("BOOKING_SINGLE_TEST")=="NO" and
+            os.getenv("GITHUB_EVENT_NAME")=="schedule" and os.getenv("GITHUB_RUN_ATTEMPT")=="1" and
+            os.getenv("GITHUB_REF")=="refs/heads/main" and
+            os.getenv("GITHUB_REPOSITORY")=="kyoku0314/nagoya-badminton-monitor-public" and
+            bool(os.getenv("SINGLE_GUARD_TOKEN") and os.getenv("DISCORD_WEBHOOK_URL")))
+
+
 def live_gate(key,pair):
     cfg=json.loads(Path(__file__).with_name("config.json").read_text())
     exact="|".join((*key,*pair))
+    if scheduled(cfg) and os.getenv("AUTHORIZED_SINGLE_TARGET")==exact==os.getenv("FIXED_UNIT_TARGET"):
+        return cfg
     if not (cfg["mode"]=="OFF" and cfg.get("single_live_test_enabled") is True
             and os.getenv("BOOKING_MODE")=="OFF" and os.getenv("BOOKING_SUBMIT")=="YES"
             and os.getenv("BOOKING_RULES_CONFIRMED")=="YES" and os.getenv("BOOKING_SINGLE_TEST")=="YES"
@@ -116,6 +130,7 @@ def _post_guard(action,body,token):
     req=urllib.request.Request("https://nagoya-booking-guard.kyoku0314.workers.dev"+action,
         data=json.dumps(body).encode(),headers={"Content-Type":"application/json",
         "User-Agent":"NagoyaBookingGuard/1.0",
+        "X-Booking-Mode":"scheduled" if os.getenv("BOOKING_MODE")=="AUTO" else "manual",
         "Authorization":"Bearer "+token})
     with urllib.request.build_opener(NoRedirect()).open(req,timeout=20) as resp:
         return json.load(resp)
@@ -249,7 +264,8 @@ def guarded_submit(page,pw,key,confirm,pair,cfg):
         return "UNKNOWN"
     return drive(key,cfg["max_courts_per_session"],
                  lambda:read_history(include_eligibility=True,playwright=pw),
-                 submit,Guard(key,pair,transport))
+                 submit,Guard(key,pair,transport),
+                 expected=int(os.environ["EXPECTED_BEFORE"]) if scheduled(cfg) else None)
 
 def fresh_single(page,pw,key,*,rehearse=False):
     """Use same-session city confirmation and a new independent desktop lookup."""
