@@ -1,12 +1,8 @@
 name: Single court read-only roundtrip
 on:
-  workflow_dispatch:
-    inputs:
-      receipt:
-        description: 'Optional cancellation check using confirmed date|venue|time|sh_cd|kyo_cd'
-        required: false
-        type: string
-        default: ''
+  push:
+    branches: [main]
+    paths: ['.github/workflows/booking-readonly-roundtrip.yml']
 permissions:
   contents: read
 concurrency:
@@ -14,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event.before == 'bcb380b47d0e137ba7ddfe5ecbf9744300cd6ab2' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 6
     container:
@@ -29,10 +25,27 @@ jobs:
           BOOKING_MODE: "OFF"
           BOOKING_SUBMIT: "NO"
           BOOKING_SINGLE_TEST: "NO"
-          RECEIPT_TARGET: ${{ inputs.receipt }}
-          SINGLE_GUARD_TOKEN: ${{ inputs.receipt && secrets.SINGLE_GUARD_TOKEN || '' }}
-          GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
-          GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
+          SINGLE_GUARD_TOKEN: ${{ secrets.SINGLE_GUARD_TOKEN }}
           NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
           NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
-        run: python booking/read_only_roundtrip.py
+        run: |
+          PYTHONPATH=booking python - <<'PY'
+          from one_court import Guard,transport
+          from read_only_roundtrip import history
+          from smart_simulation import target_counter
+          import time
+          key=("2026-12-27","中SC第2競技場","18:00-21:00")
+          g=Guard(key,("1302","05"),transport)
+          reply=transport("/single/status",dict(g.base,captured=int(time.time()*1000),before=0))
+          print("AUDIT GUARD",reply.get("phase"),flush=True)
+          import history as h,inspect
+          src=inspect.getsource(h.read_history)
+          src=src.replace('raise ValueError("Unrecognized reservation row")','''print("AUDIT INVALID",bool(m),bool(t),cells[5].isdigit(),cells[8] if h_status(cells[8]) else "OTHER", "TODAY" if cells[3].replace(" ","")=="12月23日" else "OTHER_DAY","CANCEL_CONTROL" if "取消" in cells[9] else "NO_CONTROL",flush=True)
+                              if cells[3].replace(" ","")=="12月23日" and m and t and cells[5].isdigit() and "取消" not in cells[9]:continue
+                              raise ValueError("Unrecognized future reservation")''')
+          import re
+          h.h_status=lambda s:bool(re.fullmatch("[一-龥ぁ-んァ-ンー 　()・/※*-]{1,14}",s))
+          exec(src,vars(h))
+          a,b=h.read_history(include_eligibility=True)
+          print("AUDIT TARGET", "ONE" if a.get(key)==1 else "MULTIPLE" if a.get(key) else "ABSENT",flush=True)
+          PY
