@@ -15,6 +15,11 @@ on:
       - 'save_monitor_state.py'
   workflow_dispatch:
     inputs:
+      monitor_only:
+        description: "仅监控，不执行自动预约 / Skip real bookings for this scan"
+        required: false
+        type: boolean
+        default: false
       test_discord_only:
         description: "Only test Discord webhook (skip court monitoring)"
         required: false
@@ -75,7 +80,7 @@ jobs:
           PUBLIC_DESKTOP_DATE: 'NO'
           BOOKING_MODE: 'OFF'
           BOOKING_SUBMIT: 'NO'
-          BOOKING_SHARED_TEST: ${{ (inputs.smart_shared_test == true || github.event_name == 'schedule') && 'YES' || 'NO' }}
+          BOOKING_SHARED_TEST: ${{ (inputs.smart_shared_test == true || (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.monitor_only != true && inputs.smart_shared_test != true && inputs.test_discord_only != true))) && 'YES' || 'NO' }}
         run: |
           rm -f booking_shared_run.json public_vacancy_snapshot.json public_monitor_identity.json
           python3 monitor_identity_export.py
@@ -110,10 +115,11 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python3 booking/smart_live_test.py --shared
       - name: Scheduled verified booking and Discord confirmation
-        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        if: (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.monitor_only != true && inputs.smart_shared_test != true && inputs.test_discord_only != true)) && github.ref == 'refs/heads/main' && github.run_attempt == 1
         timeout-minutes: 10
         env:
           BOOKING_MODE: 'AUTO'
+          FULL_MONITOR_BOOKING: 'YES'
           BOOKING_SUBMIT: 'YES'
           BOOKING_SINGLE_TEST: 'NO'
           BOOKING_RULES_CONFIRMED: 'YES'
