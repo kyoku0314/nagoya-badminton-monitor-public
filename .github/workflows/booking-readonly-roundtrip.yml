@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.before == '921b577488acaf4729d93a1388718c0fe39a6618' && github.run_attempt == 1))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.before == 'b66656fadc9c41b0d868a9ff1831161adff78f97' && github.run_attempt == 1))
     runs-on: ubuntu-latest
     timeout-minutes: 6
     container:
@@ -68,12 +68,18 @@ jobs:
               slot="".join(history.norm(cells[4]).split())
               shape=re.sub(r"[0-9]{1,2}:[0-9]{2}-[0-9]{1,2}:[0-9]{2}","T",slot)
               shape=re.sub(r"[0-9]+","N",shape)
-              if not re.fullmatch(r"[TN朝午前後夜間早昼夕方区分利用第部枠競技場時供用帯:()~/・\[\]〜-]{1,24}",shape):
+              if not re.fullmatch(r"[TN朝午前後夜間早昼夕方区分利用第AB部枠競技場時供用帯:()~/・\[\]〜-]{1,24}",shape):
                   shape="OTHER "+",".join(str(ord(c)) for c in sorted(set(shape)) if c in "　\n\t、。・【】「」()~:[]/-")
               control="EXACT" if cells[9]=="取消" else "DOUBLE" if cells[9]=="取消取消" else "OTHER"
               shapes.add((shape,control,bool(re.fullmatch(r"\d+月\d+日",cells[3].replace(" ",""))),
                           bool(re.fullmatch(r"[0-9]+",cells[5])),bool(cells[1])))
-              return parse(cells,today,counts,blocked)
+              m=re.fullmatch(r"([0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2})(?:\((午前|午後[12AB]?|夜間)\))?",slot)
+              if not m:
+                  shapes.add((shape,"FLAG",True,True,True,"UNHANDLED"))
+                  return
+              row=list(cells)
+              row[4]=m.group(1)
+              return parse(row,today,counts,blocked)
           history.record_badminton=inspect
           def snapshot():
               try:
@@ -88,6 +94,8 @@ jobs:
           finally:
               for item in sorted(shapes):
                   print("HISTORY_SHAPE",*item)
+          if any(x[-1] == "UNHANDLED" for x in shapes):
+              raise SystemExit("HISTORY_UNHANDLED_TIME_LABEL")
           c,d=snapshot()
           if dict(a)!=dict(c) or b!=d or not b.issubset(a):
               raise SystemExit("HISTORY_CHANGED_OR_INVALID")
