@@ -41,3 +41,13 @@ console.log("PASS isolated worker: disabled, auth, input, concurrency, recovery,
 assert.deepEqual(await call(1,{},"check",{...env,SINGLE_ENABLED:"NO",GUARD:null}),{authenticated:true,enabled:false});
 assert.equal((await req(1,{},"check",env,env.GUARD_TOKEN)).status,403);
 assert.equal((await req(1,{},"check",{...env,GUARD_TOKEN:env.SINGLE_TOKEN})).status,403);
+
+const closed={...env,SINGLE_ENABLED:"NO"};
+const previous=structuredClone(store);
+for(const [extra,phase] of [[{},"CONFIRMED"],[{sh:"8888"},"CONFLICT"],[{start:720,end:900},"PENDING"],[{start:900,end:1080},"EMPTY"]]){
+ assert.deepEqual(await call(99,extra,"status",closed),{accepted:false,phase});
+}
+assert.deepEqual(store,previous);
+assert.equal((await req(99,{},"status",closed,env.GUARD_TOKEN)).status,403);
+assert.equal((await req(99,{},"begin",closed)).status,403);
+console.log("PASS read-only status without lock mutation");
