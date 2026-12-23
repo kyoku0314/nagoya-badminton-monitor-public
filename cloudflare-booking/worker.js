@@ -7,7 +7,7 @@ export default {
     return new Response("Disabled",{status:403});
    if (path==="/single/check")
     return Response.json({authenticated:true,enabled:env.SINGLE_ENABLED==="YES"},{headers:{"Cache-Control":"no-store"}});
-   if (path!=="/single/status" && env.SINGLE_ENABLED!=="YES") return new Response("Disabled",{status:403});
+   if (path!=="/single/status" && path!=="/single/suppress" && env.SINGLE_ENABLED!=="YES") return new Response("Disabled",{status:403});
    return env.GUARD.get(env.GUARD.idFromName("single-account-v1")).fetch(req);
   }
   if (!env.GUARD_TOKEN || req.headers.get("Authorization") !== "Bearer "+env.GUARD_TOKEN) return new Response("Unauthorized",{status:401});
@@ -64,8 +64,37 @@ export class BookingGuard {
   return Response.json(await this.ctx.storage.transaction(async tx=>{
    const rows=(await tx.get(key))??[];
    const same=r=>r.sh===b.sh&&r.kyo===b.kyo&&r.start===b.start&&r.end===b.end;
+   // A verified cancellation can only restrict access. Retain the original
+   // operation for audit, and never turn a timeout into permission to retry.
+   const holdKey=key+":hold:"+[b.sh,b.kyo,b.start,b.end].join(":");
+   const hold=await tx.get(holdKey);
+   if(action==="/single/suppress"){
+    if(b.complete!==true || b.confirmedCancellation!==true ||
+       !Number.isInteger(b.previous) || b.previous<=b.before || b.previous>4 ||
+       !Number.isSafeInteger(b.previousAt) || b.previousAt>=b.captured ||
+       b.previousAt<=0 || b.observed!==b.before)
+     return deny("UNVERIFIED_DECREASE");
+    if(!hold){
+     await tx.put(holdKey,{captured:b.captured,previousAt:b.previousAt});
+     // Only a reviewed, known unsent operation can be retired. The slot stays held.
+     const pending=rows.filter(r=>same(r)&&r.phase==="pending");
+     if(b.noDispatch===true && pending.length===1 && pending[0].before===b.before &&
+        pending[0].captured<b.previousAt && Number.isSafeInteger(b.from) &&
+        Number.isSafeInteger(b.until) && b.from<=pending[0].captured &&
+        pending[0].captured<=b.until && b.until<b.previousAt && b.until-b.from<=180000){
+      pending[0].phase="retired_unsent";
+      await tx.put(key,rows);
+     }
+    }
+    return {accepted:false,phase:"SUPPRESSED"};
+   }
+   if(hold){
+    if(action==="/single/status") return {accepted:false,phase:"SUPPRESSED",
+       retired:rows.some(r=>same(r)&&r.phase==="retired_unsent")};
+    return deny("MANUAL_CANCELLATION");
+   }
    if(action==="/single/status"){
-    const overlaps=rows.filter(r=>r.start<b.end&&b.start<r.end);
+    const overlaps=rows.filter(r=>r.phase!=="retired_unsent"&&r.start<b.end&&b.start<r.end);
     const phase=overlaps.some(r=>!same(r))?"CONFLICT":
      overlaps.some(r=>r.phase!=="confirmed")?"PENDING":overlaps.length?"CONFIRMED":"EMPTY";
     return {accepted:false,phase};
@@ -82,8 +111,12 @@ export class BookingGuard {
    if(action!=="/single/begin"||old) return deny("DUPLICATE_OR_UNKNOWN");
    const days=day/86400000-Math.floor((now+9*3600000)/86400000);
    if(days<3||days>=30) return deny("OUTSIDE_WINDOW");
-   const overlap=rows.filter(r=>r.start<b.end&&b.start<r.end);
+   const overlap=rows.filter(r=>r.phase!=="retired_unsent"&&r.start<b.end&&b.start<r.end);
    if(overlap.some(r=>!same(r)||r.phase!=="confirmed")) return deny("PENDING_OR_CONFLICT");
+   if(overlap.some(r=>r.before+1>b.before)){
+    await tx.put(holdKey,{captured:b.captured,reason:"OBSERVED_DECREASE"});
+    return deny("MANUAL_CANCELLATION");
+   }
    if(overlap.length && Math.max(...overlap.map(r=>r.before+1))!==b.before)
     return deny("HISTORY_CHANGED");
    const {op,sh,kyo,start,end,before,captured}=b;
