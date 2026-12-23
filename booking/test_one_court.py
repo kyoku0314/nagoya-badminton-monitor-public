@@ -36,6 +36,16 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 owned_codes(form)
 
+    def test_fixed_unit_encoding(self):
+        from one_court import valid_fixed_unit
+        self.assertTrue(valid_fixed_unit("men=%81%40","Shift_JIS","\u3000"))
+        self.assertTrue(valid_fixed_unit("men=%E3%80%80","UTF-8","\u3000"))
+        self.assertTrue(valid_fixed_unit("men=","Shift_JIS",""))
+        for data in ("men=%81","men=2","men=","men=%81%40&men=2","other=1","men=%FF"):
+            self.assertFalse(valid_fixed_unit(data,"Shift_JIS","\u3000"))
+        self.assertFalse(valid_fixed_unit("men=2","Shift_JIS","2"))
+        self.assertFalse(valid_fixed_unit("men=%81%40","UTF-8","\u3000"))
+
     def test_disabled(self):
         with patch.dict(os.environ,{"BOOKING_MODE":"OFF","BOOKING_SUBMIT":"NO"},clear=True):
             with self.assertRaises(RuntimeError):
