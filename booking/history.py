@@ -79,14 +79,23 @@ def select_date_number(page, field, number):
 
 def record_badminton(cells,today,counts,blocked):
     """Paid bookings occupy courts, but must never be topped up."""
+    if len(cells) != 11 or any(not isinstance(c, str) for c in cells):
+        raise HistoryReadError("INVALID_RESERVATION_ROW")
+    cells = [norm(c) for c in cells]
     m = re.fullmatch(r"(\d+)月(\d+)日", cells[3].replace(" ", ""))
-    t = re.search(r"\d{2}:\d{2}-\d{2}:\d{2}", cells[4].replace(" ", ""))
-    if not m or not t or not cells[5].isdigit() or int(cells[5])<=0 or not cells[1]:
+    t = re.fullmatch(r"(\d{2}):(\d{2})-(\d{2}):(\d{2})", cells[4].replace(" ", ""))
+    if not m or not t or not re.fullmatch(r"[0-9]+", cells[5]) or int(cells[5])<=0 or not cells[1]:
         raise HistoryReadError("INVALID_RESERVATION_ROW")
     if cells[8] not in {"予約状態","使用料支払済"}:
         raise HistoryReadError("UNKNOWN_RESERVATION_STATUS")
+    h, minute, end_h, end_minute = map(int, t.groups())
+    if not (0 <= h < 24 and 0 <= end_h <= 24 and 0 <= minute < 60 and 0 <= end_minute < 60 and 0 <= h*60+minute < end_h*60+end_minute <= 1440):
+        raise HistoryReadError("INVALID_RESERVATION_TIME")
     month, day = map(int, m.groups())
-    d = date(today.year + ((month,day)<(today.month,today.day)),month,day)
+    try:
+        d = date(today.year + ((month,day)<(today.month,today.day)),month,day)
+    except ValueError:
+        raise HistoryReadError("INVALID_RESERVATION_DATE") from None
     key = (d.isoformat(), cells[1], t.group())
     counts[key] += int(cells[5])
     if cells[8]=="使用料支払済" or "取消" not in cells[9]:
