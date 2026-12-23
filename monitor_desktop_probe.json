@@ -5648,7 +5648,7 @@
     "state": "EVIDENCE"
   },
   "昭和SC第1競技場": {
-    "at": 1797949268,
+    "at": 1797986137,
     "calendar": {
       "2026-12-22": {
         "09:00-12:00": {
@@ -6562,20 +6562,27 @@
       }
     },
     "diagnostic": {
-      "cells": 52,
-      "elapsed_ms": 1238,
+      "elapsed_ms": 15085,
       "entry_attempts": [
         {
-          "elapsed_ms": 552,
-          "http": 200
+          "elapsed_ms": 10001,
+          "timeout": true,
+          "wait_seconds": 4
+        },
+        {
+          "elapsed_ms": 537,
+          "http": 503
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "http": 503,
+      "pause_until": 1797986453,
+      "reason": "unexpected_response",
+      "stage": "entry"
     },
+    "error": "RuntimeError",
     "failures": 0,
-    "start": "2026-12-23",
-    "state": "EVIDENCE"
+    "start": "2027-02-11",
+    "state": "QUERY_FAILED"
   },
   "昭和SC第2競技場": {
     "at": 1797985283,
