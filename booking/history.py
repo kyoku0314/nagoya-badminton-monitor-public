@@ -77,6 +77,37 @@ def select_date_number(page, field, number):
         raise ValueError("Selected date mismatch")
     print(f"Date selector {field}: verified {number}", flush=True)
 
+def record_badminton(cells,today,counts,blocked):
+    """Paid bookings occupy courts, but must never be topped up."""
+    m = re.fullmatch(r"(\d+)月(\d+)日", cells[3].replace(" ", ""))
+    t = re.search(r"\d{2}:\d{2}-\d{2}:\d{2}", cells[4].replace(" ", ""))
+    if not m or not t or not cells[5].isdigit() or int(cells[5])<=0 or not cells[1]:
+        raise HistoryReadError("INVALID_RESERVATION_ROW")
+    if cells[8] not in {"予約状態","使用料支払済"}:
+        raise HistoryReadError("UNKNOWN_RESERVATION_STATUS")
+    month, day = map(int, m.groups())
+    d = date(today.year + ((month,day)<(today.month,today.day)),month,day)
+    key = (d.isoformat(), cells[1], t.group())
+    counts[key] += int(cells[5])
+    if cells[8]=="使用料支払済" or "取消" not in cells[9]:
+        blocked.add(key)
+
+
+def preflight_history(reader=None):
+    """Retry only a transient read failure before acquiring any booking lock."""
+    if reader is None:
+        reader=read_history
+    for attempt in range(2):
+        try:
+            return reader(include_eligibility=True)
+        except HistoryReadError as exc:
+            if attempt or str(exc).split(": ")[-1] not in {
+                "HTTP_502","HTTP_503","HTTP_504","TIMEOUT","CONNECTION","DNS"
+            }:
+                raise
+            time.sleep(5)
+
+
 def read_history(*, include_eligibility=False, playwright=None, identity_rows=None):
     today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
     counts = Counter()
@@ -131,16 +162,7 @@ def read_history(*, include_eligibility=False, playwright=None, identity_rows=No
                 seen.add(number)
                 if cells[2] != "バドミントン":
                     continue
-                m = re.fullmatch(r"(\d+)月(\d+)日", cells[3].replace(" ", ""))
-                t = re.search(r"\d{2}:\d{2}-\d{2}:\d{2}", cells[4].replace(" ", ""))
-                if not m or not t or not cells[5].isdigit() or cells[8] != "予約状態":
-                    raise ValueError("Unrecognized reservation row")
-                month, day = map(int, m.groups())
-                d = date(today.year + ((month,day)<(today.month,today.day)),month,day)
-                key = (d.isoformat(), cells[1], t.group())
-                counts[key] += int(cells[5])
-                if "取消" not in cells[9]:
-                    blocked.add(key)
+                record_badminton(cells,today,counts,blocked)
             if not found:
                 raise HistoryReadError("PAGINATION_EMPTY_OR_UNRECOGNIZED")
             next_page = page.locator('input[name="afimage"][type="image"]')
