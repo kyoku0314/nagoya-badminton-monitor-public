@@ -60,7 +60,7 @@ jobs:
           PUBLIC_DESKTOP_DATE: 'NO'
           BOOKING_MODE: 'OFF'
           BOOKING_SUBMIT: 'NO'
-          BOOKING_SHARED_TEST: ${{ (inputs.smart_shared_test == true) && 'YES' || 'NO' }}
+          BOOKING_SHARED_TEST: ${{ (inputs.smart_shared_test == true || github.event_name == 'schedule') && 'YES' || 'NO' }}
         run: |
           rm -f booking_shared_run.json public_vacancy_snapshot.json public_monitor_identity.json
           python3 monitor_identity_export.py
@@ -94,6 +94,34 @@ jobs:
           NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python3 booking/smart_live_test.py --shared
+      - name: Run offline booking regression checks
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: PYTHONPATH=booking python -m unittest booking.test_scheduled_booking booking.test_one_court booking.test_confirmation_preview
+      - name: Verify scheduled guard without booking
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          BOOKING_MODE: 'AUTO'
+          BOOKING_SUBMIT: 'NO'
+          SINGLE_GUARD_TOKEN: ${{ secrets.SINGLE_GUARD_TOKEN }}
+        run: |
+          PYTHONPATH=booking python - <<'PY'
+          from one_court import transport
+          assert transport("/single/check",{})==dict(authenticated=True,enabled=True)
+          print("GUARD_SCHEDULED_READY")
+          PY
+      - name: Scheduled verified booking and Discord confirmation
+        if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        timeout-minutes: 10
+        env:
+          BOOKING_MODE: 'AUTO'
+          BOOKING_SUBMIT: 'YES'
+          BOOKING_SINGLE_TEST: 'NO'
+          BOOKING_RULES_CONFIRMED: 'YES'
+          SINGLE_GUARD_TOKEN: ${{ secrets.SINGLE_GUARD_TOKEN }}
+          NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
+          NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 booking/scheduled_booking.py
       - name: Remove temporary shared snapshot
         if: always()
         run: rm -f booking_shared_run.json
