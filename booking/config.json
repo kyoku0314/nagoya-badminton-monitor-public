@@ -1,5 +1,6 @@
 {
   "mode": "OFF",
+  "scheduled_booking_enabled": true,
   "days_ahead": 30,
   "timezone": "Asia/Tokyo",
   "priority_areas": [
