@@ -9845,7 +9845,7 @@
     "state": "EVIDENCE"
   },
   "瑞穂アリーナ第1競技場": {
-    "at": 1797992179,
+    "at": 1798012328,
     "calendar": {
       "2026-12-21": {
         "09:00-12:00": {
@@ -10363,25 +10363,27 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 15776,
+      "elapsed_ms": 7342,
       "entry_attempts": [
         {
-          "elapsed_ms": 10001,
-          "timeout": true,
-          "wait_seconds": 4
+          "elapsed_ms": 463,
+          "http": 503,
+          "wait_seconds": 6
         },
         {
-          "elapsed_ms": 913,
-          "http": 200
+          "elapsed_ms": 449,
+          "http": 503
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "http": 503,
+      "pause_until": 1798012637,
+      "reason": "unexpected_response",
+      "stage": "entry"
     },
+    "error": "RuntimeError",
     "failures": 0,
-    "start": "2027-01-05",
-    "state": "EVIDENCE"
+    "start": "2026-12-23",
+    "state": "QUERY_FAILED"
   },
   "瑞穂アリーナ第2競技場": {
     "at": 1797993972,
