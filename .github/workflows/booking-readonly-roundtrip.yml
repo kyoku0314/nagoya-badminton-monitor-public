@@ -1,6 +1,8 @@
 name: Single court read-only roundtrip
 on:
-  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/booking-readonly-roundtrip.yml']
 permissions:
   contents: read
 concurrency:
@@ -8,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event.before == 'f9cc45e46269fbc03d8a82bbe023da45dee46d0c' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 6
     container:
@@ -18,13 +20,30 @@ jobs:
         with:
           persist-credentials: false
       - run: python -m pip install --timeout 20 --retries 2 playwright==1.58.0
-      - name: Check public form and compare history without submitting
+      - name: Verify updated login and parse reservation history once
         env:
           BOOKING_MODE: "OFF"
           BOOKING_SUBMIT: "NO"
           BOOKING_SINGLE_TEST: "NO"
-          GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
-          GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
           NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
           NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
-        run: python booking/read_only_roundtrip.py
+        run: |
+          PYTHONPATH=booking python - <<'PY'
+          import os,contextlib,io
+          from history import read_history,history_error_kind
+          if not all(os.getenv(k) for k in ('NAGOYA_USER_ID','NAGOYA_PASSWORD')):
+              raise SystemExit("MISSING_LOGIN_SECRET")
+          try:
+              with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+                  counts,blocked=read_history(include_eligibility=True)
+          except Exception as exc:
+              raise SystemExit("HISTORY_CHECK_FAILED "+history_error_kind(exc)) from None
+          import re,unicodedata
+          def classify(k):
+              day,v,t=k
+              v="".join(unicodedata.normalize("NFKC",v).split())
+              if day!="2027-01-06" or t!="18:00-21:00" or "稲永" not in v:return 0
+              return 2 if re.search("第[1一]競技場",v) else 1
+          n=sum(v for k,v in counts.items() if classify(k)==2)
+          print("RESULT", "ONE" if n==1 else "MULTIPLE" if n>1 else "CHECK_VENUE" if any(map(classify,counts)) else "ABSENT","READ_ONLY")
+          PY
