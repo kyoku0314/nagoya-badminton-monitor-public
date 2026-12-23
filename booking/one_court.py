@@ -98,7 +98,9 @@ def scheduled(cfg):
     return (cfg.get("scheduled_booking_enabled") is True and
             os.getenv("BOOKING_MODE")=="AUTO" and os.getenv("BOOKING_SUBMIT")=="YES" and
             os.getenv("BOOKING_RULES_CONFIRMED")=="YES" and os.getenv("BOOKING_SINGLE_TEST")=="NO" and
-            os.getenv("GITHUB_EVENT_NAME")=="schedule" and os.getenv("GITHUB_RUN_ATTEMPT")=="1" and
+            (os.getenv("GITHUB_EVENT_NAME")=="schedule" or
+             (os.getenv("GITHUB_EVENT_NAME")=="workflow_dispatch" and os.getenv("FULL_MONITOR_BOOKING")=="YES")) and
+            os.getenv("GITHUB_RUN_ATTEMPT")=="1" and
             os.getenv("GITHUB_REF")=="refs/heads/main" and
             os.getenv("GITHUB_REPOSITORY")=="kyoku0314/nagoya-badminton-monitor-public" and
             bool(os.getenv("SINGLE_GUARD_TOKEN") and os.getenv("DISCORD_WEBHOOK_URL")))
