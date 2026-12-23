@@ -111,7 +111,7 @@ def transport(action, body):
 def _post_guard(action,body,token):
     from remote_guard_test import NoRedirect
     import urllib.request
-    if not token or action not in ("/single/begin","/single/verify","/single/check"):
+    if not token or action not in ("/single/begin","/single/verify","/single/check","/single/status"):
         raise ValueError("Invalid operation")
     req=urllib.request.Request("https://nagoya-booking-guard.kyoku0314.workers.dev"+action,
         data=json.dumps(body).encode(),headers={"Content-Type":"application/json",
