@@ -18,10 +18,41 @@ def history():
         return read_history_retry(include_eligibility=True,attempts=1)
 
 
+def cancellation_check(target,now):
+    """Compare a known receipt with current history and the read-only lock state."""
+    import re,time
+    from one_court import Guard,transport,verify_disabled_guard
+    from confirmation_preview import clean
+    from monitor_desktop import TARGETS,valid_slot
+    day,venue,slot,sh,kyo=target.split("|")
+    if (not 0<=(date.fromisoformat(day)-now.date()).days<=92 or
+        venue not in TARGETS or not valid_slot(slot) or
+        not re.fullmatch("[0-9]{4}",sh) or sh=="0000" or not re.fullmatch("[0-9]{2}",kyo)):
+        raise ValueError("INVALID_RECEIPT_TARGET")
+    key=(day,venue,slot)
+    verify_disabled_guard()
+    def absent():
+        records,_=history()
+        return not any(d==day and clean(t)==slot and clean(v)==clean(venue)
+                       for d,v,t in records)
+    first=absent()
+    guard=Guard(key,(sh,kyo),transport)
+    state=transport("/single/status",dict(guard.base,before=0,captured=int(time.time()*1000)))
+    protected=state.get("accepted") is False and state.get("phase")=="SUPPRESSED"
+    second=absent()
+    print("RESULT HISTORY", "ABSENT_TWICE" if first and second else "REVIEW",flush=True)
+    print("GUARD_PROTECTED",protected,flush=True)
+    if not (first and second and protected):
+        raise RuntimeError("REVIEW_REQUIRED_NO_RETRY")
+    print("RESULT CANCELLATION_CHECK_OK NO_SUBMISSION",flush=True)
+
+
 def main():
     now=datetime.now(JST)
     if not safety_config() or os.getenv("BOOKING_SINGLE_TEST")!="NO" or now.hour<8:
         raise ValueError("CLOSED_OR_UNSAFE")
+    if os.getenv("RECEIPT_TARGET"):
+        return cancellation_check(os.environ["RECEIPT_TARGET"],now)
     cfg=json.loads(Path(__file__).with_name("config.json").read_text())
     # Old records can only seed a fresh official lookup, never a booking.
     rows=json.loads(Path("seen.json").read_text()).values()
