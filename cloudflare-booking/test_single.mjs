@@ -33,7 +33,7 @@ assert.equal((await call(op,{ack:true,observed:3},"verify")).accepted,false);
 assert.equal((await call(3)).reason,"PENDING_OR_CONFLICT");
 assert.equal((await call(op,{ack:true,observed:4},"verify")).phase,"confirmed");
 assert.equal((await call(op)).reason,"DUPLICATE_OR_UNKNOWN");
-assert.equal((await call(4)).reason,"HISTORY_CHANGED");
+assert.equal((await call(4)).reason,"MANUAL_CANCELLATION");
 assert.equal((await call(5,{sh:"8888"})).reason,"PENDING_OR_CONFLICT");
 assert.equal((await call(6,{start:660,end:780})).reason,"PENDING_OR_CONFLICT");
 assert.equal((await call(7,{start:720,end:900})).accepted,true);
@@ -44,10 +44,28 @@ assert.equal((await req(1,{},"check",{...env,GUARD_TOKEN:env.SINGLE_TOKEN})).sta
 
 const closed={...env,SINGLE_ENABLED:"NO"};
 const previous=structuredClone(store);
-for(const [extra,phase] of [[{},"CONFIRMED"],[{sh:"8888"},"CONFLICT"],[{start:720,end:900},"PENDING"],[{start:900,end:1080},"EMPTY"]]){
- assert.deepEqual(await call(99,extra,"status",closed),{accepted:false,phase});
+for(const [extra,phase] of [[{},"SUPPRESSED"],[{sh:"8888"},"CONFLICT"],[{start:720,end:900},"PENDING"],[{start:900,end:1080},"EMPTY"]]){
+ assert.equal((await call(99,extra,"status",closed)).phase,phase);
 }
 assert.deepEqual(store,previous);
 assert.equal((await req(99,{},"status",closed,env.GUARD_TOKEN)).status,403);
 assert.equal((await req(99,{},"begin",closed)).status,403);
 console.log("PASS read-only status without lock mutation");
+
+const ts=Date.now();
+const slot={start:1080,end:1260,before:0,captured:ts-30000};
+assert.equal((await call(110,slot)).accepted,true);
+const proof={...slot,previous:1,observed:0,complete:true,confirmedCancellation:true,
+ noDispatch:true,from:ts-31000,until:ts-29000,previousAt:ts-20000,captured:ts};
+for(const bad of [{complete:false},{previous:0},{previousAt:ts},{observed:1},{confirmedCancellation:false}]){
+ assert.equal((await call(111,{...proof,...bad},"suppress",closed)).reason,"UNVERIFIED_DECREASE");
+}
+assert.equal((await req(111,proof,"suppress",closed,env.GUARD_TOKEN)).status,403);
+for(let i=0;i<2;i++) assert.equal((await call(111,proof,"suppress",closed)).phase,"SUPPRESSED");
+assert.deepEqual(await call(112,slot,"status",closed),{accepted:false,phase:"SUPPRESSED",retired:true});
+assert.equal((await call(113,slot)).reason,"MANUAL_CANCELLATION");
+assert.equal((await call(114,{...slot,sh:"8888"},"status",closed)).phase,"EMPTY");
+assert.equal((await call(115,{...slot,start:1260,end:1320})).accepted,true);
+assert.equal((await call(116,{...proof,start:1260,end:1320,from:ts-90000,until:ts-80000},"suppress",closed)).phase,"SUPPRESSED");
+assert.equal((await call(117,{...slot,start:1260,end:1320},"status",closed)).retired,false);
+console.log("PASS cancellation hold, stale evidence, scope, repeat safety and reviewed retirement");
