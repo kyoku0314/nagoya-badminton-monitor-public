@@ -7,7 +7,7 @@ export default {
     return new Response("Disabled",{status:403});
    if (path==="/single/check")
     return Response.json({authenticated:true,enabled:env.SINGLE_ENABLED==="YES"},{headers:{"Cache-Control":"no-store"}});
-   if (env.SINGLE_ENABLED!=="YES") return new Response("Disabled",{status:403});
+   if (path!=="/single/status" && env.SINGLE_ENABLED!=="YES") return new Response("Disabled",{status:403});
    return env.GUARD.get(env.GUARD.idFromName("single-account-v1")).fetch(req);
   }
   if (!env.GUARD_TOKEN || req.headers.get("Authorization") !== "Bearer "+env.GUARD_TOKEN) return new Response("Unauthorized",{status:401});
@@ -64,6 +64,12 @@ export class BookingGuard {
   return Response.json(await this.ctx.storage.transaction(async tx=>{
    const rows=(await tx.get(key))??[];
    const same=r=>r.sh===b.sh&&r.kyo===b.kyo&&r.start===b.start&&r.end===b.end;
+   if(action==="/single/status"){
+    const overlaps=rows.filter(r=>r.start<b.end&&b.start<r.end);
+    const phase=overlaps.some(r=>!same(r))?"CONFLICT":
+     overlaps.some(r=>r.phase!=="confirmed")?"PENDING":overlaps.length?"CONFIRMED":"EMPTY";
+    return {accepted:false,phase};
+   }
    const old=rows.find(r=>r.op===b.op);
    if(action==="/single/verify"){
     if(!old||!same(old)||old.phase!=="pending"||old.before!==b.before||
