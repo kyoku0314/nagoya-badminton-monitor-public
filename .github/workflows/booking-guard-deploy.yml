@@ -1,6 +1,8 @@
 name: Booking Guard Deploy
 on:
-  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/booking-guard-deploy.yml']
 permissions:
   contents: read
 concurrency:
@@ -8,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event.before == 'a5a4581cd48f448d526814cf392b40c6eefbbd68' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -40,7 +42,7 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test -n "$GUARD_TOKEN"
-          npx --yes wrangler@4 deploy --var SINGLE_ENABLED:NO --keep-vars
+          npx --yes wrangler@4 deploy --var AUTO_ENABLED:YES --var SINGLE_ENABLED:NO --keep-vars
       - name: Verify isolation without modifying any lock
         env:
           GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
@@ -55,6 +57,13 @@ jobs:
           for i in range(5):
               try:
                   verify_disabled_guard()
+                  from one_court import transport
+                  try:
+                      os.environ["BOOKING_MODE"]="AUTO"
+                      assert transport("/single/check",{})=={"authenticated":True,"enabled":True}
+                      print("GUARD_SCHEDULED_READY")
+                  finally:
+                      os.environ["BOOKING_MODE"]="OFF"
                   assert 'state' in call('/status',{'id':'test-0','before':0})
                   try:
                       call('/single/status',{})
