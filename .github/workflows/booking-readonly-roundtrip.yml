@@ -1,8 +1,12 @@
 name: Single court read-only roundtrip
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/booking-readonly-roundtrip.yml']
+  workflow_dispatch:
+    inputs:
+      receipt:
+        description: 'Optional cancellation check using confirmed date|venue|time|sh_cd|kyo_cd'
+        required: false
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -10,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main' && github.event.before == '360c18034138b4ad4cbd694f0291769eb546a09d' && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     container:
@@ -25,23 +29,10 @@ jobs:
           BOOKING_MODE: "OFF"
           BOOKING_SUBMIT: "NO"
           BOOKING_SINGLE_TEST: "NO"
-          SINGLE_GUARD_TOKEN: ${{ secrets.SINGLE_GUARD_TOKEN }}
+          RECEIPT_TARGET: ${{ inputs.receipt }}
+          SINGLE_GUARD_TOKEN: ${{ inputs.receipt && secrets.SINGLE_GUARD_TOKEN || '' }}
+          GUARD_URL: ${{ secrets.BOOKING_GUARD_URL }}
+          GUARD_TOKEN: ${{ secrets.BOOKING_GUARD_TOKEN }}
           NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
           NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
-        run: |
-          PYTHONPATH=booking python - <<'PY'
-          from one_court import Guard,transport
-          from read_only_roundtrip import history
-          from smart_simulation import target_counter
-          import time
-          key=("2026-12-27","中SC第2競技場","18:00-21:00")
-          g=Guard(key,("1302","05"),transport)
-          reply=transport("/single/status",dict(g.base,captured=int(time.time()*1000),before=0))
-          print("AUDIT GUARD",reply.get("phase"),flush=True)
-          a,b=history()
-          try:
-              n=target_counter(key,a,b)(a,b)
-              print("AUDIT TARGET","NONE" if n==0 else "PRESENT",flush=True)
-          except ValueError:
-              print("AUDIT TARGET REVIEW")
-          PY
+        run: python booking/read_only_roundtrip.py
