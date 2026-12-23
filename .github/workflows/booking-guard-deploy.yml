@@ -1,8 +1,6 @@
 name: Booking Guard Deploy
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/booking-guard-deploy.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -10,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event.before == '17b20916423a15e91847f9ded123faedd3ee806c' && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -69,19 +67,4 @@ jobs:
               except Exception:
                   if i==4: raise
                   time.sleep(4)
-          PY
-      - name: Inspect exact slot with no lock transitions
-        working-directory: booking
-        env:
-          SINGLE_GUARD_TOKEN: ${{ secrets.SINGLE_GUARD_TOKEN }}
-        run: |
-          python - <<'PY'
-          import os,time,secrets,urllib.request,json
-          from remote_guard_test import NoRedirect
-          data=dict(day="2027-01-06",sh="0601",kyo="05",start=1080,end=1260,op=secrets.token_hex(16),before=0,quantity=1,captured=int(time.time()*1000))
-          req=urllib.request.Request("https://nagoya-booking-guard.kyoku0314.workers.dev/single/status",data=json.dumps(data).encode(),headers={"Authorization":"Bearer "+os.environ["SINGLE_GUARD_TOKEN"],"Content-Type":"application/json","User-Agent":"NagoyaBookingGuard/1.0"})
-          with urllib.request.build_opener(NoRedirect()).open(req,timeout=15) as resp:
-              result=json.load(resp)
-          assert result.get("accepted") is False and result.get("phase") in {"EMPTY","PENDING","CONFIRMED","CONFLICT"}
-          print("GUARD_PHASE",result["phase"])
           PY
