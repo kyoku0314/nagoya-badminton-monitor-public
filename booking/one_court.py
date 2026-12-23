@@ -196,6 +196,19 @@ def from_page(page,pw,key):
     return guarded_submit(page,pw,key,confirm,pair,cfg)
 
 
+def valid_fixed_unit(data,charset,original):
+    """Match the original whitespace in the city form without lossy decoding."""
+    from urllib.parse import parse_qs
+    encoding={"shift_jis":"cp932","utf-8":"utf-8"}.get(charset.lower())
+    if not encoding or original not in ("", " ", "\u3000"):
+        return False
+    try:
+        return parse_qs(data,keep_blank_values=True,encoding=encoding,
+                        errors="strict").get("men")==[original]
+    except UnicodeError:
+        return False
+
+
 def guarded_submit(page,pw,key,confirm,pair,cfg):
     from history import read_history
     from confirmation_preview import ROOT
@@ -204,6 +217,10 @@ def guarded_submit(page,pw,key,confirm,pair,cfg):
         if confirm()!=(pair,cfg):
             raise ValueError("Changed confirmation")
         form=page.locator('form[name="user"][action="sp04004"]')
+        fixed=os.getenv("FIXED_UNIT_TARGET")
+        if fixed:
+            charset=page.evaluate("document.characterSet")
+            original=page.locator('input[name="men"]').input_value()
         page.route("**/*",lambda route:route.abort())
         page.locator('input[name=id][type=text]').fill(os.environ["NAGOYA_USER_ID"])
         page.locator('input[name=pass][type=password]').fill(os.environ["NAGOYA_PASSWORD"])
@@ -218,7 +235,7 @@ def guarded_submit(page,pw,key,confirm,pair,cfg):
             expected=dict(ymd=day.replace("-",""),sh_cd=pair[0],kyo_cd=pair[1],sy_cd="024")
             if any(payload.get(k)!=[v] for k,v in expected.items()):
                 return route.abort()
-            if os.getenv("FIXED_UNIT_TARGET") and (len(payload.get("men",[]))!=1 or payload["men"][0].strip()):
+            if fixed and not valid_fixed_unit(r.post_data or "",charset,original):
                 return route.abort()
             print("SINGLE_POST_DISPATCH",flush=True)
             sent=True
