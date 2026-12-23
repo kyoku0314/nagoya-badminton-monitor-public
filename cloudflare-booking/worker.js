@@ -5,9 +5,11 @@ export default {
    if (req.method!=="POST" || !env.SINGLE_TOKEN ||
        env.SINGLE_TOKEN===env.GUARD_TOKEN || req.headers.get("Authorization")!=="Bearer "+env.SINGLE_TOKEN)
     return new Response("Disabled",{status:403});
+   const scheduled=req.headers.get("X-Booking-Mode")==="scheduled";
+   const enabled=scheduled?env.AUTO_ENABLED==="YES":env.SINGLE_ENABLED==="YES";
    if (path==="/single/check")
-    return Response.json({authenticated:true,enabled:env.SINGLE_ENABLED==="YES"},{headers:{"Cache-Control":"no-store"}});
-   if (path!=="/single/status" && path!=="/single/suppress" && env.SINGLE_ENABLED!=="YES") return new Response("Disabled",{status:403});
+    return Response.json({authenticated:true,enabled},{headers:{"Cache-Control":"no-store"}});
+   if (path!=="/single/status" && path!=="/single/suppress" && !enabled) return new Response("Disabled",{status:403});
    return env.GUARD.get(env.GUARD.idFromName("single-account-v1")).fetch(req);
   }
   if (!env.GUARD_TOKEN || req.headers.get("Authorization") !== "Bearer "+env.GUARD_TOKEN) return new Response("Unauthorized",{status:401});
