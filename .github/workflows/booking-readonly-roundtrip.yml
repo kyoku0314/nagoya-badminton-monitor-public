@@ -1,5 +1,8 @@
 name: Single court read-only roundtrip
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/booking-readonly-roundtrip.yml']
   workflow_dispatch:
     inputs:
       receipt:
@@ -14,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.before == 'b247cf16ebdcdc390b1dcc153708c4b7d878b4e5' && github.run_attempt == 1))
     runs-on: ubuntu-latest
     timeout-minutes: 6
     container:
@@ -24,7 +27,55 @@ jobs:
         with:
           persist-credentials: false
       - run: python -m pip install --timeout 20 --retries 2 playwright==1.58.0
+      - name: Check scheduled guard authentication only
+        if: github.event_name == 'push'
+        env:
+          BOOKING_MODE: "AUTO"
+          BOOKING_SUBMIT: "NO"
+          BOOKING_SINGLE_TEST: "NO"
+          SINGLE_GUARD_TOKEN: ${{ secrets.SINGLE_GUARD_TOKEN }}
+        run: |
+          PYTHONPATH=booking python - <<'PY'
+          from one_court import transport
+          if transport("/single/check",{}) != {"authenticated":True,"enabled":True}:
+              raise SystemExit("GUARD_CHECK_FAILED")
+          print("GUARD_AUTH_OK NO_LOCK_MUTATION")
+          PY
+      - name: Compare two personal history reads without submitting
+        if: github.event_name == 'push'
+        env:
+          BOOKING_MODE: "OFF"
+          BOOKING_SUBMIT: "NO"
+          BOOKING_SINGLE_TEST: "NO"
+          NAGOYA_USER_ID: ${{ secrets.NAGOYA_USER_ID }}
+          NAGOYA_PASSWORD: ${{ secrets.NAGOYA_PASSWORD }}
+        run: |
+          PYTHONPATH=booking python - <<'PY'
+          from contextlib import redirect_stdout
+          from io import StringIO
+          from datetime import datetime
+          from site_calendar import JST,year_end_closed
+          from safety_controller import safety_config
+          from history import preflight_history,HistoryReadError
+          now=datetime.now(JST)
+          if not safety_config() or now.hour < 8 or year_end_closed(now.date()):
+              raise SystemExit("CLOSED_OR_UNSAFE")
+          def snapshot():
+              try:
+                  with redirect_stdout(StringIO()):
+                      return preflight_history()
+              except HistoryReadError as exc:
+                  raise SystemExit("HISTORY_READ_STOP "+str(exc).split(": ")[-1]) from None
+              except Exception as exc:
+                  raise SystemExit("HISTORY_READ_STOP "+type(exc).__name__) from None
+          a,b=snapshot()
+          c,d=snapshot()
+          if dict(a)!=dict(c) or b!=d or not b.issubset(a):
+              raise SystemExit("HISTORY_CHANGED_OR_INVALID")
+          print("HISTORY_TWICE_OK ELIGIBILITY_STABLE NO_SUBMISSION")
+          PY
       - name: Check public form and compare history without submitting
+        if: github.event_name == 'workflow_dispatch'
         env:
           BOOKING_MODE: "OFF"
           BOOKING_SUBMIT: "NO"
