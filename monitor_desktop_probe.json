@@ -6620,7 +6620,7 @@
     "state": "EVIDENCE"
   },
   "庄内緑地室内広場": {
-    "at": 1798077665,
+    "at": 1798091567,
     "calendar": {
       "2026-12-24": {
         "09:00-12:30": {
@@ -6951,20 +6951,27 @@
       }
     },
     "diagnostic": {
-      "cells": 39,
-      "elapsed_ms": 2224,
+      "elapsed_ms": 15092,
       "entry_attempts": [
         {
-          "elapsed_ms": 974,
-          "http": 200
+          "elapsed_ms": 10004,
+          "timeout": true,
+          "wait_seconds": 4
+        },
+        {
+          "elapsed_ms": 566,
+          "http": 503
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "http": 503,
+      "pause_until": 1798091883,
+      "reason": "unexpected_response",
+      "stage": "entry"
     },
+    "error": "RuntimeError",
     "failures": 0,
-    "start": "2026-12-24",
-    "state": "EVIDENCE"
+    "start": "2027-01-04",
+    "state": "QUERY_FAILED"
   },
   "志段味SL競技場": {
     "at": 1798089800,
