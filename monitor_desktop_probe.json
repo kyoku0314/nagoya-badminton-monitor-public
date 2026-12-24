@@ -5192,7 +5192,7 @@
     "state": "EVIDENCE"
   },
   "守山SC第1競技場": {
-    "at": 1797990370,
+    "at": 1798076946,
     "calendar": {
       "2027-01-06": {
         "09:00-12:00": {
@@ -5516,8 +5516,7 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 16121,
+      "elapsed_ms": 22034,
       "entry_attempts": [
         {
           "elapsed_ms": 10002,
@@ -5525,16 +5524,18 @@
           "wait_seconds": 4
         },
         {
-          "elapsed_ms": 1084,
-          "http": 200
+          "elapsed_ms": 7524,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1798077269,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
-    "start": "2027-01-06",
-    "state": "EVIDENCE"
+    "start": "2027-02-10",
+    "state": "QUERY_FAILED"
   },
   "守山SC第2競技場": {
     "at": 1798014127,
