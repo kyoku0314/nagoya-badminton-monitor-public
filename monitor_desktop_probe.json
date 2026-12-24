@@ -4375,7 +4375,7 @@
     "state": "EVIDENCE"
   },
   "天白SC第2競技場": {
-    "at": 1798023680,
+    "at": 1798110493,
     "calendar": {
       "2026-12-24": {
         "09:00-12:00": {
@@ -4863,25 +4863,26 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 15531,
+      "elapsed_ms": 22033,
       "entry_attempts": [
         {
-          "elapsed_ms": 10002,
+          "elapsed_ms": 10003,
           "timeout": true,
           "wait_seconds": 4
         },
         {
-          "elapsed_ms": 720,
-          "http": 200
+          "elapsed_ms": 7499,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1798110816,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
-    "start": "2027-01-07",
-    "state": "EVIDENCE"
+    "start": "2026-12-24",
+    "state": "QUERY_FAILED"
   },
   "守山SC第1競技場": {
     "at": 1798082781,
