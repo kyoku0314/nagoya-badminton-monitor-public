@@ -7172,55 +7172,140 @@
     "state": "EVIDENCE"
   },
   "庄内緑地室内広場": {
-    "at": 1798026383,
+    "at": 1798077665,
     "calendar": {
-      "2027-01-04": {
+      "2026-12-24": {
         "09:00-12:30": {
-          "at": 1798026383,
+          "at": 1798077665,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "13:00-16:30": {
-          "at": 1798026383,
+          "at": 1798077665,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "17:00-21:00": {
-          "at": 1798026383,
+          "at": 1798077665,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        }
+      },
+      "2026-12-25": {
+        "09:00-12:30": {
+          "at": 1798077665,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "13:00-16:30": {
+          "at": 1798077665,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "17:00-21:00": {
+          "at": 1798077665,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-26": {
+        "09:00-12:30": {
+          "at": 1798077665,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "13:00-16:30": {
+          "at": 1798077665,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "17:00-21:00": {
+          "at": 1798077665,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        }
+      },
+      "2026-12-27": {
+        "09:00-12:30": {
+          "at": 1798077665,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "13:00-16:30": {
+          "at": 1798077665,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "17:00-21:00": {
+          "at": 1798077665,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        }
+      },
+      "2026-12-28": {
+        "09:00-12:30": {
+          "at": 1798077665,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "13:00-16:30": {
+          "at": 1798077665,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "17:00-21:00": {
+          "at": 1798077665,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        }
+      },
+      "2027-01-04": {
+        "09:00-12:30": {
+          "at": 1798077665,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "13:00-16:30": {
+          "at": 1798077665,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "17:00-21:00": {
+          "at": 1798077665,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-05": {
         "09:00-12:30": {
-          "at": 1798026383,
+          "at": 1798077665,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "13:00-16:30": {
-          "at": 1798026383,
+          "at": 1798077665,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "17:00-21:00": {
-          "at": 1798026383,
+          "at": 1798077665,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-06": {
         "09:00-12:30": {
-          "at": 1798026383,
+          "at": 1798077665,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "13:00-16:30": {
-          "at": 1798026383,
+          "at": 1798077665,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "17:00-21:00": {
-          "at": 1798026383,
+          "at": 1798077665,
           "count": 0,
           "status": "NO_VACANCY"
         }
@@ -7418,11 +7503,11 @@
       }
     },
     "diagnostic": {
-      "cells": 42,
-      "elapsed_ms": 1613,
+      "cells": 39,
+      "elapsed_ms": 2224,
       "entry_attempts": [
         {
-          "elapsed_ms": 749,
+          "elapsed_ms": 974,
           "http": 200
         }
       ],
@@ -7430,7 +7515,7 @@
       "stage": "complete"
     },
     "failures": 0,
-    "start": "2027-01-04",
+    "start": "2026-12-24",
     "state": "EVIDENCE"
   },
   "志段味SL競技場": {
