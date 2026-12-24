@@ -9519,7 +9519,7 @@
     "state": "EVIDENCE"
   },
   "枇杷島SC第1競技場": {
-    "at": 1798100855,
+    "at": 1798102686,
     "calendar": {
       "2027-01-04": {
         "09:00-12:00": {
@@ -9887,23 +9887,24 @@
       }
     },
     "diagnostic": {
-      "elapsed_ms": 22046,
+      "elapsed_ms": 15045,
       "entry_attempts": [
         {
-          "elapsed_ms": 10005,
+          "elapsed_ms": 10003,
           "timeout": true,
           "wait_seconds": 4
         },
         {
-          "elapsed_ms": 7381,
-          "timeout": true
+          "elapsed_ms": 392,
+          "http": 503
         }
       ],
-      "pause_until": 1798101179,
-      "reason": "timeout",
+      "http": 503,
+      "pause_until": 1798103003,
+      "reason": "unexpected_response",
       "stage": "entry"
     },
-    "error": "TimeoutError",
+    "error": "RuntimeError",
     "failures": 0,
     "start": "2026-12-24",
     "state": "QUERY_FAILED"
