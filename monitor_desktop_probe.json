@@ -9744,33 +9744,147 @@
     "state": "EVIDENCE"
   },
   "枇杷島SC第1競技場": {
-    "at": 1798102686,
+    "at": 1798105138,
     "calendar": {
-      "2027-01-04": {
+      "2026-12-24": {
         "09:00-12:00": {
-          "at": 1798096576,
-          "count": 0,
-          "status": "NO_VACANCY"
+          "at": 1798105138,
+          "count": 3,
+          "public_pair": [
+            "0501",
+            "02"
+          ],
+          "status": "AVAILABLE"
         },
         "12:00-15:00": {
-          "at": 1798096576,
+          "at": 1798105138,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798096576,
+          "at": 1798105138,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798096576,
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-25": {
+        "09:00-12:00": {
+          "at": 1798105138,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "12:00-15:00": {
+          "at": 1798105138,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "15:00-18:00": {
+          "at": 1798105138,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "18:00-21:00": {
+          "at": 1798105138,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        }
+      },
+      "2026-12-26": {
+        "09:00-12:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-27": {
+        "09:00-12:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-28": {
+        "09:00-12:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2027-01-04": {
+        "09:00-12:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1798105138,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1798105138,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-05": {
         "09:00-12:00": {
-          "at": 1798096576,
+          "at": 1798105138,
           "count": 1,
           "public_pair": [
             "0501",
@@ -9779,34 +9893,34 @@
           "status": "AVAILABLE"
         },
         "12:00-15:00": {
-          "at": 1798096576,
+          "at": 1798105138,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798096576,
+          "at": 1798105138,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798096576,
+          "at": 1798105138,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-06": {
         "09:00-12:00": {
-          "at": 1798096576,
+          "at": 1798105138,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798096576,
+          "at": 1798105138,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798096576,
+          "at": 1798105138,
           "count": 2,
           "public_pair": [
             "0501",
@@ -9815,7 +9929,7 @@
           "status": "AVAILABLE"
         },
         "18:00-21:00": {
-          "at": 1798096576,
+          "at": 1798105138,
           "count": 0,
           "status": "NO_VACANCY"
         }
@@ -10112,27 +10226,20 @@
       }
     },
     "diagnostic": {
-      "elapsed_ms": 15045,
+      "cells": 52,
+      "elapsed_ms": 2264,
       "entry_attempts": [
         {
-          "elapsed_ms": 10003,
-          "timeout": true,
-          "wait_seconds": 4
-        },
-        {
-          "elapsed_ms": 392,
-          "http": 503
+          "elapsed_ms": 766,
+          "http": 200
         }
       ],
-      "http": 503,
-      "pause_until": 1798103003,
-      "reason": "unexpected_response",
-      "stage": "entry"
+      "http": 200,
+      "stage": "complete"
     },
-    "error": "RuntimeError",
     "failures": 0,
     "start": "2026-12-24",
-    "state": "QUERY_FAILED"
+    "state": "EVIDENCE"
   },
   "瑞穂アリーナ第1競技場": {
     "at": 1798079481,
