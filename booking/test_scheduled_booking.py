@@ -41,13 +41,19 @@ class ScheduledTests(unittest.TestCase):
             os.environ["GITHUB_RUN_ATTEMPT"]="2"
             self.assertFalse(a.scheduled(self.cfg))
 
-    def test_cap_and_details(self):
-        self.history.return_value=({self.key:2},set())
-        self.assertEqual(self.run_slot(),2)
-        self.assertEqual(self.api.call_count,2)
-        self.assertEqual(self.discord.call_count,2)
+    def test_existing_slot_skips_all_counts(self):
+        for count in (1,2,3,4):
+            self.history.return_value=({self.key:count},set())
+            self.assertEqual(self.run_slot(),0)
+        self.api.assert_not_called()
+        self.discord.assert_not_called()
+
+    def test_empty_slot_books_once_and_notifies(self):
+        self.assertEqual(self.run_slot(),1)
+        self.api.assert_called_once()
+        self.discord.assert_called_once()
         text=self.discord.call_args.args[0]["content"]
-        for part in (*self.key,"周一","新增 1 面","共 4 面"):
+        for part in (*self.key,"周一","新增 1 面","共 1 面"):
             self.assertIn(part,text)
 
     def test_cancel_pending_conflict(self):
