@@ -69,25 +69,22 @@ def book(row,cfg,allowance,deadline):
         if str(exc) in ("RESTRICTED_DATE","OVERLAPPING_HISTORY"):
             return 0
         raise
-    added=0
+    # An existing booking occupies the whole date/time slot.
+    if n != 0 or allowance <= 0 or time.monotonic() >= deadline:
+        return 0
     exact="|".join((*key,*pair))
-    while n<cfg["max_courts_per_session"] and added<allowance and time.monotonic()<deadline:
-        if public_pair(row,read_public_rows())!=pair:
-            raise ValueError("Expired or changed evidence")
-        os.environ.update(AUTHORIZED_SINGLE_TARGET=exact,FIXED_UNIT_TARGET=exact,EXPECTED_BEFORE=str(n))
-        try:
-            status,available=single_booking(real=True,target=(*key,"20","07"),fresh_check=True)
-        finally:
-            for name in ("AUTHORIZED_SINGLE_TARGET","FIXED_UNIT_TARGET","EXPECTED_BEFORE"):
-                os.environ.pop(name,None)
-        if status!="VERIFIED_ONE":
-            raise RuntimeError("Unverified submission")
-        n+=1
-        added+=1
-        notify(message(key,n))
-        if available<=1:
-            break
-    return added
+    if public_pair(row,read_public_rows())!=pair:
+        raise ValueError("Expired or changed evidence")
+    os.environ.update(AUTHORIZED_SINGLE_TARGET=exact,FIXED_UNIT_TARGET=exact,EXPECTED_BEFORE="0")
+    try:
+        status,_available=single_booking(real=True,target=(*key,"20","07"),fresh_check=True)
+    finally:
+        for name in ("AUTHORIZED_SINGLE_TARGET","FIXED_UNIT_TARGET","EXPECTED_BEFORE"):
+            os.environ.pop(name,None)
+    if status!="VERIFIED_ONE":
+        raise RuntimeError("Unverified submission")
+    notify(message(key,1))
+    return 1
 
 
 def main():
