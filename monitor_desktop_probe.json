@@ -6621,7 +6621,7 @@
     "state": "EVIDENCE"
   },
   "志段味SL競技場": {
-    "at": 1798176364,
+    "at": 1798201579,
     "calendar": {
       "2026-12-24": {
         "09:00-12:00": {
@@ -6647,12 +6647,12 @@
       },
       "2026-12-25": {
         "09:00-12:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 2,
           "public_pair": [
             "2101",
@@ -6661,12 +6661,12 @@
           "status": "AVAILABLE"
         },
         "15:00-18:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 1,
           "public_pair": [
             "2101",
@@ -6677,105 +6677,105 @@
       },
       "2026-12-26": {
         "09:00-12:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2026-12-27": {
         "09:00-12:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2026-12-28": {
         "09:00-12:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-04": {
         "09:00-12:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-05": {
         "09:00-12:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 5,
           "public_pair": [
             "2101",
@@ -6784,8 +6784,8 @@
           "status": "AVAILABLE"
         },
         "18:00-21:00": {
-          "at": 1798176364,
-          "count": 1,
+          "at": 1798201579,
+          "count": 2,
           "public_pair": [
             "2101",
             "05"
@@ -6795,44 +6795,48 @@
       },
       "2027-01-06": {
         "09:00-12:00": {
-          "at": 1798176364,
-          "count": 0,
-          "status": "NO_VACANCY"
+          "at": 1798201579,
+          "count": 3,
+          "public_pair": [
+            "2101",
+            "02"
+          ],
+          "status": "AVAILABLE"
         },
         "12:00-15:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-07": {
         "09:00-12:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798176364,
+          "at": 1798201579,
           "count": 0,
           "status": "NO_VACANCY"
         }
@@ -7098,10 +7102,15 @@
     },
     "diagnostic": {
       "cells": 52,
-      "elapsed_ms": 1778,
+      "elapsed_ms": 15660,
       "entry_attempts": [
         {
-          "elapsed_ms": 914,
+          "elapsed_ms": 10001,
+          "timeout": true,
+          "wait_seconds": 4
+        },
+        {
+          "elapsed_ms": 778,
           "http": 200
         }
       ],
