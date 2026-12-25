@@ -731,7 +731,7 @@
     "state": "EVIDENCE"
   },
   "中SC第2競技場": {
-    "at": 1798104376,
+    "at": 1798191326,
     "calendar": {
       "2026-12-27": {
         "09:00-12:00": {
@@ -1131,25 +1131,26 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 15790,
+      "elapsed_ms": 22037,
       "entry_attempts": [
         {
-          "elapsed_ms": 10004,
-          "timeout": true,
-          "wait_seconds": 4
+          "elapsed_ms": 854,
+          "http": 503,
+          "wait_seconds": 6
         },
         {
-          "elapsed_ms": 923,
-          "http": 200
+          "elapsed_ms": 14621,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1798191649,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
-    "start": "2027-01-06",
-    "state": "EVIDENCE"
+    "start": "2027-02-11",
+    "state": "QUERY_FAILED"
   },
   "中村SC第1競技場": {
     "at": 1798109485,
