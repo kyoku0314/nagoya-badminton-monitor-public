@@ -3280,70 +3280,180 @@
     "state": "EVIDENCE"
   },
   "天白SC第1競技場": {
-    "at": 1798094172,
+    "at": 1798180874,
     "calendar": {
-      "2027-01-05": {
+      "2026-12-25": {
         "09:00-12:00": {
-          "at": 1798007477,
+          "at": 1798180874,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "12:00-15:00": {
+          "at": 1798180874,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "15:00-18:00": {
+          "at": 1798180874,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        },
+        "18:00-21:00": {
+          "at": 1798180874,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
+        }
+      },
+      "2026-12-26": {
+        "09:00-12:00": {
+          "at": 1798180874,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798007477,
+          "at": 1798180874,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798007477,
+          "at": 1798180874,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798007477,
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-27": {
+        "09:00-12:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2026-12-28": {
+        "09:00-12:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2027-01-04": {
+        "09:00-12:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        }
+      },
+      "2027-01-05": {
+        "09:00-12:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "12:00-15:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "15:00-18:00": {
+          "at": 1798180874,
+          "count": 0,
+          "status": "NO_VACANCY"
+        },
+        "18:00-21:00": {
+          "at": 1798180874,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-06": {
         "09:00-12:00": {
-          "at": 1798094172,
+          "at": 1798180874,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798094172,
+          "at": 1798180874,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798094172,
+          "at": 1798180874,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798094172,
+          "at": 1798180874,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-07": {
         "09:00-12:00": {
-          "at": 1798094172,
+          "at": 1798180874,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798094172,
+          "at": 1798180874,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798094172,
+          "at": 1798180874,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798094172,
+          "at": 1798180874,
           "count": 0,
           "status": "NO_VACANCY"
         }
@@ -3618,16 +3728,16 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 15658,
+      "cells": 52,
+      "elapsed_ms": 15746,
       "entry_attempts": [
         {
-          "elapsed_ms": 10001,
+          "elapsed_ms": 10000,
           "timeout": true,
           "wait_seconds": 4
         },
         {
-          "elapsed_ms": 767,
+          "elapsed_ms": 886,
           "http": 200
         }
       ],
@@ -3635,7 +3745,7 @@
       "stage": "complete"
     },
     "failures": 0,
-    "start": "2027-01-06",
+    "start": "2026-12-25",
     "state": "EVIDENCE"
   },
   "天白SC第2競技場": {
