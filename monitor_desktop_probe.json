@@ -443,7 +443,7 @@
     "state": "EVIDENCE"
   },
   "中SC第1競技場": {
-    "at": 1798071672,
+    "at": 1798158260,
     "calendar": {
       "2026-12-24": {
         "09:00-12:00": {
@@ -891,20 +891,26 @@
       }
     },
     "diagnostic": {
-      "cells": 52,
-      "elapsed_ms": 1677,
+      "elapsed_ms": 22034,
       "entry_attempts": [
         {
-          "elapsed_ms": 823,
-          "http": 200
+          "elapsed_ms": 10002,
+          "timeout": true,
+          "wait_seconds": 4
+        },
+        {
+          "elapsed_ms": 7506,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1798158583,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
-    "start": "2026-12-24",
-    "state": "EVIDENCE"
+    "start": "2026-12-25",
+    "state": "QUERY_FAILED"
   },
   "中SC第2競技場": {
     "at": 1798104376,
