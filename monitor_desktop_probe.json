@@ -5701,50 +5701,6 @@
           "status": "NO_VACANCY"
         }
       },
-      "2027-01-09": {
-        "09:00-12:00": {
-          "at": 1797998470,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797998470,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797998470,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797998470,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2027-01-10": {
-        "09:00-12:00": {
-          "at": 1797998470,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1797998470,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1797998470,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1797998470,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
       "2027-01-11": {
         "09:00-12:00": {
           "at": 1798085476,
@@ -9182,7 +9138,7 @@
     "state": "EVIDENCE"
   },
   "東SC第1競技場": {
-    "at": 1798170179,
+    "at": 1798172018,
     "calendar": {
       "2026-12-24": {
         "09:00-12:00": {
@@ -9656,20 +9612,26 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 1949,
+      "elapsed_ms": 22028,
       "entry_attempts": [
         {
-          "elapsed_ms": 675,
-          "http": 200
+          "elapsed_ms": 1114,
+          "http": 503,
+          "wait_seconds": 6
+        },
+        {
+          "elapsed_ms": 14416,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1798172341,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
-    "start": "2027-01-05",
-    "state": "EVIDENCE"
+    "start": "2027-01-04",
+    "state": "QUERY_FAILED"
   },
   "枇杷島SC第1競技場": {
     "at": 1798157340,
