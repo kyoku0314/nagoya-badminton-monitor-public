@@ -1,7 +1,7 @@
 {
   "attempted": 60,
-  "browser_errors": 2,
-  "browser_recovered": 33,
+  "browser_errors": 3,
+  "browser_recovered": 28,
   "comparison_overdue": 0,
   "comparison_queue": [],
   "compound_dates": [
@@ -43,26 +43,26 @@
   "deferred_dates": [],
   "desktop_conflicts": [],
   "desktop_early_attempt": true,
-  "desktop_early_reason": "rotation",
+  "desktop_early_reason": "recheck",
   "desktop_mobile_rechecks": {},
   "desktop_service": {
     "calendars": 1,
     "entry_503": 0,
-    "entry_timeouts": 1,
+    "entry_timeouts": 0,
     "paused": 0,
     "probes": 1,
-    "recovered": 1,
-    "retries": 1
+    "recovered": 0,
+    "retries": 0
   },
-  "direct_refreshes": 4,
-  "elapsed_seconds": 121,
-  "final_retries": 0,
-  "final_retry_confirmed": 0,
-  "http_errors": 4,
-  "interval_seconds": 909,
-  "mobile_503": 3,
+  "direct_refreshes": 5,
+  "elapsed_seconds": 156,
+  "final_retries": 1,
+  "final_retry_confirmed": 1,
+  "http_errors": 5,
+  "interval_seconds": 937,
+  "mobile_503": 4,
   "mobile_pause_until": 0,
-  "mobile_timeouts": 3,
+  "mobile_timeouts": 4,
   "outside_range": [],
   "pair_browser_attempts": 12,
   "pair_efficiency": {
@@ -81,13 +81,6 @@
       ],
       "timestamp": 1798117296
     },
-    "2027-01-04/2027-01-05": {
-      "confirmed_days": 1,
-      "samples": [
-        1
-      ],
-      "timestamp": 1798076197
-    },
     "2027-01-06/2027-01-07": {
       "confirmed_days": 2,
       "samples": [
@@ -100,7 +93,7 @@
         2,
         2
       ],
-      "timestamp": 1798162270
+      "timestamp": 1798163173
     },
     "2027-01-08/2027-01-09": {
       "confirmed_days": 1,
@@ -135,7 +128,7 @@
         2,
         2
       ],
-      "timestamp": 1798162268
+      "timestamp": 1798163172
     },
     "2027-01-14/2027-01-15": {
       "confirmed_days": 2,
@@ -149,7 +142,7 @@
         2,
         2
       ],
-      "timestamp": 1798162270
+      "timestamp": 1798163174
     },
     "2027-01-16/2027-01-17": {
       "confirmed_days": 1,
@@ -184,7 +177,7 @@
         2,
         2
       ],
-      "timestamp": 1798162290
+      "timestamp": 1798163178
     },
     "2027-01-22/2027-01-23": {
       "confirmed_days": 1,
@@ -219,7 +212,7 @@
         2,
         2
       ],
-      "timestamp": 1798162287
+      "timestamp": 1798163175
     },
     "2027-01-28/2027-01-29": {
       "confirmed_days": 2,
@@ -233,7 +226,7 @@
         2,
         2
       ],
-      "timestamp": 1798162265
+      "timestamp": 1798163169
     },
     "2027-01-30/2027-01-31": {
       "confirmed_days": 1,
@@ -254,7 +247,7 @@
         2,
         2
       ],
-      "timestamp": 1798162269
+      "timestamp": 1798163172
     },
     "2027-02-03/2027-02-04": {
       "confirmed_days": 2,
@@ -268,7 +261,7 @@
         2,
         2
       ],
-      "timestamp": 1798162288
+      "timestamp": 1798163176
     },
     "2027-02-05/2027-02-06": {
       "confirmed_days": 1,
@@ -303,7 +296,7 @@
         2,
         2
       ],
-      "timestamp": 1798162266
+      "timestamp": 1798163170
     },
     "2027-02-11/2027-02-12": {
       "confirmed_days": 1,
@@ -345,7 +338,7 @@
         2,
         2
       ],
-      "timestamp": 1798162289
+      "timestamp": 1798163177
     },
     "2027-02-18/2027-02-19": {
       "confirmed_days": 1,
@@ -401,7 +394,7 @@
         2,
         2
       ],
-      "timestamp": 1798162267
+      "timestamp": 1798163171
     },
     "2027-02-27/2027-02-28": {
       "confirmed_days": 1,
@@ -412,45 +405,45 @@
     }
   },
   "pair_missing_check_summary": {
-    "checked": 1,
-    "compound_empty": 1,
-    "explicit_pair_checked": 1,
+    "checked": 0,
+    "compound_empty": 0,
+    "explicit_pair_checked": 0,
     "explicit_pair_matching_positive": 0,
     "matching_positive": 0,
     "raw_positive": 0,
     "unresolved": []
   },
   "partial_dates": [],
-  "pending_removal_dates": [
-    "2026-12-27"
-  ],
+  "pending_removal_dates": [],
   "planned": 60,
-  "recovery_pauses": 3,
+  "recovery_pauses": 6,
   "recovery_stop": null,
   "recovery_wait_limit": 180,
-  "recovery_wait_seconds": 32,
+  "recovery_wait_seconds": 72,
   "refresh_errors": 3,
   "removal_rechecks": {
+    "2026-12-25": "checked",
     "2026-12-27": "compound"
   },
   "retry_dates": [],
   "run_attempt": "1",
-  "run_id": "51702136968",
-  "scan_interval_seconds": 904,
+  "run_id": "51704052520",
+  "scan_interval_seconds": 901,
   "scan_status": "HEALTHY",
   "server_pauses": 0,
   "single_first_since": {},
   "slot_audit": {
     "desktop_recovered": [],
-    "desktop_zero_removals": [],
+    "desktop_zero_removals": [
+      [
+        "2026-12-27",
+        "\u4e2d\u533a",
+        "\u4e2dSC\u7b2c1\u7af6\u6280\u5834",
+        "18:00-21:00"
+      ]
+    ],
     "first_alert_ack_ms": null,
     "listed": [
-      [
-        "2026-12-25",
-        "\u540d\u6771\u533a",
-        "\u540d\u6771SC\u7b2c1\u7af6\u6280\u5834",
-        "18:00-21:00"
-      ],
       [
         "2026-12-25",
         "\u5b88\u5c71\u533a",
@@ -490,7 +483,15 @@
     ],
     "new": [],
     "pair_recovered": [],
-    "pending": [
+    "pending": [],
+    "recovered": [],
+    "removed": [
+      [
+        "2026-12-25",
+        "\u540d\u6771\u533a",
+        "\u540d\u6771SC\u7b2c1\u7af6\u6280\u5834",
+        "18:00-21:00"
+      ],
       [
         "2026-12-27",
         "\u4e2d\u533a",
@@ -498,17 +499,15 @@
         "18:00-21:00"
       ]
     ],
-    "recovered": [],
-    "removed": [],
     "report_sent": true
   },
-  "started_at": 1798162262,
+  "started_at": 1798163163,
   "submit_attempts": {
-    "browser": 45,
-    "http": 6,
-    "total": 51
+    "browser": 40,
+    "http": 14,
+    "total": 54
   },
-  "timestamp": 1798162383,
+  "timestamp": 1798163320,
   "transport_failed": 0,
   "unavailable_month_count": 0
 }
