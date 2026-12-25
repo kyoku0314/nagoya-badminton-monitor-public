@@ -733,94 +733,6 @@
   "中SC第2競技場": {
     "at": 1798191326,
     "calendar": {
-      "2026-12-27": {
-        "09:00-12:00": {
-          "at": 1798018627,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1798018627,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1798018627,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1798018627,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2026-12-28": {
-        "09:00-12:00": {
-          "at": 1798018627,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1798018627,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1798018627,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1798018627,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-01-04": {
-        "09:00-12:00": {
-          "at": 1798018627,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1798018627,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1798018627,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1798018627,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-01-05": {
-        "09:00-12:00": {
-          "at": 1798018627,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1798018627,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1798018627,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1798018627,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
       "2027-01-06": {
         "09:00-12:00": {
           "at": 1798104376,
@@ -6565,7 +6477,7 @@
     "state": "EVIDENCE"
   },
   "庄内緑地室内広場": {
-    "at": 1798167546,
+    "at": 1798191972,
     "calendar": {
       "2026-12-24": {
         "09:00-12:30": {
@@ -6586,136 +6498,136 @@
       },
       "2026-12-25": {
         "09:00-12:30": {
-          "at": 1798101689,
+          "at": 1798191972,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "13:00-16:30": {
-          "at": 1798101689,
+          "at": 1798191972,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "17:00-21:00": {
-          "at": 1798101689,
-          "count": 0,
-          "status": "NO_VACANCY"
+          "at": 1798191972,
+          "count": null,
+          "status": "UNAVAILABLE_MARK"
         }
       },
       "2026-12-26": {
         "09:00-12:30": {
-          "at": 1798101689,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "13:00-16:30": {
-          "at": 1798101689,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "17:00-21:00": {
-          "at": 1798101689,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2026-12-27": {
         "09:00-12:30": {
-          "at": 1798101689,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "13:00-16:30": {
-          "at": 1798101689,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "17:00-21:00": {
-          "at": 1798101689,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2026-12-28": {
         "09:00-12:30": {
-          "at": 1798101689,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "13:00-16:30": {
-          "at": 1798101689,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "17:00-21:00": {
-          "at": 1798101689,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-04": {
         "09:00-12:30": {
-          "at": 1798167546,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "13:00-16:30": {
-          "at": 1798167546,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "17:00-21:00": {
-          "at": 1798167546,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-05": {
         "09:00-12:30": {
-          "at": 1798167546,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "13:00-16:30": {
-          "at": 1798167546,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "17:00-21:00": {
-          "at": 1798167546,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-06": {
         "09:00-12:30": {
-          "at": 1798167546,
+          "at": 1798191972,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "13:00-16:30": {
-          "at": 1798167546,
+          "at": 1798191972,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "17:00-21:00": {
-          "at": 1798167546,
+          "at": 1798191972,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-07": {
         "09:00-12:30": {
-          "at": 1798167546,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "13:00-16:30": {
-          "at": 1798167546,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "17:00-21:00": {
-          "at": 1798167546,
+          "at": 1798191972,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
@@ -6892,16 +6804,11 @@
       }
     },
     "diagnostic": {
-      "cells": 42,
-      "elapsed_ms": 15741,
+      "cells": 39,
+      "elapsed_ms": 1718,
       "entry_attempts": [
         {
-          "elapsed_ms": 10003,
-          "timeout": true,
-          "wait_seconds": 4
-        },
-        {
-          "elapsed_ms": 807,
+          "elapsed_ms": 746,
           "http": 200
         }
       ],
@@ -6909,7 +6816,7 @@
       "stage": "complete"
     },
     "failures": 0,
-    "start": "2027-01-04",
+    "start": "2026-12-25",
     "state": "EVIDENCE"
   },
   "志段味SL競技場": {
