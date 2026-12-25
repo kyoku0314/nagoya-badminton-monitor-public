@@ -1154,28 +1154,6 @@
   "中村SC第1競技場": {
     "at": 1798109485,
     "calendar": {
-      "2026-12-23": {
-        "09:00-12:00": {
-          "at": 1798017679,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1798017679,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1798017679,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1798017679,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
       "2026-12-24": {
         "09:00-12:00": {
           "at": 1798109485,
@@ -11424,7 +11402,7 @@
     "state": "EVIDENCE"
   },
   "緑SC第1競技場": {
-    "at": 1798188682,
+    "at": 1798190631,
     "calendar": {
       "2026-12-23": {
         "09:00-12:00": {
@@ -12020,94 +11998,6 @@
           "status": "UNAVAILABLE_MARK"
         }
       },
-      "2027-01-25": {
-        "09:00-12:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-01-26": {
-        "09:00-12:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-01-27": {
-        "09:00-12:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-01-28": {
-        "09:00-12:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1798017076,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
       "2027-02-11": {
         "09:00-12:00": {
           "at": 1798088262,
@@ -12418,20 +12308,27 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 2024,
+      "elapsed_ms": 7162,
       "entry_attempts": [
         {
-          "elapsed_ms": 758,
-          "http": 200
+          "elapsed_ms": 387,
+          "http": 503,
+          "wait_seconds": 6
+        },
+        {
+          "elapsed_ms": 376,
+          "http": 503
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "http": 503,
+      "pause_until": 1798190939,
+      "reason": "unexpected_response",
+      "stage": "entry"
     },
+    "error": "RuntimeError",
     "failures": 0,
-    "start": "2027-01-04",
-    "state": "EVIDENCE"
+    "start": "2027-01-29",
+    "state": "QUERY_FAILED"
   },
   "露橋SC競技場": {
     "at": 1798189576,
