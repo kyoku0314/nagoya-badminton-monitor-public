@@ -2230,7 +2230,7 @@
     "state": "EVIDENCE"
   },
   "名東SC第1競技場": {
-    "at": 1798099276,
+    "at": 1798187779,
     "calendar": {
       "2026-12-23": {
         "09:00-12:00": {
@@ -2286,180 +2286,176 @@
       },
       "2026-12-25": {
         "09:00-12:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798036051,
-          "count": 3,
-          "public_pair": [
-            "1101",
-            "05"
-          ],
-          "status": "AVAILABLE"
+          "at": 1798187779,
+          "count": 0,
+          "status": "NO_VACANCY"
         }
       },
       "2026-12-26": {
         "09:00-12:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2026-12-27": {
         "09:00-12:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2026-12-28": {
         "09:00-12:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-04": {
         "09:00-12:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-05": {
         "09:00-12:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798036051,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-06": {
         "09:00-12:00": {
-          "at": 1798099276,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798099276,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798099276,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798099276,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-07": {
         "09:00-12:00": {
-          "at": 1798099276,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798099276,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798099276,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798099276,
+          "at": 1798187779,
           "count": 0,
           "status": "NO_VACANCY"
         }
@@ -2734,16 +2730,11 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 15416,
+      "cells": 52,
+      "elapsed_ms": 1744,
       "entry_attempts": [
         {
-          "elapsed_ms": 10001,
-          "timeout": true,
-          "wait_seconds": 4
-        },
-        {
-          "elapsed_ms": 659,
+          "elapsed_ms": 935,
           "http": 200
         }
       ],
@@ -2751,7 +2742,7 @@
       "stage": "complete"
     },
     "failures": 0,
-    "start": "2027-01-06",
+    "start": "2026-12-25",
     "state": "EVIDENCE"
   },
   "名東SC第2競技場": {
