@@ -11605,7 +11605,7 @@
     "state": "EVIDENCE"
   },
   "稲永SC第1競技場": {
-    "at": 1798255447,
+    "at": 1798261119,
     "calendar": {
       "2026-12-25": {
         "09:00-12:00": {
@@ -12497,20 +12497,26 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 2715,
+      "elapsed_ms": 22034,
       "entry_attempts": [
         {
-          "elapsed_ms": 1129,
-          "http": 200
+          "elapsed_ms": 408,
+          "http": 503,
+          "wait_seconds": 6
+        },
+        {
+          "elapsed_ms": 15116,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1798261442,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
-    "start": "2027-02-11",
-    "state": "EVIDENCE"
+    "start": "2027-01-07",
+    "state": "QUERY_FAILED"
   },
   "緑SC第1競技場": {
     "at": 1798260069,
@@ -13457,72 +13463,6 @@
         },
         "18:00-21:00": {
           "at": 1798193052,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-02-12": {
-        "09:00-12:00": {
-          "at": 1798088262,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1798088262,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1798088262,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1798088262,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-02-13": {
-        "09:00-12:00": {
-          "at": 1798088262,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1798088262,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1798088262,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1798088262,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-02-14": {
-        "09:00-12:00": {
-          "at": 1798088262,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1798088262,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1798088262,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1798088262,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
