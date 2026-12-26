@@ -5384,7 +5384,7 @@
     "state": "EVIDENCE"
   },
   "市体育館競技場": {
-    "at": 1798283293,
+    "at": 1798286469,
     "calendar": {
       "2026-12-25": {
         "09:00-12:00": {
@@ -5476,56 +5476,60 @@
       },
       "2027-01-04": {
         "09:00-12:00": {
-          "at": 1798164967,
+          "at": 1798286469,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798164967,
+          "at": 1798286469,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798164967,
+          "at": 1798286469,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798164967,
+          "at": 1798286469,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-05": {
         "09:00-12:00": {
-          "at": 1798164967,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798164967,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798164967,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798164967,
-          "count": 0,
-          "status": "NO_VACANCY"
+          "at": 1798286469,
+          "count": 1,
+          "public_pair": [
+            "0301",
+            "05"
+          ],
+          "status": "AVAILABLE"
         }
       },
       "2027-01-06": {
         "09:00-12:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 2,
           "public_pair": [
             "0301",
@@ -5534,24 +5538,24 @@
           "status": "AVAILABLE"
         },
         "15:00-18:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-07": {
         "09:00-12:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 1,
           "public_pair": [
             "0301",
@@ -5560,30 +5564,30 @@
           "status": "AVAILABLE"
         },
         "15:00-18:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-08": {
         "09:00-12:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798197968,
-          "count": 2,
+          "at": 1798286469,
+          "count": 1,
           "public_pair": [
             "0301",
             "11"
@@ -5591,91 +5595,91 @@
           "status": "AVAILABLE"
         },
         "18:00-21:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-09": {
         "09:00-12:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-10": {
         "09:00-12:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-11": {
         "09:00-12:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-12": {
         "09:00-12:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798197968,
-          "count": 4,
+          "at": 1798286469,
+          "count": 3,
           "public_pair": [
             "0301",
             "11"
@@ -5683,42 +5687,42 @@
           "status": "AVAILABLE"
         },
         "18:00-21:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-13": {
         "09:00-12:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-14": {
         "09:00-12:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798197968,
-          "count": 4,
+          "at": 1798286469,
+          "count": 3,
           "public_pair": [
             "0301",
             "10"
@@ -5726,78 +5730,78 @@
           "status": "AVAILABLE"
         },
         "15:00-18:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-15": {
         "09:00-12:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-16": {
         "09:00-12:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         }
       },
       "2027-01-17": {
         "09:00-12:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "12:00-15:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "15:00-18:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": 0,
           "status": "NO_VACANCY"
         },
         "18:00-21:00": {
-          "at": 1798197968,
+          "at": 1798286469,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
@@ -5848,26 +5852,25 @@
       }
     },
     "diagnostic": {
-      "elapsed_ms": 22043,
+      "cells": 56,
+      "elapsed_ms": 15828,
       "entry_attempts": [
         {
-          "elapsed_ms": 10003,
+          "elapsed_ms": 10002,
           "timeout": true,
           "wait_seconds": 4
         },
         {
-          "elapsed_ms": 7387,
-          "timeout": true
+          "elapsed_ms": 914,
+          "http": 200
         }
       ],
-      "pause_until": 1798283616,
-      "reason": "timeout",
-      "stage": "entry"
+      "http": 200,
+      "stage": "complete"
     },
-    "error": "TimeoutError",
     "failures": 0,
     "start": "2027-01-04",
-    "state": "QUERY_FAILED"
+    "state": "EVIDENCE"
   },
   "庄内緑地室内広場": {
     "at": 1798261565,
