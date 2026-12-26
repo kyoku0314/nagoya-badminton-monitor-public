@@ -2670,7 +2670,7 @@
     "state": "EVIDENCE"
   },
   "名東SC第1競技場": {
-    "at": 1798187779,
+    "at": 1798253548,
     "calendar": {
       "2026-12-25": {
         "09:00-12:00": {
@@ -3118,20 +3118,27 @@
       }
     },
     "diagnostic": {
-      "cells": 52,
-      "elapsed_ms": 1744,
+      "elapsed_ms": 15092,
       "entry_attempts": [
         {
-          "elapsed_ms": 935,
-          "http": 200
+          "elapsed_ms": 10002,
+          "timeout": true,
+          "wait_seconds": 4
+        },
+        {
+          "elapsed_ms": 631,
+          "http": 503
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "http": 503,
+      "pause_until": 1798253864,
+      "reason": "unexpected_response",
+      "stage": "entry"
     },
+    "error": "RuntimeError",
     "failures": 0,
-    "start": "2026-12-25",
-    "state": "EVIDENCE"
+    "start": "2027-02-11",
+    "state": "QUERY_FAILED"
   },
   "名東SC第2競技場": {
     "at": 1798209379,
