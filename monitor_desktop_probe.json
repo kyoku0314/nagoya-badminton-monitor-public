@@ -11697,7 +11697,7 @@
     "state": "EVIDENCE"
   },
   "稲永SC第1競技場": {
-    "at": 1798247174,
+    "at": 1798250257,
     "calendar": {
       "2026-12-25": {
         "09:00-12:00": {
@@ -12237,25 +12237,26 @@
       }
     },
     "diagnostic": {
-      "cells": 52,
-      "elapsed_ms": 15343,
+      "elapsed_ms": 22030,
       "entry_attempts": [
         {
-          "elapsed_ms": 10003,
+          "elapsed_ms": 10002,
           "timeout": true,
           "wait_seconds": 4
         },
         {
-          "elapsed_ms": 721,
-          "http": 200
+          "elapsed_ms": 7605,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1798250580,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
-    "start": "2026-12-26",
-    "state": "EVIDENCE"
+    "start": "2027-02-11",
+    "state": "QUERY_FAILED"
   },
   "緑SC第1競技場": {
     "at": 1798248677,
