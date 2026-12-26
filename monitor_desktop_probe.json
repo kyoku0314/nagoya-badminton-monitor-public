@@ -1289,50 +1289,6 @@
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
-      },
-      "2027-01-18": {
-        "09:00-12:00": {
-          "at": 1798104376,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1798104376,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1798104376,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1798104376,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-01-19": {
-        "09:00-12:00": {
-          "at": 1798104376,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1798104376,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1798104376,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1798104376,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
       }
     },
     "diagnostic": {
@@ -1357,7 +1313,7 @@
     "state": "EVIDENCE"
   },
   "中村SC第1競技場": {
-    "at": 1798196163,
+    "at": 1798277973,
     "calendar": {
       "2026-12-24": {
         "09:00-12:00": {
@@ -1593,20 +1549,27 @@
       }
     },
     "diagnostic": {
-      "cells": 52,
-      "elapsed_ms": 1250,
+      "elapsed_ms": 15138,
       "entry_attempts": [
         {
-          "elapsed_ms": 600,
-          "http": 200
+          "elapsed_ms": 10003,
+          "timeout": true,
+          "wait_seconds": 4
+        },
+        {
+          "elapsed_ms": 646,
+          "http": 503
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "http": 503,
+      "pause_until": 1798278290,
+      "reason": "unexpected_response",
+      "stage": "entry"
     },
+    "error": "RuntimeError",
     "failures": 0,
-    "start": "2026-12-26",
-    "state": "EVIDENCE"
+    "start": "2026-12-27",
+    "state": "QUERY_FAILED"
   },
   "北SC第1競技場": {
     "at": 1798242668,
@@ -10176,54 +10139,6 @@
   "枇杷島SC第1競技場": {
     "at": 1798274472,
     "calendar": {
-      "2026-12-24": {
-        "09:00-12:00": {
-          "at": 1798105138,
-          "count": 3,
-          "public_pair": [
-            "0501",
-            "02"
-          ],
-          "status": "AVAILABLE"
-        },
-        "12:00-15:00": {
-          "at": 1798105138,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1798105138,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1798105138,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2026-12-25": {
-        "09:00-12:00": {
-          "at": 1798105138,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1798105138,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1798105138,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1798105138,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
       "2026-12-26": {
         "09:00-12:00": {
           "at": 1798274472,
