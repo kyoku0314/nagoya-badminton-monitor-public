@@ -5391,7 +5391,7 @@
     "state": "EVIDENCE"
   },
   "市体育館競技場": {
-    "at": 1798197968,
+    "at": 1798283293,
     "calendar": {
       "2026-12-25": {
         "09:00-12:00": {
@@ -5855,8 +5855,7 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 15348,
+      "elapsed_ms": 22043,
       "entry_attempts": [
         {
           "elapsed_ms": 10003,
@@ -5864,16 +5863,18 @@
           "wait_seconds": 4
         },
         {
-          "elapsed_ms": 663,
-          "http": 200
+          "elapsed_ms": 7387,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1798283616,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
-    "start": "2027-01-06",
-    "state": "EVIDENCE"
+    "start": "2027-01-04",
+    "state": "QUERY_FAILED"
   },
   "庄内緑地室内広場": {
     "at": 1798261565,
