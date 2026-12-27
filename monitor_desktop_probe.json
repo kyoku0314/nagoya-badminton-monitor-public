@@ -12026,50 +12026,6 @@
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
-      },
-      "2027-01-18": {
-        "09:00-12:00": {
-          "at": 1798166475,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1798166475,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1798166475,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1798166475,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
-      "2027-01-19": {
-        "09:00-12:00": {
-          "at": 1798166475,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1798166475,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1798166475,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1798166475,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
       }
     },
     "diagnostic": {
@@ -12729,7 +12685,7 @@
     "state": "EVIDENCE"
   },
   "稲永SC第1競技場": {
-    "at": 1798328776,
+    "at": 1798339399,
     "calendar": {
       "2026-12-26": {
         "09:00-12:00": {
@@ -13913,25 +13869,26 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 15498,
+      "elapsed_ms": 22040,
       "entry_attempts": [
         {
-          "elapsed_ms": 10001,
+          "elapsed_ms": 10003,
           "timeout": true,
           "wait_seconds": 4
         },
         {
-          "elapsed_ms": 663,
-          "http": 200
+          "elapsed_ms": 7374,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1798339722,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
-    "start": "2027-01-07",
-    "state": "EVIDENCE"
+    "start": "2027-02-14",
+    "state": "QUERY_FAILED"
   },
   "緑SC第1競技場": {
     "at": 1798338579,
