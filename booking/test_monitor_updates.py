@@ -173,6 +173,118 @@ class Offline(unittest.TestCase):
             self.assertEqual(desktop.plan(days,{},{},start,1800000000),
                              (naka,date(2027,2,6),{"2027-02-06"}))
 
+    def test_local_report_receipt_is_not_in_public_files(self):
+        from booking_report import Decisions
+        with patch.dict(os.environ,BOOKING_SHARED_TEST="YES",GITHUB_RUN_ID="77",GITHUB_RUN_ATTEMPT="1"):
+            self.scan(lambda _:SLOT)
+        snapshot=json.loads(Path("booking_shared_run.json").read_text())
+        self.assertEqual(snapshot["discord_report"]["id"],"123456789")
+        self.assertNotIn(WEBHOOK,str(snapshot))
+        self.assertNotIn("123456789",Path("monitor_channel_health_run.json").read_text())
+        summary=Decisions()
+        summary.candidates=1
+        summary.skip("OCCUPIED",ROW)
+        self.assertTrue(summary.attach(snapshot,delivery.send_discord))
+        post,monthly,decision=[c.args[0] for c in self.open.call_args_list]
+        self.assertEqual([x.method for x in (post,monthly,decision)],["POST","PATCH","PATCH"])
+        self.assertEqual(monthly.full_url,decision.full_url)
+        edited=json.loads(decision.data)
+        self.assertTrue(edited["content"].startswith(json.loads(monthly.data)["content"]))
+        self.assertIn("已有预约",edited["content"])
+        self.assertEqual(set(edited),{"content","allowed_mentions"})
+
+    def test_disagreement_uses_night_after_all_day_but_never_narrows_weekend(self):
+        t=int(Clock.now(JST).timestamp())
+        name="志段味SL競技場"
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        for num,scope in [(23,"05"),(26,"07")]:
+            day=f"2026-12-{num}"
+            prior=dict(timestamp=t-900,comparison_queue=[dict(date=day,venue=name,time=ROW["time"],at=t-3200)])
+            Path("monitor_channel_health.json").write_text(json.dumps(prior))
+            cells={day:{ROW["time"]:dict(status="AVAILABLE",count=2)}}
+            item=dict(venue=name,at=t,state="EVIDENCE",dates=cells)
+            listing=SLOT.replace(ROW["venue"],name).replace(ROW["area"],"守山区").replace("23日",f"{num}日")
+            with patch.object(desktop,"run",return_value={**item,"probes":[item]}), \
+                 patch.object(monitor.time,"time",return_value=t):
+                calls=self.scan(lambda c:listing if len(c)==3 else EMPTY,days=(num,27),old={})
+            self.assertEqual(calls,[(str(num),"07","1"),("27","07","1"),(str(num),scope,"1")])
+            h=json.loads(Path("monitor_channel_health_run.json").read_text())
+            self.assertEqual(h["comparison_queue"],[])
+            self.assertEqual(h["mobile_recheck_scopes"][day],"night" if scope=="05" else "all_day")
+            self.assertEqual(h["slot_audit"]["desktop_recovered"],[[day,"守山区",name,ROW["time"]]])
+
+    def test_extra_rotation_retains_first_window_and_skips_duplicate_venue(self):
+        t=int(Clock.now(JST).timestamp())
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        Path("monitor_channel_health.json").write_text(json.dumps(dict(timestamp=t-900,scan_status="HEALTHY")))
+        choices=[]
+        def lookup(name,start,deadline,*,diagnostic):
+            choices.append(name)
+            diagnostic.update(http=200,entry_attempts=[{"http":200}])
+            return "9901",{(d,ROW["time"]):dict(status="NO_VACANCY",count=0)
+                           for d in [DAY,"2026-12-24"]}
+        with patch.object(monitor.time,"time",return_value=t),patch.object(desktop,"query_calendar",side_effect=lookup):
+            self.scan(lambda c:COMPOUND,days=(23,24))
+        saved=json.loads(desktop.RUN_STATE.read_text())
+        self.assertEqual(len(set(choices)),2)
+        self.assertEqual(set(saved),set(choices))
+        self.assertEqual(set(saved[choices[0]]["dates"]),{DAY,"2026-12-24"})
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertTrue(h["desktop_extra_window"])
+        self.assertEqual(h["desktop_service"]["calendars"],2)
+
+    def test_no_extension_on_failure_timeout_retry_pause_or_old_window(self):
+        t=int(Clock.now(JST).timestamp())
+        good=dict(stage="complete",elapsed_ms=3500,http=200,entry_attempts=[dict(http=200)])
+        def can(trace,stamp=t,state="EVIDENCE"):
+            return desktop.can_extend(dict(probes=[dict(at=stamp,state=state,diagnostic=trace)]),t,t)
+        self.assertTrue(can(good))
+        self.assertFalse(can(good,t-1))
+        self.assertFalse(can(good,state="QUERY_FAILED"))
+        for delta in (dict(elapsed_ms=10000),dict(http=503),dict(pause_until=t+30),
+                      dict(entry_attempts=[dict(http=503),dict(http=200)])):
+            self.assertFalse(can({**good,**delta}))
+
+    def test_queued_missing_evening_during_cooldown_only_schedules_mobile(self):
+        os.environ.update(PUBLIC_DESKTOP_MONITOR="YES",BOOKING_SHARED_TEST="YES")
+        t=int(Clock.now(JST).timestamp())
+        name="志段味SL競技場"
+        queued=dict(date=DAY,time=ROW["time"],venue=name,at=t-3600)
+        prior=dict(timestamp=t-900,comparison_queue=[queued])
+        Path("monitor_channel_health.json").write_text(json.dumps(prior))
+        with patch.object(monitor.time,"time",return_value=t),patch.object(desktop,"run",return_value=None):
+            calls=self.scan(lambda _:EMPTY,days=(23,24))
+        self.assertEqual(calls,[("23","07","1"),("24","05","1"),("23","05","1")])
+        h=json.loads(Path("monitor_channel_health_run.json").read_text())
+        self.assertEqual(h["queued_mobile_rechecks"],{DAY:"checked"})
+        self.assertEqual(h["comparison_queue"],[queued])
+        self.assertFalse(h["slot_audit"]["listed"])
+        self.assertFalse(json.loads(Path("booking_shared_run.json").read_text())["slots"])
+
+    def test_second_desktop_failure_keeps_first_success_and_its_complete_calendar(self):
+        t=int(Clock.now(JST).timestamp())
+        days={DAY,"2026-12-24"}
+        venue=desktop.SHOWA[0]
+        targets=[]
+        def query(name,start,deadline,*,diagnostic):
+            targets.append(name)
+            diagnostic.update(http=200,entry_attempts=[{"http":200}])
+            if name!=venue:
+                raise TimeoutError("do not publish raw errors")
+            return "9901",{(d,ROW["time"]):dict(status="NO_VACANCY",count=0) for d in days}
+        with patch.object(monitor.time,"time",return_value=t),patch.object(desktop,"query_calendar",side_effect=query):
+            first=desktop.run({DAY},{},Clock.now(JST).date(),time.monotonic()+70,
+                              priority={(venue,DAY):0},allowed_days=days,max_probes=1)
+            second=desktop.run(days,{},Clock.now(JST).date(),time.monotonic()+70,resume=first)
+        self.assertEqual(len(targets),2)
+        self.assertNotEqual(targets[0],targets[1])
+        self.assertEqual(second["state"],"EVIDENCE")
+        self.assertEqual([p["state"] for p in second["probes"]],["EVIDENCE","QUERY_FAILED"])
+        saved=json.loads(desktop.RUN_STATE.read_text())
+        self.assertEqual(set(saved[venue]["dates"]),days)
+        self.assertEqual(set(saved),set(targets))
+        self.assertEqual(len(desktop.live_calendars(second,days,t,t)),1)
+
     def test_scan_status_and_start_to_start_interval(self):
         self.assertEqual(monitor.scan_status(64,64),"HEALTHY")
         self.assertEqual(monitor.scan_status(64,64,1),"PARTIAL")
