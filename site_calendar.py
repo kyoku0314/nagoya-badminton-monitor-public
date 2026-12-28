@@ -7,6 +7,24 @@ RELEASE_DAY = 16
 RELEASE_TIME = time(8)
 
 
+
+# Official city notices under /kankou/sports/1017437/1017446/<id>.html.
+# Apply to play dates and exact venues, never to the citywide search.
+NAKA_DATES = ((date(2027,1,29),date(2027,2,5)),
+              (date(2027,2,10),date(2027,2,10)),
+              (date(2027,2,12),date(2027,2,12)))
+VENUE_CLOSURES = {
+    "緑SC第1競技場": ((date(2026,12,15),date(2027,3,31)),),  # 1055322
+    "千種SC第1競技場": ((date(2027,1,4),date(2027,2,28)),),  # 1056064
+    "中SC第1競技場": NAKA_DATES,  # 1054704
+    "中SC第2競技場": NAKA_DATES,
+}
+
+
+def venue_closed(venue, day):
+    return any(first <= day <= last for first,last in VENUE_CLOSURES.get(venue,()))
+
+
 def year_end_closed(day):
     # Nagoya Sporec guidebook: annual system suspension, both endpoints included.
     return (day.month == 12 and day.day >= 29) or (day.month == 1 and day.day <= 3)

@@ -11,16 +11,17 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from smart_simulation import target_counter, topup_controller
+import booking_trace as trace
 
 
 def policy(cfg, row, now):
-    from site_calendar import is_holiday, year_end_closed
+    from site_calendar import is_holiday, year_end_closed, venue_closed
     from monitor_desktop import TARGETS
     day=date.fromisoformat(row["date"])
     ahead=(day-now.date()).days
     slot=row["time"]
     if (not max(3,cfg["min_days_ahead"])<=ahead<min(30,cfg["days_ahead"])
-            or now.hour<8 or year_end_closed(now.date()) or year_end_closed(day)
+            or now.hour<8 or year_end_closed(now.date()) or year_end_closed(day) or venue_closed(row["venue"],day)
             or TARGETS.get(row["venue"])!=row["area"] or row["area"] not in cfg["priority_areas"]
             or slot not in {"09:00-12:00","12:00-15:00","15:00-18:00","18:00-21:00"}
             or (day.weekday()<5 and not is_holiday(day) and slot!="18:00-21:00")
@@ -61,23 +62,27 @@ class Guard:
     def begin(self,n):
         if self.started:
             return False
+        trace.mark("BEGIN")
         self.started=True
         return self.send("/single/begin","pending",n)
 
     def confirm(self,n,fresh):
+        trace.mark("CONFIRM")
         return self.started and fresh==n+1 and self.send("/single/verify","confirmed",n,ack=True,observed=fresh)
 
 
 def drive(key, cap, read, submit, guard, *, expected=None):
     # The confirmation page is open. Reconcile every attempted write, even a timeout.
+    trace.mark("FINAL")
     baseline,blocked=read()
     count=target_counter(key,baseline,blocked)
     initial=count(baseline,blocked)
-    if expected is not None and initial!=expected:
+    if expected is not None and (expected != 0 or initial != 0):
         return "HISTORY_CHANGED"
     if initial>=min(4,cap):
         return "CAP"
     def current():
+        trace.mark("VERIFY" if attempted else "LOCKED" if guard.started else "FINAL")
         value=count(*read())
         if not attempted and value!=initial:
             raise ValueError("Initial count changed")
@@ -88,9 +93,10 @@ def drive(key, cap, read, submit, guard, *, expected=None):
         if attempted:
             raise ValueError("Duplicate")
         attempted=True
+        trace.mark("SUBMIT")
         return submit()
     status=topup_controller(current,lambda:1 if not attempted else 0,once,
-                            lambda _:None,Lock(),initial+1,remote=guard)
+                            lambda _:None,Lock(),initial+1,remote=guard,on_error=trace.remember)
     return "VERIFIED_ONE" if attempted and status=="DONE" else "STOP_UNVERIFIED"
 
 
@@ -209,6 +215,7 @@ def from_page(page,pw,key):
         policy(cfg,row,datetime.now(ZoneInfo("Asia/Tokyo")))
         return pair,cfg
 
+    trace.mark("FORM")
     pair,cfg=confirm()
     return guarded_submit(page,pw,key,confirm,pair,cfg)
 
@@ -256,6 +263,7 @@ def guarded_submit(page,pw,key,confirm,pair,cfg):
                 return route.abort()
             print("SINGLE_POST_DISPATCH",flush=True)
             sent=True
+            trace.dispatched()
             return route.continue_()
         page.route(ROOT+"sp04004",allow_once)
         page.on("dialog",lambda d:d.accept() if d.type=="confirm" and d.message=="予約しますか？" else d.dismiss())
@@ -276,6 +284,7 @@ def fresh_single(page,pw,key,*,rehearse=False):
     from history import read_history
     day,venue,slot=key
     row=dict(date=day,venue=venue,time=slot,area=TARGETS[venue])
+    trace.mark("DESKTOP")
     selected,cells=query_calendar(venue,date.fromisoformat(day),time.monotonic()+25,
                                   shared_browser=page.context.browser)
     cell=summarize(cells,selected,{day},include_pairs=True).get(day,{}).get(slot)
@@ -318,6 +327,7 @@ def fresh_single(page,pw,key,*,rehearse=False):
             if loc.count()!=1 or not loc.evaluate("e=>e.form===document.forms.user"):
                 raise ValueError("Unexpected login field")
         return pair,cfg
+    trace.mark("FORM")
     pair,cfg=confirm()
     print("DUAL_MATCH FIXED_UNIT_ATTESTED",flush=True)
     if rehearse:

@@ -24,6 +24,63 @@ class ScheduledTests(unittest.TestCase):
     def run_slot(self,n=4):
         return a.book(self.row,self.cfg,n,time.monotonic()+5)
 
+    def test_labels_paid_other_sports_and_unknown_format(self):
+        from collections import Counter
+        from datetime import date
+        from history import record_reservation,HistoryReadError
+        counts,blocked=Counter(),set()
+        cells=["1","other","バドミントン","1月11日","18:00-21:00 （夜間）","2","","","使用料支払済","",""]
+        def record(sport=True):
+            record_reservation(cells,date(2026,12,28),counts,blocked,badminton=sport)
+        record()
+        evening=(self.key[0],"other","18:00-21:00")
+        self.assertEqual(counts,{evening:2})
+        self.assertEqual(blocked,{evening})
+        cells[4]="12:00-15:00 (午後１)"
+        record()
+        self.assertIn((self.key[0],"other","12:00-15:00"),blocked)
+        self.history.return_value=(counts,blocked)
+        self.assertEqual(self.run_slot(),1)
+        cells[2],cells[4],cells[5]="テニス","11:30-13:00",""
+        record(False)
+        self.assertEqual(len(counts),2)
+        self.assertEqual(self.run_slot(),0)
+        self.api.assert_called_once()
+        for cells[4] in ("09:00-12:00(未知)","09:00-12:00 18:00-21:00","24:99-25:10"):
+            with self.assertRaises(HistoryReadError):
+                record(False)
+
+    def test_same_slot_alternate_venue_and_later_time(self):
+        rows=[self.row,dict(self.row,venue="other"),dict(self.row,time="18:00-21:00")]
+        with patch.object(a,"book",return_value=1) as one:
+            a.run_candidates(rows,self.cfg,time.monotonic()+5)
+        self.assertEqual([c.args[0] for c in one.call_args_list],[rows[0],rows[2]])
+
+    def test_cloud_confirmed_and_unknown_state_do_not_submit(self):
+        self.guard.return_value["phase"]="CONFIRMED"
+        self.assertEqual(self.run_slot(),0)
+        self.guard.return_value["phase"]="UNEXPECTED"
+        with self.assertRaisesRegex(ValueError,"GUARD_STATUS_INVALID"):
+            self.run_slot()
+        self.api.assert_not_called()
+
+    def test_redacted_errors_and_dispatch_uncertainty(self):
+        a.trace.start()
+        a.trace.mark("HISTORY")
+        self.assertEqual(a.trace.failure(ValueError("personal information")),("HISTORY","CHECK_FAILED",False))
+        a.trace.start()
+        a.trace.mark("SUBMIT")
+        a.trace.remember(TimeoutError())
+        a.trace.mark("VERIFY")
+        self.assertEqual(a.trace.failure(RuntimeError()),("SUBMIT","TIMEOUT",True))
+        a.trace.start()
+        self.history.side_effect=RuntimeError("INVALID_RESERVATION_ROW")
+        with self.assertRaises(RuntimeError) as error:
+            self.run_slot()
+        self.assertEqual(a.trace.failure(error.exception),("HISTORY","INVALID_RESERVATION_ROW",False))
+        self.api.assert_not_called()
+        self.history.assert_called_once()
+
     def test_full_monitor_gate(self):
         env=dict(GITHUB_REPOSITORY="kyoku0314/nagoya-badminton-monitor-public",
                  GITHUB_EVENT_NAME="workflow_dispatch",GITHUB_REF="refs/heads/main",

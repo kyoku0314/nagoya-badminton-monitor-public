@@ -6,7 +6,7 @@ import subprocess
 import time
 from pathlib import Path
 
-FILES = ("seen.json", "failed_dates.json", "monitor_date_progress.json", "monitor_date_success.json", "monitor_date_response.json", "monitor_desktop_probe.json", "monitor_date_evidence.json", "monitor_channel_health.json")
+FILES = ("monitor_year_end.json", "seen.json", "failed_dates.json", "monitor_date_progress.json", "monitor_date_success.json", "monitor_date_response.json", "monitor_desktop_probe.json", "monitor_date_evidence.json", "monitor_channel_health.json")
 
 def git(*args, check=True):
     return subprocess.run(["git", *args], check=check, text=True, capture_output=True)
@@ -38,6 +38,10 @@ def prepare_queued_scan():
         subprocess.run(["git", "fetch", "--no-tags", "origin", "main"], timeout=12,
                        check=True, capture_output=True)
         ref = git("rev-parse", "FETCH_HEAD").stdout.strip()
+        # The year-end receipt can advance without a new scan timestamp.
+        from monitor_recovery import notice_event
+        if notice_event(datetime.now(JST)):
+            git("restore","--source="+ref,"--worktree","--","monitor_year_end.json")
         latest = json.loads(git("show", ref + ":monitor_channel_health.json").stdout)
         now = time.time()
         end, start = latest["timestamp"], latest["started_at"]
@@ -71,7 +75,44 @@ def require_complete_scan():
                            f"{len(h['retry_dates'])} retryable gaps. State saved.")
 
 
+def save_notice():
+    from monitor_recovery import NOTICE, PENDING_NOTICE, notice_event
+    from datetime import datetime
+    from site_calendar import JST
+    if not PENDING_NOTICE.exists():
+        return
+    receipt=json.loads(PENDING_NOTICE.read_text())
+    if (type(receipt.get("at")) is not int or not receipt.get("event") or
+            notice_event(datetime.fromtimestamp(receipt["at"],JST))!=receipt["event"]):
+        raise ValueError("Invalid annual notification receipt")
+    git("config","user.name","github-actions[bot]")
+    git("config","user.email","41898282+github-actions[bot]@users.noreply.github.com")
+    for attempt in range(3):
+        git("fetch","origin","main")
+        previous=read_remote(str(NOTICE))
+        if previous.get("event")==receipt["event"] or previous.get("at",0)>=receipt["at"]:
+            return
+        # Build the commit from the remote tree in an isolated index. Do not
+        # overwrite the scan files awaiting the normal state merge.
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            env=dict(os.environ,GIT_INDEX_FILE=str(Path(tmp)/"index"))
+            def isolated(*args):
+                return subprocess.run(["git",*args],env=env,text=True,capture_output=True,check=True).stdout.strip()
+            parent=isolated("rev-parse","origin/main")
+            isolated("read-tree",parent)
+            blob=isolated("hash-object","-w",str(PENDING_NOTICE))
+            isolated("update-index","--add","--cacheinfo","100644",blob,str(NOTICE))
+            commit=isolated("commit-tree",isolated("write-tree"),"-p",parent,
+                            "-m","Record annual Discord receipt [skip ci]")
+            if git("push","origin",commit+":refs/heads/main",check=False).returncode==0:
+                return
+        time.sleep(attempt+1)
+    raise RuntimeError("Could not save annual notification receipt")
+
+
 def main():
+    save_notice()
     attempt_file = Path("monitor_attempts_run.json")
     if not attempt_file.exists():
         print("No completed scan to persist")

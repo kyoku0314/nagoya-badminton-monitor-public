@@ -45,10 +45,20 @@ class Tests(unittest.TestCase):
         self.path.write_text("bad")
         self.assertEqual(self.run_guard(self.success),"STOP_LOCKED")
         self.assertEqual(self.calls,0)
-    def test_crash(self):
-        def crash():
+    def test_interrupted_submission_is_not_replayed(self):
+        def stop():
             raise SystemExit("interrupted")
-        with self.assertRaises(SystemExit):
+        self.assertEqual(self.run_guard(stop),"STOP_UNVERIFIED")
+        self.assertFalse(self.j.load()["pending"]["ack"])
+        self.assertEqual(self.run_guard(self.success),"STOP_LOCKED")
+        self.assertEqual(self.calls,0)
+
+    def test_crash(self):
+        class AbruptExit(BaseException):
+            pass
+        def crash():
+            raise AbruptExit()
+        with self.assertRaises(AbruptExit):
             self.run_guard(crash)
         self.assertEqual(self.run_guard(self.success),"STOP_LOCKED")
     def test_mismatch(self):

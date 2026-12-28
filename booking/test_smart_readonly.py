@@ -79,14 +79,13 @@ class TestReadOnly(unittest.TestCase):
 
     def test_cloud_status_only(self):
         row=vacancy("2026-12-25")
-        key=row["date"],row["venue"],row["time"]
-        self.history.return_value=({key:2},[])
+        self.history.return_value=({},[])
         transport=Mock()
         with patch.dict(sys.modules,{"remote_guard_test":SimpleNamespace(call=transport)}):
             sys.modules.pop("stable_guard",None)
             for state,expected in [(None,"CLEAR_REHEARSAL_ONLY"),
-                    (dict(phase="pending",before=2),"BLOCKED"),
-                    (dict(phase="confirmed",before=2),"BLOCKED")]:
+                    (dict(phase="pending",before=0),"BLOCKED"),
+                    (dict(phase="confirmed",before=0),"BLOCKED")]:
                 transport.return_value={"state":state}
                 out=self.exercise([row],[evidence(row)],args=["--cloud-readonly"])
                 self.assertIn(expected,out)
@@ -97,7 +96,7 @@ class TestReadOnly(unittest.TestCase):
         self.assertEqual(transport.call_count,4)
         for action in transport.call_args_list:
             self.assertEqual(action.args[0],"/status")
-            self.assertEqual(action.args[1]["before"],2)
+            self.assertEqual(action.args[1]["before"],0)
         self.probe.assert_not_called()
 
     def test_changed_personal_history_stops_before_probe(self):
@@ -152,10 +151,11 @@ class TestReadOnly(unittest.TestCase):
         self.assertIsNone(check())
 
     def test_confirm_one_session_only(self):
-        a,b=vacancy("2026-12-25"),vacancy("2026-12-26")
+        a,b,c=map(vacancy,("2026-12-25","2026-12-26","2026-12-27"))
         self.history.return_value=({(a["date"],a["venue"],a["time"]):3},[])
-        out=self.exercise([a,b],[evidence(a),evidence(b)])
-        self.probe.assert_called_once_with(a["date"],a["venue"],a["time"])
+        out=self.exercise([a,b,c],[evidence(a),evidence(b),evidence(c)])
+        self.assertIn("已有3面，达到上限",out)
+        self.probe.assert_called_once_with(b["date"],b["venue"],b["time"])
         self.assertNotIn("使用料",out)
         self.assertNotIn("円",out)
         self.assertIn("模拟总新增：1面",out)
@@ -168,7 +168,7 @@ class TestReadOnly(unittest.TestCase):
                                                     booking_authorized=False,total_yen=price)
             out=self.exercise([row],[evidence(row)])
             self.assertIn("模拟总新增：1面",out)
-            self.assertIn("最多可补1面",out)
+            self.assertIn("最多可约1面",out)
             self.assertNotIn("円",out)
 
     def test_two_days_ahead_evidence_only(self):

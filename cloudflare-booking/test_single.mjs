@@ -71,10 +71,10 @@ assert.equal((await call(117,{...slot,start:1260,end:1320},"status",closed)).ret
 console.log("PASS cancellation hold, stale evidence, scope, repeat safety and reviewed retirement");
 
 const automatic={...closed,AUTO_ENABLED:"YES"};
-const autoRequest=(path,config=automatic,token=env.SINGLE_TOKEN)=>worker.fetch(
+const autoRequest=(path,config=automatic,token=env.SINGLE_TOKEN,extra={})=>worker.fetch(
  new Request("https://example.invalid/single/"+path,{method:"POST",
  headers:{Authorization:"Bearer "+token,"X-Booking-Mode":"scheduled"},
- body:JSON.stringify({...base,start:360,end:540,captured:Date.now(),op:"a".repeat(32)})}),config);
+ body:JSON.stringify({...base,start:360,end:540,captured:Date.now(),op:"a".repeat(32),before:0,...extra})}),config);
 assert.equal((await autoRequest("begin",closed)).status,403);
 assert.equal((await autoRequest("begin",automatic,env.GUARD_TOKEN)).status,403);
 assert.equal((await req(121,{},"begin",automatic)).status,403);
@@ -82,3 +82,15 @@ assert.equal((await (await autoRequest("check")).json()).enabled,true);
 assert.equal((await (await autoRequest("begin")).json()).accepted,true);
 assert.equal((await (await autoRequest("begin")).json()).accepted,false);
 console.log("PASS scheduled mode, manual isolation and duplicate rejection");
+
+for (const before of [1,2,3]) {
+ const result=await autoRequest("begin",automatic,env.SINGLE_TOKEN,
+  {before,op:"b".repeat(32),start:60,end:120});
+ assert.equal((await result.json()).reason,"SLOT_OCCUPIED");
+}
+const auto=async (path,extra)=>(await autoRequest(path,automatic,env.SINGLE_TOKEN,extra)).json();
+assert.equal((await auto("verify",{ack:true,observed:1})).phase,"confirmed");
+assert.equal((await auto("begin",{op:"c".repeat(32),before:1})).accepted,false);
+assert.equal((await auto("begin",{op:"d".repeat(32),sh:"8888"})).accepted,false);
+assert.equal((await auto("begin",{op:"e".repeat(32),start:60,end:120})).accepted,true);
+console.log("PASS scheduled zero baseline, no top-up, other venue blocked, independent time allowed");

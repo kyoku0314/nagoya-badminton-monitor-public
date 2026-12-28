@@ -361,7 +361,10 @@ class HistoryTests(unittest.TestCase):
             with open("coverage/venues.csv",encoding="utf-8-sig") as f:
                 venues = list(csv.DictReader(f))
                 self.assertEqual(len(venues),len(desktop.TARGETS))
-                self.assertTrue(all(v["近24小时电脑实测率"]=="0.0%" for v in venues))
+                for v in venues:
+                    closed = v["场馆"]=="緑SC第1競技場"
+                    self.assertEqual(v["近24小时电脑实测率"],"休馆" if closed else "0.0%")
+                    self.assertEqual(v["目标时段"],"0" if closed else "1")
             self.assertIn(A,Path("coverage/changes.csv").read_text())
             with patch.dict(os.environ,{"GITHUB_RUN_ATTEMPT":"2"}), self.assertRaises(ValueError):
                 cov.main()

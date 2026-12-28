@@ -13,7 +13,8 @@ from pathlib import Path
 
 from monitor_desktop import (TARGETS, SHOWA, RECHECK_AGE, current_probe, norm, relevant_slots,
                              monitored_slot, recent_measurement, _observations, _valid_cell)
-from site_calendar import JST, is_holiday
+from site_calendar import JST, is_holiday, venue_closed
+from monitor_recovery import comparison_label
 
 WEEK = 7 * 86400
 REPORT = Path("coverage")
@@ -132,9 +133,11 @@ def matrix(health, evidence, probes, cache, targets=TARGETS):
                 old = historical.get(d,{}).get(slot,{})
                 # Keep the prior measurement in separate columns. It can never
                 # set the current classification or supply a current count.
-                output.append(dict(day=d,area=area,venue=venue,slot=slot,mobile=mobile,
+                closed=venue_closed(venue,day) and mobile not in ("listed","pending_removal") and desk!="AVAILABLE"
+                output.append(dict(day=d,area=area,venue=venue,slot=slot,mobile=mobile,closed=closed,
                     mobile_at=evidence.get(d,{}).get("at"),desktop=desk,desktop_at=checked,
-                    count=count,state=classify(mobile,desk),direct=mobile=="listed" or desk in ("AVAILABLE","NO_VACANCY"),
+                    count=count,state="未开放" if closed else classify(mobile,desk),
+                    direct=not closed and (mobile=="listed" or desk in ("AVAILABLE","NO_VACANCY")),
                     prior=old.get("status",""),prior_at=old.get("at")))
     return output
 
@@ -278,6 +281,9 @@ def venue_coverage(rows,health):
     measured = ("AVAILABLE","NO_VACANCY")
     for row in rows:
         stats = totals[row["area"],row["venue"]]
+        if row.get("closed"):
+            stats["closed"]+=1
+            continue
         stats["slots"] += 1
         stats["listed"] += row["mobile"]=="listed"
         stats["current"] += row["desktop"] in measured
@@ -299,20 +305,24 @@ def venue_coverage(rows,health):
     return dict(totals)
 
 
+def rate(value,total):
+    return f"{value/total:.1%}" if total else "休馆"
+
+
 def export(rows,events,venues):
     csv_file(REPORT/"slots.csv",["场次日期","星期","祝日","区域","场馆","时段","本轮状态","手机全区",
-            "手机查询时间 JST","电脑日历","电脑查询时间 JST","本轮电脑面数","此前电脑标记","此前观察时间 JST"],
+            "手机查询时间 JST","电脑日历","电脑查询时间 JST","本轮电脑面数","此前电脑标记","此前观察时间 JST","公告休馆"],
         ((r["day"],"一二三四五六日"[date.fromisoformat(r["day"]).weekday()],
           "祝" if is_holiday(date.fromisoformat(r["day"])) else "",r["area"],r["venue"],r["slot"],r["state"],
           MOBILE[r["mobile"]],stamp_text(r["mobile_at"]),DESK[r["desktop"]],stamp_text(r["desktop_at"]),
-          r["count"],DESK.get(r["prior"],"") if r["prior"] else "",stamp_text(r["prior_at"])) for r in rows))
+          r["count"],DESK.get(r["prior"],"") if r["prior"] else "",stamp_text(r["prior_at"]),"是" if r.get("closed") else "") for r in rows))
     csv_file(REPORT/"changes.csv",["观察时间 JST","运行或提交","尝试","事件","场次日期","区域","场馆","时段","证据"],
              ((stamp_text(t),*rest) for t,*rest in events))
     csv_file(REPORT/"venues.csv",["区域","场馆","目标时段","本轮手机列出","本轮电脑实测","本轮电脑实测率",
               "近24小时电脑实测","近24小时电脑实测率","最近实测 JST","双端差异待复核","已满30分钟",
               "手机列出且近24小时无电脑面数"],
-             ((area,name,v["slots"],v["listed"],v["current"],f"{v['current']/v['slots']:.1%}",
-               v["recent"],f"{v['recent']/v['slots']:.1%}",stamp_text(v["last"]),v["queued"],v["overdue"],
+             ((area,name,v["slots"],v["listed"],v["current"],rate(v['current'],v['slots']),
+               v["recent"],rate(v['recent'],v['slots']),stamp_text(v["last"]),v["queued"],v["overdue"],
                v["unmeasured_listings"])
               for (area,name),v in sorted(venues.items())))
 
@@ -356,6 +366,8 @@ def build_report(health, rows, events, runs, first, desktop_totals=None, venues=
     stamp=health["timestamp"]
     if venues is None:
         venues = venue_coverage(rows,health)
+    eligible_slots = sum(v["slots"] for v in venues.values())
+    closed_count = len(rows)-eligible_slots
     current_slots = sum(v["current"] for v in venues.values())
     recent_slots = sum(v["recent"] for v in venues.values())
     recent_venues = sum(v["recent"]>0 for v in venues.values())
@@ -388,8 +400,8 @@ def build_report(health, rows, events, runs, first, desktop_totals=None, venues=
         f"共 **{len(by_venue)} 馆，{len(rows)} 个未结束的场馆时段**。"
         f"本轮 {direct} 个有逐馆空场记录或明确零面。"
         f"消失待复核 {pending} 个，两端差异复查队列 {queue} 项，其中已满 30 分钟 {overdue} 项。","",
-        f"电脑版本轮实测 **{current_slots}/{len(rows)}** 个时段。近 24 小时按场馆、日期和时段去重，"
-        f"有 **{recent_venues}/{len(venues)}** 馆、**{recent_slots}/{len(rows)}** 个时段有明确面数。","",
+        f"电脑版本轮实测 **{current_slots}/{eligible_slots}** 个时段。近 24 小时按场馆、日期和时段去重，"
+        f"有 **{recent_venues}/{len(venues)}** 馆、**{recent_slots}/{eligible_slots}** 个时段有明确面数。","",
         " · ".join(f"{k} {states[k]}" for k in CODES),"",
         "全区未列出和合并提示都归到待复核。只有本轮电脑日历明确显示 0 面才记为零。"
         "历史记录只供对照，不参与本轮判定。","",
@@ -411,6 +423,11 @@ def build_report(health, rows, events, runs, first, desktop_totals=None, venues=
               f"连接或页面异常 {health.get('transport_failed',0)} 天 · 未执行 {len(health.get('deferred_dates',[]))} 天 · "
               f"待补查 {len(health.get('retry_dates',[]))} 天 · 冷却等待 {health.get('recovery_wait_seconds',0)} 秒")
         summary[4:4]=[line+(f"（{stop}）" if stop else ""),""]
+    if closed_count:
+        summary += [f"官方临时休馆 {closed_count} 个时段，标为未开放，已从电脑实测率分母排除。",""]
+    if health.get("gap_streaks"):
+        summary += ["待补查日期和连续缺口轮数 "+"、".join(
+            f"{day} × {n}" for day,n in sorted(health["gap_streaks"].items())),""]
     if unseen:
         names = "、".join(md(name) for _,name in unseen)
         summary += [f"本轮手机列出空场、近 24 小时电脑尚无明确面数的场馆有 {names}。优先补查，仍遵守冷却。",""]
@@ -447,8 +464,9 @@ def build_report(health, rows, events, runs, first, desktop_totals=None, venues=
         for v in sorted(comparisons,key=lambda r:r["at"]):
             age = int(stamp-v["at"])
             flag = " · 优先" if age>=RECHECK_AGE else ""
+            flag += comparison_label(v,health.get("comparison_history",[]),local(stamp))
             details.append(f"|{v['date']}|{v['time']}|{md(v['venue'])}|{stamp_text(v['at'])}|{age//60} 分钟{flag}|")
-        details += ["","差异记录只保留复查位置和首次发现时间。最新空场见本轮结果。",""]
+        details += ["","差异次数只统计两端同轮比对。历史面数仅供复核。",""]
     positives=sorted((r for r in rows if r["state"]=="有空场" or cell_code(r)=="!"),
                      key=lambda r:(r["day"],r["slot"],r["area"],r["venue"]))
     if positives:
@@ -464,15 +482,15 @@ def build_report(health, rows, events, runs, first, desktop_totals=None, venues=
         details+=["本轮没有直接观察到的空场。如有未查完的日期或复查项，请参考下表。",""]
     order=sorted(by_venue,key=lambda k:(k[1] not in SHOWA,k))
     details+=["### 各馆电脑版实测率","",
-              "分母为未结束的计划时段，含官网另列的时段。实测只计明确面数（含 0 面），每个时段取最新观察。"
+              "分母为未结束的计划时段，含官网另列的时段，排除公告休馆。实测只计明确面数（含 0 面），每个时段取最新观察。"
               "未开放、横线和连接失败不计作实测。近 24 小时含本轮，历史面数仅供核对。","",
               "|区域|场馆|目标时段|手机列出|本轮实测|近 24 小时实测|差异待复核|已满 30 分钟|",
               "|---|---|---:|---:|---:|---:|---:|---:|"]
     for area,venue in order:
         v=venues[area,venue]
         details.append(f"|{md(area)}|{md(venue)}|{v['slots']}|{v['listed']}|"
-                       f"{v['current']} ({v['current']/v['slots']:.1%})|"
-                       f"{v['recent']} ({v['recent']/v['slots']:.1%})|{v['queued']}|{v['overdue']}|")
+                       f"{v['current']} ({rate(v['current'],v['slots'])})|"
+                       f"{v['recent']} ({rate(v['recent'],v['slots'])})|{v['queued']}|{v['overdue']}|")
     details+=["","### 本轮场馆明细","","|区域|场馆|有空场|明确零面|全区未列出¹|合并提示¹|其余待复核|查询失败|未开放或范围外|",
               "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
     for area,venue in order:
@@ -498,7 +516,7 @@ def build_report(health, rows, events, runs, first, desktop_totals=None, venues=
     metrics=dict(planned=health["planned"],confirmed=health["confirmed"],venues=len(by_venue),
                  scan_status=health.get("scan_status"),scan_interval_seconds=health.get("scan_interval_seconds"),
                  retry_dates=health.get("retry_dates",[]),recovery_wait_seconds=health.get("recovery_wait_seconds"),
-                 slots=len(rows),direct=direct,states=dict(states),queued=queue,pending_removals=pending,
+                 slots=len(rows),closed_slots=closed_count,eligible_slots=eligible_slots,direct=direct,states=dict(states),queued=queue,pending_removals=pending,
                  unmapped_venues=len(unmapped),comparison_overdue=overdue,
                  desktop_slots_current=current_slots,desktop_slots_24h=recent_slots,desktop_venues_24h=recent_venues,
                  unmeasured_listings=gaps,listed_venues_without_measurement=len(unseen),

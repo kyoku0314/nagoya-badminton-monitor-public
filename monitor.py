@@ -7,6 +7,8 @@ import json
 from math import ceil
 from site_calendar import coverage_plan, coverage_stats, monthly_run_stats, query_days, query_end, year_end_closed
 import browser_fallback
+from monitor_recovery import (comparison_history, comparison_label, urgent_dates, streaks,
+                              notice_due, acknowledge_notice)
 from browser_fallback import BrowserSession
 from monitor_delivery import RoundUpdates, send_discord
 
@@ -439,7 +441,8 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
                           now, available_end, elapsed, excluded_count,
                           unavailable_month_count, discord_user_id="", *,
                           gaps=None, interval=None, compound_dates=(), pending_removals=None,
-                          desktop_zero_removals=(), start_interval=None, followups=()):
+                          desktop_zero_removals=(), start_interval=None, followups=(),
+                          comparisons=(), gap_streaks=None, overdue_gaps=()):
     """Compact, month-exclusive Discord messages. No historical vacancy is
     promoted to a current result, and desktop evidence stays supplemental."""
     from monitor_desktop import TARGETS, RECHECK_AGE, monitored_slot, norm, _valid_cell
@@ -490,6 +493,9 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         overall += f"\n⚠️ 双端差异待复核 {len(followups)} 条"
         if overdue:
             overall += f"｜已满 30 分钟 {overdue} 条"
+    repeat = sum(n>=2 for n in (gap_streaks or {}).values())
+    if repeat or overdue_gaps:
+        overall += f"\n⏱ 连续未确认 {repeat} 天｜距上次确认满 30 分钟 {len(overdue_gaps)} 天"
     if start_interval is not None and start_interval >= 1200:
         overall += f"\n⚠️ 两轮扫描启动相隔 {start_interval//60}分{start_interval%60:02d}秒"
     if unavailable_month_count:
@@ -589,7 +595,7 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
             minutes = int((now.timestamp()-v["at"])//60)
             label = "🔶 优先复核" if now.timestamp()-v["at"]>=RECHECK_AGE else "🔎 待复核"
             description += (f"\n{label} · {v['date'][5:]} {hours_label(v['time'])} {v['venue']}"
-                            f" · 双端差异已等待 {minutes} 分钟")
+                            f" · 双端差异已等待 {minutes} 分钟"+comparison_label(v, comparisons, now))
         for v in sorted(pending_removals.values(), key=lambda r: (r["date"],r["time"],r["venue"])):
             if v["date"][:7] == month:
                 blocks.append(f"🔎 消失待复核 · {v['date'][5:]} {hours_label(v['time'])} · {venue(v)}")
@@ -623,7 +629,7 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         combined["content"] += "\n完整分月空场见本消息附件。"
     combined["embeds"] = [{"title":"名古屋羽毛球空场｜全部月份","description":description,
                            "color":0xE74C3C if status == "CRITICAL" else 0xE6A23C if status == "PARTIAL" or pending_removals or followups else 0x2ECC71,
-                           "footer":{"text":f"更新 {now:%m/%d %H:%M} JST · ⭐️重点区域 · 仅监控"}}]
+                           "footer":{"text":f"更新 {now:%m/%d %H:%M} JST · ⭐️重点区域 · 空场报告"}}]
     combined["embeds"][0]["footer"]["text"] += f" · 查询 {total['attempted']}/{total['planned']}天 · 确认 {total['confirmed']}天 · 待确认 {max(0,total['planned']-total['confirmed'])}天 · {elapsed//60}分{elapsed%60:02d}秒"
     footer = combined["embeds"][0]["footer"]
     if start_interval is not None:
@@ -649,9 +655,10 @@ def main(*, snapshot_only=False):
         return time.monotonic() + seconds < deadline
     if year_end_closed(now.date()):
         print("Scheduled year-end closure (JST); skipping official site.")
-        if not snapshot_only and 8 <= now.hour < 24 and os.environ.get("DISCORD_WEBHOOK_URL"):
+        if not snapshot_only and 8 <= now.hour < 24 and os.environ.get("DISCORD_WEBHOOK_URL") and notice_due(now):
             if not send_discord("🏸 官网年末年初休止（12/29–1/3），本轮跳过查询。", "scheduled closure"):
                 raise RuntimeError("Discord closure report delivery failed")
+            acknowledge_notice(now)
         return
     if not (8 <= now.hour < 24):
         print("Outside monitoring hours (JST).")
@@ -1077,12 +1084,27 @@ def main(*, snapshot_only=False):
     scan_order = ([group[0] for group in groups] + [group[1] for group in groups if len(group)==2]) if pair_enabled else list(dates)
     # A missing follower must not return to the back of the queue if its
     # paired result is partial again. Query both independently this round.
+    planned_keys = {d.isoformat() for d in dates}
+    repeated, aging = urgent_dates(health, successes, planned_keys, now)
+    priority.update(repeated)
     urgent = {d for d in dates if d.isoformat() in priority}
     pair_map = {a:b for a,b in pair_map.items() if a not in urgent and b not in urgent}
     overdue_days = {v["date"] for v in followups if now.timestamp()-v["at"] >= RECHECK_AGE}
-    scan_order.sort(key=lambda d: (d != now.date(), d.isoformat() not in overdue_days,
-                                  d.isoformat() not in deferred_first, d not in urgent,
-                                  successes.get(d.isoformat(), 0) if d in urgent else 0))
+    # Move an aging pair together, without losing its second day to a redundant single.
+    leads = {b:a for a,b in pair_map.items()}
+    def order(day):
+        d=leads.get(day,day)
+        keys=[d.isoformat()]
+        if d in pair_map:
+            keys.append(pair_map[d].isoformat())
+        key=d.isoformat()
+        age_priority=any(k in aging for k in keys)
+        stamp=min(successes.get(k,0) for k in keys)
+        return (day != now.date(),key not in overdue_days,key not in repeated,
+                key not in deferred_first,d not in urgent,not age_priority,
+                stamp if d in urgent or age_priority else 0,day in leads)
+    scan_order.sort(key=order)
+    print("PRIORITY_RECOVERY",len(repeated),"repeated",len(aging),"aging",flush=True)
     print("FAILED_DATE_PRIORITY", sorted(d.isoformat() for d in urgent), flush=True)
     deferred_pair_singles = []
     deferred_pair_pause = set()
@@ -1100,7 +1122,7 @@ def main(*, snapshot_only=False):
     rotate_early = recent and health.get("scan_status") == "HEALTHY"
     early_attempt = False
     early_reason = None
-    planned_days = {d.isoformat() for d in dates}
+    planned_days = planned_keys
     def desktop_priorities(missing_rows):
         def mapped(row):
             return TARGETS.get(norm(row["venue"])) == norm(row["area"])
@@ -1381,7 +1403,7 @@ def main(*, snapshot_only=False):
     # repeating the identical request immediately cannot prove an empty date.
     def retry_order(d):
         k = d.isoformat()
-        return (k in attempted, d not in urgent, successes.get(k, 0), d)
+        return (k in attempted,k not in repeated,k not in aging,d not in urgent,successes.get(k,0),d)
 
     unresolved = sorted((d for d in dates if d.isoformat() not in responded), key=retry_order)
     retried = 0
@@ -1593,6 +1615,8 @@ def main(*, snapshot_only=False):
         elif check != "checked":
             pending_removals[key] = row
     followups = comparison_queue(followups, offered_days, finished, all_conflicts, agreed)
+    comparisons = comparison_history(health.get("comparison_history",[]),followups,
+                                     all_conflicts,calendars,finished)
     overdue = sum(finished.timestamp()-v["at"]>=RECHECK_AGE for v in followups)
     print("DESKTOP_RECHECK_QUEUE",len(followups),"overdue",overdue,flush=True)
     pending_days = sorted({v["date"] for v in pending_removals.values()})
@@ -1687,6 +1711,9 @@ def main(*, snapshot_only=False):
     start_interval = scan_interval(health, now)
     status = scan_status(checked, horizon, unavailable_month_count)
     retry_dates = sorted(set(gaps) - outside_range)
+    gap_streaks = streaks(health,retry_dates)
+    overdue_gaps = [d for d in retry_dates if d in successes and timestamp-successes[d]>=1800]
+    print("GAP_RECOVERY",json.dumps(gap_streaks),"overdue",overdue_gaps,flush=True)
     if gaps or unavailable_month_count:
         print(f"::warning::Confirmed {checked}/{horizon} offered days; "
               f"missing month options for {unavailable_month_count} days; gaps {json.dumps(gaps,ensure_ascii=False)}",
@@ -1708,7 +1735,8 @@ def main(*, snapshot_only=False):
             "report_sent": False,
         }
         health_report = {
-            "slot_audit": audit, "comparison_queue": followups,
+            "slot_audit": audit, "comparison_queue": followups, "comparison_history": comparisons,
+            "gap_streaks": gap_streaks, "overdue_gaps": overdue_gaps,
             "desktop_service": probe_summary(desktop_info),
             "desktop_early_attempt": early_attempt,
             "desktop_early_reason": early_reason, "comparison_overdue": overdue,
@@ -1758,11 +1786,17 @@ def main(*, snapshot_only=False):
         dt.datetime.now(JST),query_end(now),elapsed,excluded_count,
         unavailable_month_count,discord_user_id, gaps=gaps, interval=interval,
         compound_dates=compound_dates, pending_removals=pending_removals,
-        desktop_zero_removals=desktop_zero_removals, start_interval=start_interval, followups=followups)
+        desktop_zero_removals=desktop_zero_removals, start_interval=start_interval, followups=followups,
+        comparisons=comparisons, gap_streaks=gap_streaks, overdue_gaps=overdue_gaps)
+    reopening = bool(reports and webhook and checked>0 and notice_due(now))
+    if reopening:
+        reports[0]["content"]="🏸 年末年初休站结束，已恢复全范围监控。\n"+reports[0]["content"]
     report_sent = bool(reports)
     for report in reports:
         if not (updates.finish(report) if updates else send_discord(report, "monthly monitoring report")):
             report_sent = False
+    if reopening and report_sent:
+        acknowledge_notice(now)
     audit["report_sent"] = bool(webhook and report_sent)
     audit["first_alert_ack_ms"] = updates.first_ack_ms if updates else None
     health_report["scan_status"] = scan_status(checked, horizon, unavailable_month_count, audit["report_sent"])
@@ -1780,14 +1814,14 @@ def main(*, snapshot_only=False):
         previous = {k:v for k,v in previous.items() if v.get("date", "") >= cutoff}
         STATE.write_text(json.dumps(previous, ensure_ascii=False, indent=2) + "\n")
         Path("snapshot_ready_run.json").write_text("true\n")
-    print(f"Date coverage: {checked}/{horizon} checked, {failed} failed; new matching slots: {len(new)}; booking disabled", flush=True)
+    print(f"Date coverage: {checked}/{horizon} checked, {failed} failed; new matching slots: {len(new)}; read-only scan", flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
             out.write(f"## Read-only monitoring coverage\n"
                       f"- Full-range dates: {now.date()} through {available_end}\n- Planned dates: {horizon}\n- Attempted: {len(attempted)}\n- Official responses: {len(responded)}\n"
                       f"- Confirmed results: {checked}\n- Ambiguous dates: {len(ambiguous)}\n"
                       f"- Connection/page failures: {transport_failed}\n- Deferred: {deferred}\n"
-                      f"- New matching slots: {len(new)}\n- Booking: disabled\n")
+                      f"- New matching slots: {len(new)}\n- 自动预约状态见独立预约步骤\n")
             out.write("- Monthly coverage: "+json.dumps(monthly,sort_keys=True)+"\n")
             out.write("- Deferred dates: "+", ".join(deferred_dates)+"\n")
             out.write("- Dates to retry: "+", ".join(retry_dates)+"\n")

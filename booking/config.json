@@ -16,7 +16,7 @@
   "allow_multiple_same_day": true,
   "allow_overlaps": false,
   "max_bookings_per_run": 4,
-  "max_courts_per_session": 4,
+  "max_courts_per_session": 1,
   "same_venue_only": true,
   "require_verified_official_limit": false,
   "require_verified_existing_reservations": true,

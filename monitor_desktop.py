@@ -3,7 +3,7 @@ import datetime as dt
 from contextlib import nullcontext
 from email.utils import parsedate_to_datetime
 from math import ceil
-from site_calendar import JST, all_day_monitor, is_holiday
+from site_calendar import JST, all_day_monitor, is_holiday, venue_closed
 import json
 import os
 import re
@@ -50,6 +50,8 @@ TARGETS = {
     "天白SC第2競技場": "天白区",
     # Public sps04002 result for Jan 6, 18–21, in run 50783341663.
     "稲永SC第1競技場": "港区",
+    # Observed in mobile run 52284215278. Resolve numeric IDs from the live menu.
+    "稲永SC第2競技場": "港区",
 }
 # Extend coverage using historical names only; live menu still validates IDs.
 def extend_targets():
@@ -375,6 +377,15 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False,
             if cell.get("status")=="AVAILABLE" and not linked_pair(cell):
                 missing_link.add(scope[day])
         for start,window,usable,window_days in windows:
+            # The mobile date sweep is unchanged. A mixed window can still
+            # validate its open days. A closed target never earns priority.
+            if venue_closed(venue,start):
+                continue
+            window=[d for d in window if not venue_closed(venue,d)]
+            if not window:
+                continue
+            usable=[d for d in usable if not venue_closed(venue,d)]
+            window_days={d.isoformat() for d in usable}
             score=0
             gap_count=0
             gaps=set()
@@ -667,7 +678,8 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=Non
             break
         # Cache all verified cells returned within the actual policy-approved 14-day
         # window, not just the subset that happened to be ambiguous this run.
-        full_window={d for d in allowed if _date_key(d) and start<=dt.date.fromisoformat(d)<start+dt.timedelta(days=14)}
+        full_window={d for d in allowed if _date_key(d) and start<=dt.date.fromisoformat(d)<start+dt.timedelta(days=14)
+                     and not venue_closed(venue,dt.date.fromisoformat(d))}
         prior = state.get(venue,{})
         failures = venue_failures(prior)
         info = {"at":now,"start":start.isoformat(),"state":"QUERY_FAILED","dates":{},

@@ -77,16 +77,21 @@ def select_date_number(page, field, number):
         raise ValueError("Selected date mismatch")
     print(f"Date selector {field}: verified {number}", flush=True)
 
-def record_badminton(cells,today,counts,blocked):
-    """Paid bookings occupy courts, but must never be topped up."""
+def record_reservation(cells,today,counts,blocked,*,badminton):
+    """Represent other sports as blocked intervals, never as badminton courts."""
     if len(cells) != 11 or any(not isinstance(c, str) for c in cells):
         raise HistoryReadError("INVALID_RESERVATION_ROW")
     cells = [norm(c) for c in cells]
-    m = re.fullmatch(r"(\d+)月(\d+)日", cells[3].replace(" ", ""))
-    t = re.fullmatch(r"(\d{2}):(\d{2})-(\d{2}):(\d{2})", cells[4].replace(" ", ""))
-    if not m or not t or not re.fullmatch(r"[0-9]+", cells[5]) or int(cells[5])<=0 or not cells[1]:
+    m = re.fullmatch(r"(\d+)月(\d+)日", "".join(cells[3].split()))
+    # Confirmed sp06002 formats, read-only run 51459932651. Capture the
+    # numeric interval alone. Unknown suffixes and extra intervals fail closed.
+    t = re.fullmatch(r"([0-9]{2}):([0-9]{2})-([0-9]{2}):([0-9]{2})"
+                     r"(?:\((?:午前|午後[12AB]?|夜間)\))?", "".join(cells[4].split()))
+    if not m or not t or not cells[1] or not cells[2]:
         raise HistoryReadError("INVALID_RESERVATION_ROW")
-    if cells[8] not in {"予約状態","使用料支払済"}:
+    if badminton and (not re.fullmatch(r"[0-9]+", cells[5]) or int(cells[5])<=0):
+        raise HistoryReadError("INVALID_RESERVATION_ROW")
+    if badminton and cells[8] not in {"予約状態","使用料支払済"}:
         raise HistoryReadError("UNKNOWN_RESERVATION_STATUS")
     h, minute, end_h, end_minute = map(int, t.groups())
     if not (0 <= h < 24 and 0 <= end_h <= 24 and 0 <= minute < 60 and 0 <= end_minute < 60 and 0 <= h*60+minute < end_h*60+end_minute <= 1440):
@@ -96,10 +101,15 @@ def record_badminton(cells,today,counts,blocked):
         d = date(today.year + ((month,day)<(today.month,today.day)),month,day)
     except ValueError:
         raise HistoryReadError("INVALID_RESERVATION_DATE") from None
-    key = (d.isoformat(), cells[1], t.group())
-    counts[key] += int(cells[5])
-    if cells[8]=="使用料支払済" or "取消" not in cells[9]:
+    key = (d.isoformat(), cells[1], f"{h:02}:{minute:02}-{end_h:02}:{end_minute:02}")
+    if badminton:
+        counts[key] += int(cells[5])
+    if not badminton or cells[8]=="使用料支払済" or "取消" not in cells[9]:
         blocked.add(key)
+
+
+def record_badminton(cells,today,counts,blocked):
+    record_reservation(cells,today,counts,blocked,badminton=True)
 
 
 def preflight_history(reader=None):
@@ -170,6 +180,8 @@ def read_history(*, include_eligibility=False, playwright=None, identity_rows=No
                     raise HistoryReadError("PAGINATION_SEQUENCE_INCOMPLETE")
                 seen.add(number)
                 if cells[2] != "バドミントン":
+                    if include_eligibility:
+                        record_reservation(cells,today,counts,blocked,badminton=False)
                     continue
                 record_badminton(cells,today,counts,blocked)
             if not found:
