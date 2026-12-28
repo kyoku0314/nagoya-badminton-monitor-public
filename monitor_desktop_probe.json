@@ -7984,28 +7984,6 @@
   "昭和SC第1競技場": {
     "at": 1798443753,
     "calendar": {
-      "2026-12-26": {
-        "09:00-12:00": {
-          "at": 1798272969,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1798272969,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1798272969,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1798272969,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
       "2026-12-27": {
         "09:00-12:00": {
           "at": 1798327868,
@@ -13703,7 +13681,7 @@
     "state": "EVIDENCE"
   },
   "緑SC第1競技場": {
-    "at": 1798441884,
+    "at": 1798446074,
     "calendar": {
       "2026-12-27": {
         "09:00-12:00": {
@@ -13905,308 +13883,308 @@
       },
       "2027-01-11": {
         "09:00-12:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-12": {
         "09:00-12:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-13": {
         "09:00-12:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-14": {
         "09:00-12:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-15": {
         "09:00-12:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-16": {
         "09:00-12:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-17": {
         "09:00-12:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798441884,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-18": {
         "09:00-12:00": {
-          "at": 1798430772,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798430772,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798430772,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798430772,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-19": {
         "09:00-12:00": {
-          "at": 1798430772,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798430772,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798430772,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798430772,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-20": {
         "09:00-12:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-21": {
         "09:00-12:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-22": {
         "09:00-12:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-23": {
         "09:00-12:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
       },
       "2027-01-24": {
         "09:00-12:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "12:00-15:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "15:00-18:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         },
         "18:00-21:00": {
-          "at": 1798421476,
+          "at": 1798446074,
           "count": null,
           "status": "UNAVAILABLE_MARK"
         }
@@ -14984,10 +14962,15 @@
     },
     "diagnostic": {
       "cells": 56,
-      "elapsed_ms": 1739,
+      "elapsed_ms": 15626,
       "entry_attempts": [
         {
-          "elapsed_ms": 749,
+          "elapsed_ms": 10002,
+          "timeout": true,
+          "wait_seconds": 4
+        },
+        {
+          "elapsed_ms": 933,
           "http": 200
         }
       ],
@@ -14995,7 +14978,7 @@
       "stage": "complete"
     },
     "failures": 0,
-    "start": "2027-01-04",
+    "start": "2027-01-11",
     "state": "EVIDENCE"
   },
   "露橋SC競技場": {
