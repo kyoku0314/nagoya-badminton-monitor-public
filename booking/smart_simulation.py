@@ -92,8 +92,9 @@ def target_counter(target, baseline, restrictions=()):
     key=canonical(target)
     day,name,slot=key
     blocked=frozenset(map(canonical,restrictions))
-    if any(d==day for d,_,_ in blocked):
-        raise ValueError("RESTRICTED_DATE")
+    if key in blocked or conflict(day+" "+slot, name,
+            {(d+" "+s,v):1 for d,v,s in blocked}):
+        raise ValueError("RESTRICTED_SLOT")
 
     def normalized(rows):
         out={}
@@ -118,7 +119,7 @@ def target_counter(target, baseline, restrictions=()):
     return count
 
 
-def topup_controller(read_history, query_free, submit_one, notify, lock, official_limit, *, remote=None):
+def topup_controller(read_history, query_free, submit_one, notify, lock, official_limit, *, remote=None, on_error=None):
     """Dependency-injected controller; only fake adapters are wired in tests."""
     if not lock.acquire(blocking=False):
         notify("STOP_BUSY")
@@ -154,7 +155,8 @@ def topup_controller(read_history, query_free, submit_one, notify, lock, officia
             # but never clear a pending lock or retry an uncertain result.
             try:
                 outcome = submit_one()
-            except (Exception, SystemExit):
+            except (Exception, SystemExit) as exc:
+                if on_error: on_error(exc)
                 outcome = "UNKNOWN"
             fresh = count()
             if outcome != "SUCCESS":
@@ -167,7 +169,8 @@ def topup_controller(read_history, query_free, submit_one, notify, lock, officia
             n = fresh
         notify(f"DONE_HISTORY_{n}")
         return "DONE"
-    except Exception:
+    except Exception as exc:
+        if on_error: on_error(exc)
         notify("STOP_UNVERIFIED: 禁止重试")
         return "STOP_UNVERIFIED"
     finally:

@@ -81,6 +81,98 @@ class Offline(unittest.TestCase):
             monitor.main(snapshot_only=snapshot)
         return calls
 
+    def test_year_end_notice_requires_receipt_and_survives_fresh_checkout(self):
+        import monitor_recovery as recovery
+        import save_monitor_state as state
+        class Closed(Clock):
+            @classmethod
+            def now(cls,tz=None):
+                return cls(2026,12,29,8,5,tzinfo=JST)
+        with patch.object(monitor.dt,"datetime",Closed),patch.object(monitor,"send_discord") as send:
+            monitor.main(snapshot_only=True)
+            send.assert_not_called()
+            send.return_value=False
+            with self.assertRaises(RuntimeError):
+                monitor.main()
+            self.assertFalse(recovery.PENDING_NOTICE.exists())
+            send.return_value=True
+            monitor.main()
+            state.git("init","--bare","--initial-branch=main","remote")
+            state.git("init","--initial-branch=main",".")
+            state.git("remote","add","origin",str(Path("remote").resolve()))
+            recovery.NOTICE.write_text("{}")
+            state.git("add",str(recovery.NOTICE))
+            state.git("-c","user.name=Test","-c","user.email=test@localhost","commit","-qm","initial")
+            state.git("push","origin","main")
+            Path("seen.json").write_text("unpublished")
+            state.save_notice()
+            state.save_notice()
+            self.assertEqual(state.git("rev-list","--count","origin/main").stdout.strip(),"2")
+            self.assertEqual(Path("seen.json").read_text(),"unpublished")
+            state.git("restore","--source=origin/main","--",str(recovery.NOTICE))
+            monitor.main()
+            self.assertEqual(send.call_count,2)
+            self.assertFalse(recovery.notice_due(datetime(2027,1,3,23,tzinfo=JST)))
+            reopen=datetime(2027,1,4,8,tzinfo=JST)
+            self.assertTrue(recovery.notice_due(reopen))
+            recovery.acknowledge_notice(reopen)
+            recovery.PENDING_NOTICE.replace(recovery.NOTICE)
+            self.assertFalse(recovery.notice_due(reopen))
+
+    def test_repeated_gaps_precede_aging_and_regular_dates(self):
+        import monitor_recovery as recovery
+        t=int(Clock.now(JST).timestamp())
+        d="2026-12-25"
+        health=dict(gap_streaks={d:2},retry_dates=[d])
+        self.assertEqual(recovery.streaks(health,[d,DAY]),{d:3,DAY:1})
+        self.assertEqual(recovery.streaks(health,[]),{})
+        Path("monitor_channel_health.json").write_text(json.dumps(health))
+        Path("monitor_date_success.json").write_text(json.dumps({"2026-12-24":t-1350,DAY:t-86400}))
+        with patch.object(monitor.time,"time",return_value=t):
+            calls=self.scan(lambda _:EMPTY,days=(23,24,25))
+        self.assertEqual([int(day) for day,_,_ in calls[:3]],[25,24,23])
+
+    def test_discrepancy_only_counts_distinct_live_observations(self):
+        import monitor_recovery as recovery
+        now=Clock.now(JST)
+        t=int(now.timestamp())
+        day,venue,slot="2027-01-05","志段味SL競技場","18:00-21:00"
+        queue=[dict(date=day,venue=venue,time=slot,at=t-1200)]
+        conflicts=[(day,slot,venue,2)]
+        history=[]
+        cell=dict(status="AVAILABLE",count=2)
+        for stamp in [t-1200,t-600,t-600,t]:
+            live=dict(at=stamp,venue=venue,dates={day:{slot:cell}})
+            history=recovery.comparison_history(history,queue,conflicts,[live],now)
+        self.assertEqual(history[0]["checks"],3)
+        label=recovery.comparison_label(queue[0],history,now)
+        self.assertIn("3 次",label)
+        self.assertIn("2 面（仅供复核）",label)
+        self.assertEqual(recovery.comparison_history(history,[],[],[],now),[])
+        self.assertEqual(recovery.comparison_history(history,queue,[],[],datetime(2026,12,22,tzinfo=JST)),[])
+        cell.update(status="NO_VACANCY",count=0)
+        self.assertFalse(recovery.comparison_history(history,queue,[],[live],now))
+
+    def test_closures_leave_mobile_dates_and_other_venues_open(self):
+        from site_calendar import venue_closed
+        midori="緑SC第1競技場"
+        chikusa="千種SC第1競技場"
+        naka="中SC第2競技場"
+        start=date(2027,1,4)
+        self.assertTrue(venue_closed(midori,date(2027,3,31)))
+        self.assertFalse(venue_closed(midori,date(2027,4,1)))
+        self.assertTrue(venue_closed(chikusa,date(2027,2,28)))
+        self.assertFalse(venue_closed(chikusa,date(2027,3,1)))
+        self.assertTrue(venue_closed(naka,date(2027,2,5)))
+        self.assertFalse(venue_closed(naka,date(2027,2,11)))
+        self.assertIn("稲永SC第2競技場",desktop.TARGETS)
+        with patch.dict(desktop.TARGETS,{midori:"緑区",chikusa:"千種区"},clear=True):
+            self.assertIsNone(desktop.plan([start.isoformat()],{},{},start,1800000000))
+        with patch.dict(desktop.TARGETS,{naka:"中区"},clear=True):
+            days=["2027-02-05","2027-02-06"]
+            self.assertEqual(desktop.plan(days,{},{},start,1800000000),
+                             (naka,date(2027,2,6),{"2027-02-06"}))
+
     def test_scan_status_and_start_to_start_interval(self):
         self.assertEqual(monitor.scan_status(64,64),"HEALTHY")
         self.assertEqual(monitor.scan_status(64,64,1),"PARTIAL")
@@ -216,7 +308,7 @@ class Offline(unittest.TestCase):
                 git.reset_mock()
                 git.return_value.stdout=json.dumps({**good,**delta})
                 self.assertEqual(state.prepare_queued_scan(),bool(delta))
-                self.assertEqual(any(c.args[0]=="restore" for c in git.call_args_list),bool(delta))
+                self.assertEqual(any(c.args[0]=="restore" and "seen.json" in c.args for c in git.call_args_list),bool(delta))
             os.environ["BOOKING_SHARED_TEST"]="YES"
             git.return_value.stdout=json.dumps(good)
             self.assertTrue(state.prepare_queued_scan())

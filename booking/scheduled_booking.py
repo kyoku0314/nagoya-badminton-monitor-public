@@ -8,7 +8,8 @@ from contextlib import redirect_stdout, redirect_stderr
 from datetime import date,datetime
 from pathlib import Path
 from one_court import Guard,policy,scheduled,transport
-from history import read_history
+from history import read_history,preflight_history
+import booking_trace as trace
 from live_booking import single_booking
 from monitor_delivery import send_discord
 from site_calendar import JST,year_end_closed
@@ -40,54 +41,75 @@ def message(key,n=None):
     weekday="一二三四五六日"[date.fromisoformat(day).weekday()]
     details=f"{day}（周{weekday}） {slot} 日本时间\n{venue} · 羽毛球"
     if n is None:
-        return f"⚠️ 自动预约已停止，请核对「我的预约」\n{details}\n本轮不再提交。"
+        return details
     return f"🏸 自动预约成功｜已核对我的预约\n{details}\n新增 1 面，当前共 {n} 面"
 
 
 def notify(text):
     data={"content":text,"allowed_mentions":{"parse":[]}}
     if not send_discord(data,"booking"):
-        raise RuntimeError("Discord receipt missing")
+        raise RuntimeError("DISCORD_NO_RECEIPT")
 
 
 def book(row,cfg,allowance,deadline):
+    """One candidate, one verified court at most. Never replay an uncertain POST."""
+    trace.start()
+    if allowance <= 0 or time.monotonic() >= deadline:
+        return 0
     key=row["date"],row["venue"],row["time"]
+    trace.mark("EVIDENCE")
     pair=public_pair(row,read_public_rows())
     if not pair:
-        raise ValueError("No unique current mobile evidence")
+        raise ValueError("NO_UNIQUE_EVIDENCE")
+    trace.mark("STATUS")
     guard=Guard(key,pair,transport)
     state=transport("/single/status",dict(guard.base,captured=int(time.time()*1000),before=0))
-    if state.get("phase") in {"SUPPRESSED","CONFLICT","PENDING"}:
+    if state.get("accepted") is not False:
+        raise ValueError("GUARD_STATUS_INVALID")
+    if state.get("phase") in {"SUPPRESSED","CONFLICT","PENDING","CONFIRMED"}:
         return 0
-    if state.get("accepted") is not False or state.get("phase") not in {"EMPTY","CONFIRMED"}:
-        raise ValueError("Unexpected guard state")
-    initial=read_history(include_eligibility=True)
+    if state.get("phase")!="EMPTY":
+        raise ValueError("GUARD_STATUS_INVALID")
+    trace.mark("HISTORY")
+    initial=preflight_history(read_history)
     try:
         count=target_counter(key,*initial)
         n=count(*initial)
     except ValueError as exc:
-        if str(exc) in ("RESTRICTED_DATE","OVERLAPPING_HISTORY"):
+        if str(exc) in ("RESTRICTED_SLOT","OVERLAPPING_HISTORY"):
             return 0
         raise
-    added=0
+    if n or time.monotonic()>=deadline:
+        return 0
+    trace.mark("EVIDENCE")
+    if public_pair(row,read_public_rows())!=pair:
+        raise ValueError("EVIDENCE_CHANGED")
     exact="|".join((*key,*pair))
-    while n<cfg["max_courts_per_session"] and added<allowance and time.monotonic()<deadline:
-        if public_pair(row,read_public_rows())!=pair:
-            raise ValueError("Expired or changed evidence")
-        os.environ.update(AUTHORIZED_SINGLE_TARGET=exact,FIXED_UNIT_TARGET=exact,EXPECTED_BEFORE=str(n))
-        try:
-            status,available=single_booking(real=True,target=(*key,"20","07"),fresh_check=True)
-        finally:
-            for name in ("AUTHORIZED_SINGLE_TARGET","FIXED_UNIT_TARGET","EXPECTED_BEFORE"):
-                os.environ.pop(name,None)
-        if status!="VERIFIED_ONE":
-            raise RuntimeError("Unverified submission")
-        n+=1
-        added+=1
-        notify(message(key,n))
-        if available<=1:
+    os.environ.update(AUTHORIZED_SINGLE_TARGET=exact,FIXED_UNIT_TARGET=exact,EXPECTED_BEFORE="0")
+    trace.mark("SEARCH")
+    try:
+        status,_=single_booking(real=True,target=(*key,"20","07"),fresh_check=True)
+    finally:
+        for name in ("AUTHORIZED_SINGLE_TARGET","FIXED_UNIT_TARGET","EXPECTED_BEFORE"):
+            os.environ.pop(name,None)
+    if status!="VERIFIED_ONE":
+        raise RuntimeError(status)
+    trace.mark("DISCORD")
+    notify(message(key,1))
+    return 1
+
+
+def run_candidates(rows,cfg,deadline):
+    limit=min(4,cfg["max_bookings_per_run"])
+    reserved=set()
+    for row in rows:
+        if len(reserved)>=limit or time.monotonic()>=deadline:
             break
-    return added
+        interval=row["date"],row["time"]
+        if interval in reserved:
+            continue
+        if book(row,cfg,limit-len(reserved),deadline):
+            reserved.add(interval)
 
 
 def main():
@@ -98,26 +120,28 @@ def main():
         return
     if not scheduled(cfg):
         raise SystemExit("Scheduled credentials or event missing")
-    active=None
-    done=0
+    trace.start()
     try:
         if transport("/single/check",{})!={"authenticated":True,"enabled":True}:
-            raise ValueError("Worker not ready")
+            raise ValueError("GUARD_NOT_READY")
+        trace.mark("SCAN")
         rows=select(json.loads(Path("booking_shared_run.json").read_text()),cfg,now)
-        limit=min(4,cfg["max_bookings_per_run"])
-        deadline=time.monotonic()+420
+        # Keep portal output (including personal history) out of public logs.
         with redirect_stdout(io.StringIO()),redirect_stderr(io.StringIO()):
-            for row in rows:
-                if done>=limit or time.monotonic()>=deadline:
-                    break
-                active=row["date"],row["venue"],row["time"]
-                done+=book(row,cfg,limit-done,deadline)
+            run_candidates(rows,cfg,time.monotonic()+420)
         print("AUTO cycle complete")
-    except (Exception,SystemExit):
-        try:
-            notify(message(active) if active else "⚠️ 自动预约检查未通过，本轮停止。请检查任务运行状态。")
-        finally:
-            raise SystemExit("AUTO stopped; check history before any further submission") from None
+    except (Exception,SystemExit) as exc:
+        stage,code,sent=trace.failure(exc)
+        print(f"::error::AUTO_STOP stage={stage} reason={code}",flush=True)
+        # A failed Discord receipt can mean Discord already accepted the POST.
+        # Do not post a second misleading failure or repeat the reservation.
+        if stage!="DISCORD":
+            hint="提交状态待核对，请查看「我的预约」，禁止重试。" if sent else "此候选尚未提交。"
+            try:
+                notify(f"⚠️ 自动预约本轮中止 · {trace.STAGES[stage]}（{code}）\n{hint}后续轮次保持开启。")
+            except Exception:
+                print("::error::AUTO_ALERT_RECEIPT_MISSING",flush=True)
+        raise SystemExit("AUTO stopped for this run") from None
 
 
 if __name__=="__main__":

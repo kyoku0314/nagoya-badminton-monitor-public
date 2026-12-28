@@ -23,7 +23,7 @@ export class BookingGuard {
   const action=new URL(req.url).pathname;
   let b;
   try { b=await req.json(); } catch { return new Response("Bad JSON",{status:400}); }
-  if (action.startsWith("/single/")) return this.single(action,b);
+  if (action.startsWith("/single/")) return this.single(action,b,req.headers.get("X-Booking-Mode")==="scheduled");
   if (action.startsWith("/code-test/")) return this.codeTest(action,b);
   if (action.startsWith("/sync/")) return this.reconcile(action,b);
   if (action.startsWith("/joint/")) return this.joint(action,b);
@@ -48,7 +48,7 @@ export class BookingGuard {
   });
   return Response.json(result);
  }
- async single(action,b) {
+ async single(action,b,scheduled) {
   // A pending operation never expires into permission to resubmit.
   const deny=reason=>({accepted:false,reason});
   const valid=(s,pattern)=>typeof s==="string" && pattern.test(s);
@@ -111,6 +111,9 @@ export class BookingGuard {
     return {accepted:true,phase:"confirmed",op:b.op};
    }
    if(action!=="/single/begin"||old) return deny("DUPLICATE_OR_UNKNOWN");
+   // Only a newly opened interval is eligible. Verify/status for older
+   // operations must remain readable, including pre-migration pending work.
+   if(scheduled && b.before!==0) return deny("SLOT_OCCUPIED");
    const days=day/86400000-Math.floor((now+9*3600000)/86400000);
    if(days<3||days>=30) return deny("OUTSIDE_WINDOW");
    const overlap=rows.filter(r=>r.phase!=="retired_unsent"&&r.start<b.end&&b.start<r.end);

@@ -91,7 +91,7 @@ def main():
     if "--cloud-readonly" in sys.argv and dt.datetime.now(JST).hour < 8:
         raise HistoryReadError("SKIPPED_CLOSED: official history not verified")
     today=dt.datetime.now(JST).date()
-    from site_calendar import year_end_closed
+    from site_calendar import year_end_closed, venue_closed
     if year_end_closed(today):
         print("Scheduled year-end closure (JST); skipping official site.")
         return
@@ -130,6 +130,9 @@ def main():
         if not today <= day < today + dt.timedelta(days=cfg["days_ahead"]) or row["date"] not in snapshot["verified_dates"]:
             diag["unverified"]+=1
             reason(row,"日期未验证或超出范围")
+        elif year_end_closed(day) or venue_closed(row["venue"],day):
+            diag["unverified"]+=1
+            reason(row,"公告休馆")
         elif day < today + dt.timedelta(days=min_days):
             diag["too_soon"]+=1
             reason(row,"当天、明天、后天不参与自动预约")
@@ -146,7 +149,6 @@ def main():
     if history != initial_history or blocked != initial_blocked:
         raise HistoryReadError("Reservation records changed during scan; rehearsal frozen")
     print("Stage: candidate planning", flush=True)
-    blocked_dates={d for d,v,t in blocked}
     from live_booking import overlaps
     from confirmation_preview import preview
     from smart_simulation import topup_controller, target_counter
@@ -179,9 +181,9 @@ def main():
     lines=[]
     full_details=[]
     for (day,slot), venues in sorted(groups.items()):
-        if day in blocked_dates:
+        if any(d==day and overlaps(t,slot) for d,_,t in blocked):
             skipped+=1
-            for row in venues.values(): reason(row,"该日存在电话预约疑似限制")
+            for row in venues.values(): reason(row,"已有预约与此时段重叠")
             continue
         existing=defaultdict(int)
         for (d,v,t),n in history.items():
@@ -200,7 +202,7 @@ def main():
             if other != v:
                 reason(candidate,"同时间场馆冲突或未被优先选中")
         n=existing.get(v,0)
-        limit=min(4,cfg["max_courts_per_session"])
+        limit=min(1,cfg["max_courts_per_session"])
         room=max(0,limit-n)
         if not room:
             diag['full']+=1
@@ -263,12 +265,12 @@ def main():
                 simulated=shadow[key]-before
                 budget-=simulated
             d=dt.date.fromisoformat(day)
-            lines.append(f"**{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}）** {slot.replace(':00','')}\n{row['area']}｜{row['venue']}｜已有{n}面｜最多可补{room}面｜{'已核对确认页' if confirmed_key==key else '未核对确认页'}｜模拟新增{simulated}面")
-    header=f"🧪 **智能预约联合测试｜未预约**\n查询覆盖 {checked}/{cfg['days_ahead']} 天\n电话预约疑似日期已排除（{skipped}个候选时段）。\n以下仅为模拟，未确认余量时按持续有空场估算，官网上限待核实。"
+            lines.append(f"**{d:%m/%d}（星期{'一二三四五六日'[d.weekday()]}）** {slot.replace(':00','')}\n{row['area']}｜{row['venue']}｜已有{n}面｜最多可约{room}面｜{'已核对确认页' if confirmed_key==key else '未核对确认页'}｜模拟新增{simulated}面")
+    header=f"🧪 **智能预约联合测试｜未预约**\n查询覆盖 {checked}/{cfg['days_ahead']} 天\n重叠的受限时段已排除（{skipped}个候选时段）。\n以下仅为模拟，未确认余量时按持续有空场估算，官网上限待核实。"
     header += f"\n双端公开编号一致 {list(checks.values()).count('PUBLIC_MATCH')} 场｜拦截 {diag['cross_blocked']} 场｜其余未双端验证"
     header += f"\n公开参数记录：{len(rows)} 条（不授权预约）"
     header += f"\n只读验证：{probe_report}｜模拟总新增：{initial_budget-budget}面（非实际预约）"
-    header += f"\n空场记录：{diag['rows']}｜近期排除：{diag['too_soon']}｜非重点区域：{diag['area']}｜时段不符：{diag['time']}｜未验证：{diag['unverified']}\n筛选时段：{len(groups)}｜电话过滤：{skipped}｜场馆冲突：{diag['conflict']}｜已达预约上限：{diag['full']}｜候选：{len(lines)}"
+    header += f"\n空场记录：{diag['rows']}｜近期排除：{diag['too_soon']}｜非重点区域：{diag['area']}｜时段不符：{diag['time']}｜未验证：{diag['unverified']}\n筛选时段：{len(groups)}｜受限时段：{skipped}｜场馆冲突：{diag['conflict']}｜已达预约上限：{diag['full']}｜候选：{len(lines)}"
     if checked != cfg["days_ahead"]:
         header += "\n⚠️ 未验证日期已跳过，仅分析成功查询日期。"
         failed = sorted(set(snapshot["failed_dates"]))

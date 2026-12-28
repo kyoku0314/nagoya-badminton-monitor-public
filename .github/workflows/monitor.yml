@@ -2,7 +2,9 @@ name: Nagoya Badminton Monitor
 
 on:
   push:
+    branches: [main]
     paths:
+      - 'monitor_recovery.py'
       - '.github/workflows/monitor.yml'
       - 'monitor.py'
       - 'monitor_delivery.py'

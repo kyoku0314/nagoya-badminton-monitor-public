@@ -54,6 +54,7 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
     from pathlib import Path
     cfg = json.loads(Path(__file__).with_name("config.json").read_text())
     from one_court import scheduled
+    import booking_trace as trace
     auto=dynamic and fresh_check and scheduled(cfg)
     if not auto and (cfg.get("mode") != "OFF" or os.getenv("BOOKING_MODE") != "OFF"):
         raise SystemExit("Safety gate: automatic booking must remain OFF")
@@ -136,6 +137,7 @@ def single_booking(*, real=False, probe=False, expected_count=None, read_count=N
         if len(matches) != 1:
             raise SystemExit("Target unavailable or ambiguous; no booking.")
         print("STAGE: unique target row found", flush=True)
+        trace.mark("FORM")
         matches[0].locator('input[value="予約画面へ"]').click()
         page.wait_for_url("**/sp04003")
         s = norm(page.locator("body").inner_text())
