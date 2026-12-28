@@ -3329,50 +3329,6 @@
   "名東SC第1競技場": {
     "at": 1798436550,
     "calendar": {
-      "2026-12-27": {
-        "09:00-12:00": {
-          "at": 1798275971,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "12:00-15:00": {
-          "at": 1798275971,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "15:00-18:00": {
-          "at": 1798275971,
-          "count": 0,
-          "status": "NO_VACANCY"
-        },
-        "18:00-21:00": {
-          "at": 1798275971,
-          "count": 0,
-          "status": "NO_VACANCY"
-        }
-      },
-      "2026-12-28": {
-        "09:00-12:00": {
-          "at": 1798275971,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "12:00-15:00": {
-          "at": 1798275971,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "15:00-18:00": {
-          "at": 1798275971,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        },
-        "18:00-21:00": {
-          "at": 1798275971,
-          "count": null,
-          "status": "UNAVAILABLE_MARK"
-        }
-      },
       "2027-01-04": {
         "09:00-12:00": {
           "at": 1798436550,
@@ -13686,7 +13642,7 @@
     "state": "EVIDENCE"
   },
   "緑SC第1競技場": {
-    "at": 1798446074,
+    "at": 1798449156,
     "calendar": {
       "2026-12-27": {
         "09:00-12:00": {
@@ -14966,25 +14922,26 @@
       }
     },
     "diagnostic": {
-      "cells": 56,
-      "elapsed_ms": 15626,
+      "elapsed_ms": 22037,
       "entry_attempts": [
         {
-          "elapsed_ms": 10002,
+          "elapsed_ms": 10004,
           "timeout": true,
           "wait_seconds": 4
         },
         {
-          "elapsed_ms": 933,
-          "http": 200
+          "elapsed_ms": 7391,
+          "timeout": true
         }
       ],
-      "http": 200,
-      "stage": "complete"
+      "pause_until": 1798449479,
+      "reason": "timeout",
+      "stage": "entry"
     },
+    "error": "TimeoutError",
     "failures": 0,
-    "start": "2027-01-11",
-    "state": "EVIDENCE"
+    "start": "2027-01-04",
+    "state": "QUERY_FAILED"
   },
   "露橋SC競技場": {
     "at": 1798368671,
