@@ -56,7 +56,7 @@ def remember(exc):
                 "REMOTE_LOCK_REJECTED","HISTORY_CHANGED_AFTER_LOCK","REMOTE_CONFIRM_REJECTED",
                 "HISTORY_MISMATCH","UNKNOWN_RESULT","PRECHECK_HISTORY_CHANGED","TIMEOUT","DNS",
                 "CONNECTION","TLS","HISTORY_CHANGED","STOP_UNVERIFIED","CAP","DISCORD_NO_RECEIPT",
-                "GUARD_NOT_READY","GUARD_STATUS_INVALID","EVIDENCE_CHANGED","NO_UNIQUE_EVIDENCE"}
+                "GUARD_NOT_READY","GUARD_STATUS_INVALID","EVIDENCE_CHANGED","EVIDENCE_UNAVAILABLE","NO_UNIQUE_EVIDENCE"}
         kind = code if code in safe or code in known.values() or (len(code)==8 and code.startswith("HTTP_")
                                         and code[5:].isascii() and code[5:].isdigit()) else "CHECK_FAILED"
     _error.set((_current.get(), kind))

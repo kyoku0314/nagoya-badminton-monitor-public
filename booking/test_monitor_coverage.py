@@ -223,6 +223,15 @@ class MatrixTests(unittest.TestCase):
         previous["observed"]["area"]="中区"
         self.assertNotEqual(select({name:old}),name)
 
+    def test_unmeasured_focus_listing_beats_rotation_with_unrelated_day_already_measured(self):
+        venue = "東SC第1競技場"
+        previous={"live":dict(area="東区",venue=venue,date=DAY,time=NIGHT)}
+        state={venue:dict(at=T-4000,dates={"2026-12-24":{NIGHT:dict(status="NO_VACANCY",count=0)}})}
+        days={DAY,"2026-12-24"}
+        plan=desktop.plan(days,previous,state,NOW.date(),T,rotate=True)
+        self.assertEqual(plan[0],venue)
+        self.assertIn(DAY,plan[2])
+
     def test_zero_coverage_window_must_include_matching_listing(self):
         name = "中SC第2競技場"
         last=date(2027,2,28)

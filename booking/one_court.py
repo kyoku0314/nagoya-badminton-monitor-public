@@ -14,19 +14,33 @@ from smart_simulation import target_counter, topup_controller
 import booking_trace as trace
 
 
+class OutsidePolicy(ValueError):
+    def __init__(self, reason):
+        super().__init__("Target outside booking policy")
+        self.reason = reason
+
+
 def policy(cfg, row, now):
     from site_calendar import is_holiday, year_end_closed, venue_closed
     from monitor_desktop import TARGETS
     day=date.fromisoformat(row["date"])
     ahead=(day-now.date()).days
     slot=row["time"]
-    if (not max(3,cfg["min_days_ahead"])<=ahead<min(30,cfg["days_ahead"])
-            or now.hour<8 or year_end_closed(now.date()) or year_end_closed(day) or venue_closed(row["venue"],day)
-            or TARGETS.get(row["venue"])!=row["area"] or row["area"] not in cfg["priority_areas"]
-            or slot not in {"09:00-12:00","12:00-15:00","15:00-18:00","18:00-21:00"}
-            or (day.weekday()<5 and not is_holiday(day) and slot!="18:00-21:00")
-            or cfg["courts_per_submission"]!=1 or not 1<=cfg["max_courts_per_session"]<=4):
-        raise ValueError("Target outside booking policy")
+    if cfg["courts_per_submission"]!=1 or not 1<=cfg["max_courts_per_session"]<=4:
+        raise ValueError("Invalid court limit")
+    if ahead < max(3,cfg["min_days_ahead"]):
+        raise OutsidePolicy("LEAD")
+    if ahead >= min(30,cfg["days_ahead"]):
+        raise OutsidePolicy("RANGE")
+    if now.hour<8 or year_end_closed(now.date()) or year_end_closed(day) or venue_closed(row["venue"],day):
+        raise OutsidePolicy("CLOSED")
+    if TARGETS.get(row["venue"])!=row["area"]:
+        raise OutsidePolicy("VENUE")
+    if row["area"] not in cfg["priority_areas"]:
+        raise OutsidePolicy("AREA")
+    if (slot not in {"09:00-12:00","12:00-15:00","15:00-18:00","18:00-21:00"}
+            or (day.weekday()<5 and not is_holiday(day) and slot!="18:00-21:00")):
+        raise OutsidePolicy("TIME")
 
 
 def confirmed_pair(row, snapshot, mobile, checks, confirmation):

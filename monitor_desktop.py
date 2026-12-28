@@ -343,6 +343,8 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False,
         return None
     allowed = _candidates(allowed_days,today) if allowed_days is not None else candidates
     scope = {day.isoformat():day for day in allowed}
+    local = dt.datetime.fromtimestamp(now,JST)
+    clock = local.strftime("%H:%M")
     # A target near month end can be reached from earlier permitted dates.
     # Score the whole usable two-week calendar, always covering a real target.
     windows = []
@@ -388,13 +390,20 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False,
             window_days={d.isoformat() for d in usable}
             score=0
             gap_count=0
+            new_slots=0
             gaps=set()
             for d in usable:
                 date_text=d.isoformat()
                 for slot in relevant_slots(d):
+                    if d==local.date() and slot[-5:]<=clock:
+                        continue
                     record=calendar.get(date_text,{}).get(slot,{})
                     if _valid_stamp(record.get("at"),now,CACHE_TTL_SECONDS):
                         continue
+                    # Prefer windows with more active cells lacking a count in
+                    # the last day. Re-reading an existing zero adds no coverage.
+                    if not recent_measurement(record.get("status"),record.get("at"),now):
+                        new_slots+=1
                     gap_count+=1
                     gaps.add(d)
                     # Favor unseen evidence, near dates and historic vacancies.
@@ -412,14 +421,14 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False,
                 # proposed calendar actually covers that date. Rotate venues
                 # with no measured slot before revisiting well-covered ones.
                 listed = not unverified.isdisjoint(window_days)
-                if not measured and listed:
+                if listed:
+                    # A count for an unrelated day must not demote an actual
+                    # mobile listing whose own date and time are unmeasured.
                     ordinary = 2
                 elif rotate and venue in SHOWA and now-stamp(venue)>=4*3600:
                     ordinary = 3
                 elif not measured:
                     ordinary = 4
-                elif listed:
-                    ordinary = 5
                 else:
                     ordinary = 6
                 rank = min((priority.get((norm(venue), d.isoformat()), ordinary)
@@ -428,9 +437,9 @@ def plan(ambiguous, previous, state, today, now, *, priority=None, rotate=False,
                     rank=min(rank,2)
                 # Do not let one repeatedly failing venue occupy every window.
                 # Within the same tier, never-attempted venues go first.
-                rotation_age = stamp(venue) if rank in (2,4,5) else 0
-                focus = area not in FOCUS_AREAS if rank in (2,5) else False
-                weight = (rank,focus,rotation_age,-score,-len(gaps.intersection(window)),-gap_count,
+                rotation_age = stamp(venue) if rank in (2,4) else 0
+                focus = area not in FOCUS_AREAS if rank in (1,2) else False
+                weight = (rank,focus,rotation_age,-new_slots,-score,-len(gaps.intersection(window)),-gap_count,
                           area not in FOCUS_AREAS,stamp(venue),order,start)
                 choices.append((weight,venue,start,{d.isoformat() for d in window}))
     if not choices:
@@ -648,22 +657,50 @@ def summarize(cells, selected, window, *, include_pairs=False):
             by_day.setdefault(day,{})[slot] = {"status":status,"count":None}
     return by_day
 
+def can_extend(info, started, now):
+    """At most one extra calendar after a fast, clean live lookup."""
+    probes=(info or {}).get("probes",[])
+    if len(probes)!=1 or info.get("slow_switch"):
+        return False
+    first=probes[0]
+    trace=first.get("diagnostic",{})
+    entries=trace.get("entry_attempts",[])
+    return (first.get("state")=="EVIDENCE" and current_probe(first,started,now)
+            and trace.get("stage")=="complete" and 0<=trace.get("elapsed_ms",10000)<10000
+            and len(entries)==1 and entries[0].get("http")==200 and trace.get("http")==200
+            and not trace.get("pause_until") and not trace.get("reason"))
+
+
 def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=None, max_probes=3,
-        shared_browser=None, priority_only=False):
+        shared_browser=None, priority_only=False, resume=None):
     now = int(time.time())
     # Mobile policy controls the allowable dates (including annual closures and
     # actual month selector). Never expand outside that policy.
     allowed = set(allowed_days) if allowed_days is not None else set(ambiguous)
     targets=set(ambiguous)&allowed
     state=load_state()
+    attempts = {}
+    results = []
+    if resume is not None:
+        # Resume the same run in memory, never a prior runner's cache.
+        # Carry the complete first window into both the file and cooldown.
+        if not can_extend(resume,now-CACHE_TTL_SECONDS,now):
+            return resume
+        first=resume["probes"][0]
+        if (first.get("run_id"),first.get("attempt"))!=(os.getenv("GITHUB_RUN_ID"),os.getenv("GITHUB_RUN_ATTEMPT")):
+            return resume
+        attempts[first["venue"]]={k:first[k] for k in
+            ("at","start","state","failures","diagnostic","run_id","attempt")}
+        attempts[first["venue"]]["dates"]=first["comparison_dates"]
+        results.append(first)
+        state=merge_state(state,attempts,now)
+        max_probes=1
     reused=cache_stats(targets,state,today,now)
     until=service_pause_until(state,now)
     if until:
         print("DESKTOP_SERVICE_PAUSED",until,"remaining",until-now,flush=True)
-        return {"state":"SERVICE_PAUSED","venue":"公共入口","pause_until":until,"probes":[],
-                "dates":{},"reused":reused}
-    attempts = {}
-    results = []
+        return resume or {"state":"SERVICE_PAUSED","venue":"公共入口","pause_until":until,"probes":[],
+                          "dates":{},"reused":reused}
     for index in range(min(max_probes, 3)):
         if deadline-time.monotonic() < PROBE_SECONDS:
             break
@@ -731,6 +768,8 @@ def run(ambiguous, previous, today, deadline, *, allowed_days=None, priority=Non
                 or trace.get("reason")=="navigation_rejected"):
             print("DESKTOP_STOP_FURTHER_PROBES",venue,flush=True)
             break
+    if resume is not None and len(results)==1:
+        return resume
     if not results:
         if reused["slots"]:
             return {"venue":"多个场馆","state":"CACHE_ONLY","dates":{},"reused":reused}

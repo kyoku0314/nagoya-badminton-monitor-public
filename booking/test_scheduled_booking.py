@@ -81,6 +81,101 @@ class ScheduledTests(unittest.TestCase):
         self.api.assert_not_called()
         self.history.assert_called_once()
 
+    def test_missing_first_mapping_allows_an_independent_candidate(self):
+        missing=dict(self.row,venue="東SC第1競技場",area="東区")
+        report=a.run_candidates([missing,self.row,missing],self.cfg,time.monotonic()+5)
+        self.assertEqual(report.skipped,{"MISSING":1,"SAME":1})
+        self.assertEqual(report.success,1)
+        self.guard.assert_called_once()
+        self.history.assert_called_once()
+        self.api.assert_called_once()
+        self.assertEqual(self.api.call_args.kwargs["target"][:3],self.key)
+        self.discord.assert_called_once()
+        self.assertIn("缺本轮编号",report.text())
+
+    def test_expired_export_conflict_and_changed_mapping_stop_entire_run(self):
+        second=dict(self.row,date="2027-01-12")
+        good=[(*self.key[:2],"9999","01",self.key[2],self.key[1],"昭和区")]
+        conflict=good+[(*self.key[:2],"9999","02",self.key[2],self.key[1],"昭和区")]
+        for reads,reason in (([[]],"EVIDENCE_UNAVAILABLE"),([conflict],"NO_UNIQUE_EVIDENCE"),
+                             ([good,[]],"EVIDENCE_CHANGED")):
+            with patch.object(a,"read_public_rows",side_effect=reads) as read:
+                with self.assertRaisesRegex(ValueError,reason):
+                    a.run_candidates([self.row,second],self.cfg,time.monotonic()+5)
+                self.assertEqual(read.call_count,len(reads))
+        self.api.assert_not_called()
+        self.discord.assert_not_called()
+
+    def test_history_guard_and_uncertain_submission_stop_before_next_candidate(self):
+        rows=[self.row,dict(self.row,venue="other")]
+        self.guard.side_effect=TimeoutError()
+        with self.assertRaises(TimeoutError):
+            a.run_candidates(rows,self.cfg,time.monotonic()+5)
+        self.history.assert_not_called()
+        self.guard.side_effect=None
+        self.history.side_effect=RuntimeError("HISTORY_CHANGED")
+        with self.assertRaisesRegex(RuntimeError,"HISTORY_CHANGED"):
+            a.run_candidates(rows,self.cfg,time.monotonic()+5)
+        self.api.assert_not_called()
+        self.history.side_effect=None
+        self.api.return_value=("STOP_UNVERIFIED",1)
+        report=a.Decisions()
+        with self.assertRaises(RuntimeError):
+            a.run_candidates(rows,self.cfg,time.monotonic()+5,report)
+        self.api.assert_called_once()
+        self.assertFalse(report.skipped)
+        self.assertIn("未完成 2 条",report.text(stopped=True))
+
+    def test_overlapping_paid_booking_uses_no_personal_details_in_summary(self):
+        key=self.key[0],"私人记录",self.key[2]
+        self.history.return_value=({key:2},{key})
+        summary=a.run_candidates([self.row],self.cfg,time.monotonic()+5)
+        self.assertEqual(summary.skipped,{"OCCUPIED":1})
+        self.assertNotIn(key[1],summary.text())
+        self.assertIn("已有预约",summary.text())
+        self.api.assert_not_called()
+
+    @patch.dict(os.environ,GITHUB_RUN_ID="123")
+    def test_filters_and_delivery_only_edit_matching_round(self):
+        from contextlib import redirect_stdout
+        import io
+        now=datetime(2027,1,8,10,tzinfo=a.JST)
+        receipt=dict(id="123",content="原空场报告")
+        snapshot=dict(date="2027-01-08",slots=[self.row,dict(self.row,date="2027-01-09"),
+            dict(self.row,date="2027-01-15")],verified_dates=[self.key[0],"2027-01-09"],
+            run_id="123",attempt="1",discord_report=receipt)
+        self.guard.side_effect=[{"authenticated":True,"enabled":True},{"phase":"EMPTY","accepted":False}]
+        self.history.return_value=({self.key:1},set())
+        original=Path.read_text
+        def read(path,*args,**opts):
+            if path.name=="booking_shared_run.json":
+                return json.dumps(snapshot)
+            return original(path,*args,**opts)
+        output=io.StringIO()
+        with patch.object(a,"scheduled",return_value=True),patch.object(a,"datetime") as clock, \
+                patch.object(Path,"read_text",read),redirect_stdout(output):
+            clock.now.return_value=now
+            a.main()
+        self.discord.assert_called_once()
+        args,kw=self.discord.call_args
+        self.assertEqual(kw,dict(message_id="123"))
+        self.assertEqual(set(args[0]),{"content","allowed_mentions"})
+        self.assertFalse(args[0]["allowed_mentions"]["parse"])
+        for token in ("原空场报告","未满提前天数","日期未确认","已有预约","候选 1 条"):
+            self.assertIn(token,args[0]["content"])
+        self.assertNotIn("已有预约",output.getvalue())
+        self.assertNotIn(self.key[1],output.getvalue())
+        self.api.assert_not_called()
+
+    def test_no_duplicate_on_bad_receipt_or_when_out_of_budget(self):
+        report=a.run_candidates([self.row],self.cfg,time.monotonic()-1)
+        self.assertEqual(report.skipped,{"TIMEOUT":1})
+        self.assertFalse(report.attach({},self.discord))
+        self.discord.assert_not_called()
+        self.assertFalse(report.attach(dict(discord_report=dict(id="555",content="monitor")),self.discord))
+        self.discord.assert_called_once()
+        self.api.assert_not_called()
+
     def test_full_monitor_gate(self):
         env=dict(GITHUB_REPOSITORY="kyoku0314/nagoya-badminton-monitor-public",
                  GITHUB_EVENT_NAME="workflow_dispatch",GITHUB_REF="refs/heads/main",

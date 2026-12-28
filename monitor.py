@@ -897,13 +897,13 @@ def main(*, snapshot_only=False):
             print("MOBILE_CHANNEL_COOLDOWN", client, channel_cooldown(streak), flush=True)
         return not hold and code in (502,503,504)
 
-    def query(day, *, all_day=False):
+    def query(day, *, all_day=False, night_recheck=False):
         nonlocal fields, http_ready, http_errors, refresh_errors, http_streak, http_until
         nonlocal browser_session, browser_recovered, browser_streak, browser_until, browser_errors
         nonlocal desktop_date_session, desktop_date_until, desktop_date_streak
         # The fallback that recovered a missing row searched all slots.
         # parse_results still applies normal workday and holiday hours.
-        all_day = all_day or day.isoformat() in wide_singles
+        all_day = not night_recheck and (all_day or day.isoformat() in wide_singles)
         prefer_browser = browser_session is not None and browser_streak == 0 and time.monotonic() >= browser_until and budget_left(BROWSER_QUERY_SECONDS)
         if not prefer_browser and time.monotonic() >= http_until and budget_left(20):
             try:
@@ -1492,8 +1492,8 @@ def main(*, snapshot_only=False):
     def coordinate(row):
         return row["date"],norm(row["area"]),norm(row["venue"]),row["time"]
     desktop_candidates = set()
+    primary = {coordinate(v) for v in found.values()}
     if early_attempt and planned_days <= verified_dates:
-        primary = {coordinate(v) for v in found.values()}
         for probe in live_calendars(desktop_info,planned_days,int(now.timestamp()),check_time.timestamp()):
             name = probe["venue"]
             for day,slots in probe["dates"].items():
@@ -1504,6 +1504,17 @@ def main(*, snapshot_only=False):
                         desktop_candidates.add(key)
     focus_dates = {d for d,area,_,_ in desktop_candidates if area in FOCUS_AREAS}
     cross_days = {d for d,_,_,_ in desktop_candidates}
+    # While a venue is cooling down, the unresolved queue can still schedule
+    # a different *mobile* scope. It cannot supply a listing, count, or ID.
+    queued_days = set()
+    if desktop_enabled and planned_days <= verified_dates:
+        for row in followups:
+            d,name,slot = row["date"],row["venue"],row["time"]
+            if (d not in overdue_days or d not in verified_dates or slot!="18:00-21:00"
+                    or all_day_monitor(dt.date.fromisoformat(d))
+                    or (d,norm(TARGETS[name]),norm(name),slot) in primary):
+                continue
+            queued_days.add(d)
     # Limit supplemental traffic. Prioritize dates deferred on the previous scan.
     last_rechecks = health.get("removal_rechecks", {})
     if not isinstance(last_rechecks, dict):
@@ -1511,7 +1522,11 @@ def main(*, snapshot_only=False):
     removal_days = {v["date"] for v in missing.values()}
     check_days = sorted(removal_days,
                         key=lambda k:(last_rechecks.get(k) not in (None,"deferred"), k))
-    check_days.extend(sorted(cross_days-removal_days,key=lambda k:(k not in focus_dates,k)))
+    # Missing announcements always come first. Give an unresolved discrepancy
+    # the next place in the existing four-date budget, never a second request.
+    check_days.extend(sorted((cross_days | queued_days)-removal_days,key=lambda k:(
+        k not in overdue_days,k not in comparison_days,k not in focus_dates,k)))
+    recheck_scopes = {}
     for position, key in enumerate(check_days):
         rechecks[key] = "deferred"
         if (snapshot_only or position >= MAX_FINAL_RETRIES or not covered or not budget_left(55)
@@ -1519,7 +1534,13 @@ def main(*, snapshot_only=False):
             continue
         day = dt.date.fromisoformat(key)
         primary_time = attempted[key]
-        result = query(day, all_day=True)
+        # A queued workday was already queried as 全供用. Ask for 夜間
+        # independently when this calendar sees a missing evening listing.
+        # Never narrow a weekend/holiday or a disappearance confirmation.
+        narrow = (key in (cross_days | queued_days) and key in wide_singles and key not in removal_days
+                  and not all_day_monitor(day))
+        recheck_scopes[key] = "night" if narrow else "all_day"
+        result = query(day, all_day=not narrow, night_recheck=narrow)
         if not result or result[0] != "confirmed":
             attempted[key] = primary_time
             rechecks[key] = result[0] if result else "transport"
@@ -1531,7 +1552,8 @@ def main(*, snapshot_only=False):
             # remain deduplicated and newly verified listings can alert.
             record(day, result)
             rechecks[key] = "checked"
-        print("REMOVAL_RECHECK" if key in removal_days else "DESKTOP_MOBILE_RECHECK", key, rechecks[key], flush=True)
+        print("REMOVAL_RECHECK" if key in removal_days else "DESKTOP_MOBILE_RECHECK",
+              key, rechecks[key], recheck_scopes[key], flush=True)
 
     # Playwright's sync API cannot start a second driver on a thread with an
     # active browser session. Close mobile drivers before the independent probe.
@@ -1554,6 +1576,27 @@ def main(*, snapshot_only=False):
                 max_probes=3 if gaps_to_probe else 1)
         except Exception as exc:
             print("DESKTOP_MONITOR_PROBE_FAILED", type(exc).__name__, flush=True)
+    # Only once mobile is finished. Do not compete with deferred dates,
+    # rechecks, server cool-downs, a failed probe, or final delivery.
+    from monitor_desktop import can_extend
+    extended = False
+    if (desktop_enabled and recent and health.get("scan_status")=="HEALTHY"
+            and planned_days and planned_days <= verified_dates
+            and not gaps_to_probe and not server_pauses and not circuits_stopped
+            and not any(result in ("transport","deferred","incomplete") for result in rechecks.values())
+            and time.monotonic()>=min(http_until,browser_until) and budget_left(65)
+            and can_extend(desktop_info,int(now.timestamp()),time.time())):
+        try:
+            # Reuse the complete first window and per-venue cooldown. Plan
+            # against currently listed slots, including other priority areas.
+            extra = desktop_probe(planned_days,found,now.date(),deadline-30,
+                allowed_days=planned_days,priority=priorities,max_probes=1,resume=desktop_info)
+            if len((extra or {}).get("probes",[]))==2:
+                desktop_info=extra
+                extended=True
+                print("DESKTOP_EXTRA_WINDOW",extra["probes"][-1]["venue"],extra["probes"][-1]["state"],flush=True)
+        except Exception as exc:
+            print("DESKTOP_EXTRA_UNAVAILABLE",type(exc).__name__,flush=True)
     finished = dt.datetime.now(JST)
     found = {k:v for k,v in found.items() if slot_active(v["date"], v["time"], finished)}
     previous = {k:v for k,v in previous.items() if slot_active(v["date"], v["time"], finished)}
@@ -1672,8 +1715,12 @@ def main(*, snapshot_only=False):
             PATH.write_text(json.dumps(build(found.values(),verified_dates,now),ensure_ascii=False),encoding="utf-8")
         except Exception as exc:
             print("Public snapshot export failed",type(exc).__name__,flush=True)
+    shared = None
     if os.environ.get("BOOKING_SHARED_TEST") == "YES":
-        Path("booking_shared_run.json").write_text(json.dumps({"slots": list(found.values()), "verified_dates": sorted(verified_dates), "failed_dates": failed_dates, "date": now.date().isoformat(), "run_id": os.environ.get("GITHUB_RUN_ID"), "attempt": os.environ.get("GITHUB_RUN_ATTEMPT")}, ensure_ascii=False))
+        shared = dict(slots=list(found.values()),verified_dates=sorted(verified_dates),failed_dates=failed_dates,
+                      date=now.date().isoformat(),run_id=os.environ.get("GITHUB_RUN_ID"),
+                      attempt=os.environ.get("GITHUB_RUN_ATTEMPT"))
+        Path("booking_shared_run.json").write_text(json.dumps(shared,ensure_ascii=False))
     if snapshot_only:
         return {"slots": list(found.values()), "verified_dates": sorted(verified_dates), "failed_dates": failed_dates, "date": now.date().isoformat()}
     print(f"Priority backlog for next run: {len(failed_dates)} dates", flush=True)
@@ -1738,7 +1785,9 @@ def main(*, snapshot_only=False):
             "slot_audit": audit, "comparison_queue": followups, "comparison_history": comparisons,
             "gap_streaks": gap_streaks, "overdue_gaps": overdue_gaps,
             "desktop_service": probe_summary(desktop_info),
-            "desktop_early_attempt": early_attempt,
+            "desktop_early_attempt": early_attempt, "desktop_extra_window": extended,
+            "mobile_recheck_scopes": recheck_scopes,
+            "queued_mobile_rechecks": {d:rechecks[d] for d in queued_days-cross_days},
             "desktop_early_reason": early_reason, "comparison_overdue": overdue,
             "single_first_since": single_first,
             "timestamp": timestamp, "started_at": int(now.timestamp()), "http_errors": http_errors,
@@ -1793,8 +1842,14 @@ def main(*, snapshot_only=False):
         reports[0]["content"]="🏸 年末年初休站结束，已恢复全范围监控。\n"+reports[0]["content"]
     report_sent = bool(reports)
     for report in reports:
-        if not (updates.finish(report) if updates else send_discord(report, "monthly monitoring report")):
+        receipt = updates.finish(report) if updates else send_discord(report, "monthly monitoring report")
+        if not receipt:
             report_sent = False
+        elif shared is not None and len(reports)==1 and isinstance(receipt,str):
+            # Local to this Actions run, removed by the existing cleanup step.
+            # Never serialize the Discord receipt into public health or artifacts.
+            shared["discord_report"] = {"id":receipt,"content":report["content"]}
+            Path("booking_shared_run.json").write_text(json.dumps(shared,ensure_ascii=False))
     if reopening and report_sent:
         acknowledge_notice(now)
     audit["report_sent"] = bool(webhook and report_sent)
