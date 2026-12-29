@@ -258,6 +258,23 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("电脑提示后手机补查找回 1 条",summary)
         self.assertEqual((m["unmeasured_listings"],m["desktop_recovered"]),(0,1))
 
+    def test_queue_only_recovery_labels_current_listing_and_historical_count_separately(self):
+        h=health(listed=[ROW])
+        item=dict(date=DAY,venue=A,time=NIGHT)
+        h.update(queued_mobile_rechecks={DAY:"checked"},mobile_recheck_scopes={DAY:"night"},
+                 mobile_pacing_seconds=11.5,comparison_queue=[dict(item,at=T-3600)],
+                 comparison_history=[dict(item,last=T-1800,checks=1,count=2)])
+        h["slot_audit"]["queued_recovered"]=[ROW]
+        events,_,_=cov.timeline([(T,"1",h,SEEN)],T)
+        self.assertEqual([e[3] for e in events],["差异队列手机补查找回"])
+        rows=cov.matrix(h,evidence(),{},{},{A:AREA})
+        summary,details,_=cov.build_report(h,rows,events,1,T)
+        self.assertIn("夜间补查 1 天，手机找回 1 条",summary)
+        self.assertIn("等待 11.5 秒",summary)
+        self.assertIn("本轮手机已列出",details)
+        self.assertIn("上次电脑实测 12/20 19:01 2 面（仅供复核）",details)
+        self.assertNotIn("手机未列出",details)
+
     def test_rotating_probe_yields_to_conflicts_and_respects_cooldown(self):
         other="東SC第1競技場"
         def choice(state,priority=None):

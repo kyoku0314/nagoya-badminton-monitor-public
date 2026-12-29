@@ -7,7 +7,7 @@ import json
 from math import ceil
 from site_calendar import coverage_plan, coverage_stats, monthly_run_stats, query_days, query_end, year_end_closed
 import browser_fallback
-from monitor_recovery import (comparison_history, comparison_label, urgent_dates, streaks,
+from monitor_recovery import (MobilePacer, comparison_history, comparison_label, urgent_dates, streaks,
                               notice_due, acknowledge_notice)
 from browser_fallback import BrowserSession
 from monitor_delivery import RoundUpdates, send_discord
@@ -253,7 +253,7 @@ def single_first_dates(health, offered, now):
     t = health.get("timestamp")
     audit = health.get("slot_audit")
     if recent(t) and isinstance(audit,dict):
-        for field in ("recovered","pair_recovered","desktop_recovered"):
+        for field in ("recovered","pair_recovered","desktop_recovered","queued_recovered"):
             for row in audit.get(field,[]) or []:
                 if (isinstance(row,list) and len(row)==4 and isinstance(row[0],str)
                         and row[0] in offered and row in audit.get("listed",[])):
@@ -594,8 +594,9 @@ def build_monthly_reports(monthly, found, new, removed, diagnostics, desktop_inf
         for v in sorted(discrepancies,key=lambda r:r["at"]):
             minutes = int((now.timestamp()-v["at"])//60)
             label = "🔶 优先复核" if now.timestamp()-v["at"]>=RECHECK_AGE else "🔎 待复核"
+            present = (v["date"],norm(TARGETS[v["venue"]]),norm(v["venue"]),v["time"]) in listed
             description += (f"\n{label} · {v['date'][5:]} {hours_label(v['time'])} {v['venue']}"
-                            f" · 双端差异已等待 {minutes} 分钟"+comparison_label(v, comparisons, now))
+                            f" · 双端差异已等待 {minutes} 分钟"+comparison_label(v, comparisons, now, listed=present))
         for v in sorted(pending_removals.values(), key=lambda r: (r["date"],r["time"],r["venue"])):
             if v["date"][:7] == month:
                 blocks.append(f"🔎 消失待复核 · {v['date'][5:]} {hours_label(v['time'])} · {venue(v)}")
@@ -758,6 +759,8 @@ def main(*, snapshot_only=False):
     old_evidence = read_evidence()
     identity_html = {}
     pair_slots = {}
+    supplemental_html = {}
+    supplemental_slots = {}
     partial = set()
     compound_dates = set()
     fields = dict(first.fields)
@@ -865,6 +868,7 @@ def main(*, snapshot_only=False):
         print("BROWSER_RECOVERY_ENTRY","home" if home_first else "form",flush=True)
         return BrowserSession(home_first=home_first)
 
+    pacer = MobilePacer()
     mobile_503 = 0
     mobile_timeouts = 0
     server_pauses = 0
@@ -908,6 +912,8 @@ def main(*, snapshot_only=False):
         if not prefer_browser and time.monotonic() >= http_until and budget_left(20):
             try:
                 refresh_http(day)
+                if not pacer.ready(deadline, 10):
+                    return None
                 attempted[day.isoformat()] = int(time.time())
                 result = parse(fetch(opener, "sps04002", requested(day, all_day)), day, all_day)
                 http_streak = 0
@@ -931,6 +937,8 @@ def main(*, snapshot_only=False):
                     desktop_date_session = None
                 if browser_session is None:
                     browser_session = recovery_browser()
+                if not pacer.ready(deadline, BROWSER_QUERY_SECONDS):
+                    return None
                 attempted[day.isoformat()] = int(time.time())
                 html = browser_session.query(day, requested(day, all_day),
                             deadline=min(deadline, time.monotonic()+BROWSER_QUERY_SECONDS))
@@ -972,9 +980,10 @@ def main(*, snapshot_only=False):
                     desktop_date_session = None
         return None
 
+    broad_confirmed = set()
     pair_missing = {}
     pair_missing_checks = []
-    def record(day, result):
+    def record(day, result, *, wide=False):
         key = day.isoformat()
         if result is None:
             return False
@@ -1004,11 +1013,16 @@ def main(*, snapshot_only=False):
             compound_dates.add(key)
         accept_rows(rows)
         verified_dates.add(key)
+        if wide or key in wide_singles:
+            broad_confirmed.add(key)
         if html and os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES":
-            identity_html[key] = html
-            if key in pair_slots:
-                # The replacement single-date page has its own visible rows.
-                pair_slots[key] = rows
+            if key in identity_html:
+                # A recheck must not replace the primary page. Keep each
+                # supplemental form tied to the visible rows of its own page.
+                supplemental_html[key] = html
+                supplemental_slots[key] = rows
+            else:
+                identity_html[key] = html
         if key in pair_missing:
             context = pair_missing.pop(key)
             check = {"date": key, **context,
@@ -1231,7 +1245,8 @@ def main(*, snapshot_only=False):
         pair_http = time.monotonic() >= http_until and not (prefer_browser and time.monotonic() >= browser_until)
         pair_browser = not pair_http and time.monotonic() >= browser_until
         if (time.monotonic() >= pair_resume_at and other is not None and other.isoformat() not in verified_dates
-                and (pair_http or pair_browser) and budget_left(35 if not http_ready or pair_browser else 25)):
+                and (pair_http or pair_browser) and budget_left(35 if not http_ready or pair_browser else 25)
+                and pacer.ready(deadline,35 if not http_ready or pair_browser else 25)):
             pair_attempts += 1
             whole = True  # Filter each returned date independently after all-day search.
             page = Parser()
@@ -1335,6 +1350,7 @@ def main(*, snapshot_only=False):
                 for key, slots in rows.items():
                     attempted[key] = responded[key] = int(time.time())
                     verified_dates.add(key)
+                    broad_confirmed.add(key)
                     if COMPOUND in compact_pair:
                         compound_dates.add(key)
                     if slots and os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES":
@@ -1450,7 +1466,7 @@ def main(*, snapshot_only=False):
             if parse_results(page.text,day) or not result_rows(page.text):
                 # A validated explicit all-day empty response also covers the
                 # narrower night filter; nonmatching daytime rows alone do not.
-                if record(day,result):
+                if record(day,result,wide=True):
                     alternate_confirmed+=1
             elif page.result_dates=={day.strftime("%Y%m%d")} and page.result_sports=={"024"}:
                 responded[key]=attempted[key]
@@ -1506,7 +1522,7 @@ def main(*, snapshot_only=False):
     cross_days = {d for d,_,_,_ in desktop_candidates}
     # While a venue is cooling down, the unresolved queue can still schedule
     # a different *mobile* scope. It cannot supply a listing, count, or ID.
-    queued_days = set()
+    queued_candidates = set()
     if desktop_enabled and planned_days <= verified_dates:
         for row in followups:
             d,name,slot = row["date"],row["venue"],row["time"]
@@ -1514,7 +1530,8 @@ def main(*, snapshot_only=False):
                     or all_day_monitor(dt.date.fromisoformat(d))
                     or (d,norm(TARGETS[name]),norm(name),slot) in primary):
                 continue
-            queued_days.add(d)
+            queued_candidates.add((d,norm(TARGETS[name]),norm(name),slot))
+    queued_days = {d for d,_,_,_ in queued_candidates}
     # Limit supplemental traffic. Prioritize dates deferred on the previous scan.
     last_rechecks = health.get("removal_rechecks", {})
     if not isinstance(last_rechecks, dict):
@@ -1536,9 +1553,11 @@ def main(*, snapshot_only=False):
         primary_time = attempted[key]
         # A queued workday was already queried as 全供用. Ask for 夜間
         # independently when this calendar sees a missing evening listing.
-        # Never narrow a weekend/holiday or a disappearance confirmation.
-        narrow = (key in (cross_days | queued_days) and key in wide_singles and key not in removal_days
-                  and not all_day_monitor(day))
+        # Re-use this scope on later rounds too. Once a 05-only slot has
+        # been announced it enters removal_days on every 07 omission.
+        # Whole-day and nonstandard time ranges still need the broad check.
+        narrow = (key in broad_confirmed and not all_day_monitor(day)
+                  and all(row["time"]=="18:00-21:00" for row in missing.values() if row["date"]==key))
         recheck_scopes[key] = "night" if narrow else "all_day"
         result = query(day, all_day=not narrow, night_recheck=narrow)
         if not result or result[0] != "confirmed":
@@ -1613,6 +1632,9 @@ def main(*, snapshot_only=False):
     desktop_zeros = {}
     mobile_keys = {coordinate(v) for v in found.values()}
     desktop_recovered = desktop_candidates & mobile_keys
+    queue_only_days = queued_days - cross_days - removal_days
+    queued_recovered = {k for k in queued_candidates & mobile_keys if k[0] in queue_only_days}
+    print("QUEUED_MOBILE_CHECKS",len(queue_only_days),"dates",len(queued_recovered),"recovered",flush=True)
     print("DESKTOP_MOBILE_CHECKS",len(cross_days),"dates",len(desktop_candidates),
           "candidates","recovered",len(desktop_recovered),flush=True)
     for probe in calendars:
@@ -1700,12 +1722,15 @@ def main(*, snapshot_only=False):
                     context.route("**/*", lambda route: route.abort())
                     page = context.new_page()
                     rows = identity_rows(page, identity_html, pair_slots, extract)
+                    from_pairs = {tuple(r) for r in rows if r[0] in pair_slots}
+                    # Keep competing IDs visible for public_pair to reject.
+                    rows.extend(identity_rows(page, supplemental_html, supplemental_slots, extract))
                 finally:
                     browser.close()
             exported = build_identity(rows, verified_dates, now)
             identity_path.write_text(json.dumps(exported, ensure_ascii=False), encoding="utf-8")
             print("PUBLIC MONITOR IDENTITY EXPORTED", len(exported["rows"]),
-                  "from_pairs", sum(r[0] in pair_slots for r in exported["rows"]), flush=True)
+                  "from_pairs", sum(r in from_pairs for r in exported["rows"]), flush=True)
         except Exception as exc:
             print("PUBLIC MONITOR IDENTITY EXPORT FAILED", type(exc).__name__, flush=True)
     if os.environ.get("PUBLIC_VACANCY_EXPORT") == "YES" and verified_dates:
@@ -1741,6 +1766,7 @@ def main(*, snapshot_only=False):
     print("CURRENT_RUN_RESPONSE_COVERAGE",sum(v["responded"] for v in monthly.values()),"/",len(dates),flush=True)
     print("COVERAGE", json.dumps(stats), "HISTORICAL_RESPONSE_COVERAGE", json.dumps(response_stats), "deferred", deferred, "ambiguous", len(ambiguous), "transport", transport_failed, "recovery_pauses", circuit_pauses, "recovery_wait_seconds", circuit_wait_seconds, flush=True)
     submit_stats = {"http": HTTP_SUBMIT_ATTEMPTS, "browser": browser_fallback.SUBMIT_ATTEMPTS, "total": HTTP_SUBMIT_ATTEMPTS + browser_fallback.SUBMIT_ATTEMPTS}
+    print("MOBILE_PACING",pacer.starts,"starts",round(pacer.waited,1),"seconds",flush=True)
     print("MOBILE_SUBMIT_STATS", json.dumps(submit_stats), flush=True)
     missing_stats = {"checked": len(pair_missing_checks),
                      "matching_positive": sum(v["matching_slots"] > 0 for v in pair_missing_checks),
@@ -1778,6 +1804,7 @@ def main(*, snapshot_only=False):
             "recovered": coordinates(v for k,v in found.items() if k in missing),
             "pair_recovered": coordinates(v for v in found.values() if v["date"] in pair_recovered_days),
             "desktop_recovered": coordinates(v for v in found.values() if coordinate(v) in desktop_recovered),
+            "queued_recovered": coordinates(v for v in found.values() if coordinate(v) in queued_recovered),
             "new": coordinates(new.values()), "removed": coordinates(removed.values()),
             "report_sent": False,
         }
@@ -1787,7 +1814,7 @@ def main(*, snapshot_only=False):
             "desktop_service": probe_summary(desktop_info),
             "desktop_early_attempt": early_attempt, "desktop_extra_window": extended,
             "mobile_recheck_scopes": recheck_scopes,
-            "queued_mobile_rechecks": {d:rechecks[d] for d in queued_days-cross_days},
+            "queued_mobile_rechecks": {d:rechecks[d] for d in queue_only_days},
             "desktop_early_reason": early_reason, "comparison_overdue": overdue,
             "single_first_since": single_first,
             "timestamp": timestamp, "started_at": int(now.timestamp()), "http_errors": http_errors,
@@ -1804,6 +1831,7 @@ def main(*, snapshot_only=False):
             "desktop_conflicts": all_conflicts,
             "browser_errors": browser_errors, "browser_recovered": browser_recovered,
             "refresh_errors": refresh_errors, "direct_refreshes": direct_refreshes,
+            "mobile_pacing_seconds": round(pacer.waited,1),
             "mobile_503": mobile_503, "mobile_timeouts": mobile_timeouts, "server_pauses": server_pauses,
             "mobile_pause_until": mobile_pause_until if mobile_pause_until > timestamp else 0,
             "recovery_wait_seconds": circuit_wait_seconds, "recovery_wait_limit": MAX_RECOVERY_WAIT_SECONDS,

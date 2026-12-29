@@ -250,6 +250,7 @@ def timeline(history, stamp, desktop_totals=None):
         if audit:
             for field,kind in (("recovered","消失复查找回"),("pair_recovered","双日缺项补查找回"),
                                ("desktop_recovered","电脑提示后手机补查找回"),
+                               ("queued_recovered","差异队列手机补查找回"),
                                ("pending","消失待复核")):
                 for key in coordinates(audit.get(field,[])):
                     emit(kind,key,"本轮复查")
@@ -435,6 +436,13 @@ def build_report(health, rows, events, runs, first, desktop_totals=None, venues=
         deferred = sum(v=="deferred" for v in crosschecks.values())
         summary += [f"本轮根据电脑空场复查手机结果，已查 {len(crosschecks)-deferred} 天，"
                     f"延后 {deferred} 天，按区域、场馆、日期和时段匹配找回 {recovered} 条。",""]
+    if health.get("queued_mobile_rechecks"):
+        scopes=health.get("mobile_recheck_scopes",{})
+        nights=sum(scopes.get(d)=="night" for d in health["queued_mobile_rechecks"])
+        n=len(health.get("slot_audit",{}).get("queued_recovered",[]))
+        summary += [f"差异队列触发夜间补查 {nights} 天，手机找回 {n} 条。历史面数不计入本轮实测。",""]
+    if "mobile_pacing_seconds" in health:
+        summary += [f"手机版主动控制请求间隔共等待 {health['mobile_pacing_seconds']} 秒，已计入本轮耗时。",""]
     if "mobile_timeouts" in health:
         summary += [f"本轮手机版日期查询返回 503 共 {health.get('mobile_503',0)} 次，"
                     f"超时 {health['mobile_timeouts']} 次。单次异常可在本轮内恢复。",""]
@@ -461,10 +469,12 @@ def build_report(health, rows, events, runs, first, desktop_totals=None, venues=
     details=["### 本轮空场与分歧",""]
     if comparisons:
         details += ["|待复核日期|时段|场馆|首次发现 JST|等待时间|","|---|---|---|---|---|"]
+        listed=set(coordinates(health.get("slot_audit",{}).get("listed",[])))
         for v in sorted(comparisons,key=lambda r:r["at"]):
             age = int(stamp-v["at"])
             flag = " · 优先" if age>=RECHECK_AGE else ""
-            flag += comparison_label(v,health.get("comparison_history",[]),local(stamp))
+            present=(v["date"],TARGETS.get(v["venue"]),v["venue"],v["time"]) in listed
+            flag += comparison_label(v,health.get("comparison_history",[]),local(stamp),listed=present)
             details.append(f"|{v['date']}|{v['time']}|{md(v['venue'])}|{stamp_text(v['at'])}|{age//60} 分钟{flag}|")
         details += ["","差异次数只统计两端同轮比对。历史面数仅供复核。",""]
     positives=sorted((r for r in rows if r["state"]=="有空场" or cell_code(r)=="!"),

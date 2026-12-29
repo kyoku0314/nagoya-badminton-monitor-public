@@ -20,9 +20,15 @@ class Decisions:
         self.examples = []
         self.candidates = 0
         self.success = 0
+        self.occupied = set()
 
     def skip(self, reason, row):
         self.skipped[reason] += 1
+        if reason == "OCCUPIED":
+            interval = row["date"], row["time"]
+            if interval in self.occupied:
+                return 0  # Count skipped candidates, show only one example per interval.
+            self.occupied.add(interval)
         # The rest of the details are already in the monthly availability embed.
         if len(self.examples) < 5 and reason not in ("SAME","LIMIT","TIMEOUT"):
             self.examples.append(f"{row['date'][5:]} {row['time']} {row['venue']} · {REASONS[reason]}")

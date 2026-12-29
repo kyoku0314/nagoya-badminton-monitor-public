@@ -9,7 +9,9 @@ from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeo
 import time
 
 class HistoryReadError(RuntimeError):
-    pass
+    def __init__(self, message, *, retry_after=None):
+        super().__init__(message)
+        self.retry_after = retry_after
 
 def history_error_kind(exc):
     if isinstance(exc, (PlaywrightTimeout, TimeoutError)): return "TIMEOUT"
@@ -112,7 +114,7 @@ def record_badminton(cells,today,counts,blocked):
     record_reservation(cells,today,counts,blocked,badminton=True)
 
 
-def preflight_history(reader=None):
+def preflight_history(reader=None, *, deadline=None):
     """Retry only a transient read failure before acquiring any booking lock."""
     if reader is None:
         reader=read_history
@@ -120,11 +122,23 @@ def preflight_history(reader=None):
         try:
             return reader(include_eligibility=True)
         except HistoryReadError as exc:
-            if attempt or str(exc).split(": ")[-1] not in {
-                "HTTP_502","HTTP_503","HTTP_504","TIMEOUT","CONNECTION","DNS"
-            }:
+            kind = str(exc).split(": ")[-1]
+            if attempt or kind not in {"HTTP_502","HTTP_503","HTTP_504","TIMEOUT","CONNECTION","DNS"}:
                 raise
-            time.sleep(5)
+            delay = 20 if kind.startswith("HTTP_") else 5
+            if exc.retry_after is not None:
+                from monitor_desktop import retry_after_seconds
+                hint = retry_after_seconds(exc.retry_after)
+                if hint is None or hint > 60:
+                    raise
+                delay = max(delay, hint)
+            # Preserve time for the 45s entry navigation. An exhausted budget
+            # or an unusable server hint stops the cycle before any lock.
+            if deadline is not None and time.monotonic()+delay+45 >= deadline:
+                raise
+            time.sleep(delay)
+            if deadline is not None and time.monotonic()+45 >= deadline:
+                raise
 
 
 def read_history(*, include_eligibility=False, playwright=None, identity_rows=None):
@@ -140,7 +154,9 @@ def read_history(*, include_eligibility=False, playwright=None, identity_rows=No
         page = context.new_page()
         response=stage("official history entry", lambda: page.goto("https://www.net.city.nagoya.jp/cgi-bin/sp06001", wait_until="domcontentloaded", timeout=45000))
         if response is None or response.status>=400:
-            raise HistoryReadError("official history entry: HTTP_"+str(response.status if response else "NO_RESPONSE"))
+            status = response.status if response is not None else "NO_RESPONSE"
+            retry_after = response.headers.get("retry-after") if status in (502,503,504) else None
+            raise HistoryReadError("official history entry: HTTP_"+str(status), retry_after=retry_after)
         page.set_default_timeout(30000)
         stage("login ID field", lambda: page.locator('input[name="id"][type="text"]').fill(os.environ["NAGOYA_USER_ID"]))
         stage("login password field", lambda: page.locator('input[name="pass"][type="password"]').fill(os.environ["NAGOYA_PASSWORD"]))
