@@ -83,7 +83,7 @@ def book(row,cfg,allowance,deadline,report=None):
     if state.get("phase")!="EMPTY":
         raise ValueError("GUARD_STATUS_INVALID")
     trace.mark("HISTORY")
-    initial=preflight_history(read_history)
+    initial=preflight_history(read_history,deadline=deadline)
     try:
         count=target_counter(key,*initial)
         n=count(*initial)
@@ -122,6 +122,10 @@ def run_candidates(rows,cfg,deadline,report=None):
         interval=row["date"],row["time"]
         if interval in reserved:
             report.skip("SAME",row)
+        elif interval in report.occupied:
+            # Only a confirmed veto is shared within this scan. Never cache
+            # permission to submit or infer occupancy from a missing mapping.
+            report.skip("OCCUPIED",row)
         elif len(reserved)>=limit:
             report.skip("LIMIT",row)
         elif time.monotonic()>=deadline:

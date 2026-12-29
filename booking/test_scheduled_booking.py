@@ -56,6 +56,52 @@ class ScheduledTests(unittest.TestCase):
             a.run_candidates(rows,self.cfg,time.monotonic()+5)
         self.assertEqual([c.args[0] for c in one.call_args_list],[rows[0],rows[2]])
 
+    def test_occupied_veto_is_shared_only_for_this_exact_interval_and_cycle(self):
+        later=dict(self.row,time="18:00-21:00")
+        rows=[self.row,dict(self.row,venue="other"),dict(self.row,venue="third"),later]
+        a.read_public_rows.return_value.append((*self.key[:2],"9999","05",later["time"],self.key[1],"昭和区"))
+        self.history.side_effect=[({}, {(self.key[0],"other sport","11:00-13:00")}), ({},set()), ({},set())]
+        report=a.run_candidates(rows,self.cfg,time.monotonic()+300)
+        self.assertEqual(report.skipped,{"OCCUPIED":3})
+        self.assertEqual(len(report.examples),1)
+        self.assertEqual(self.history.call_count,2)
+        self.assertEqual(self.guard.call_count,2)
+        self.api.assert_called_once()
+        self.assertEqual(self.api.call_args.kwargs["target"][2],later["time"])
+        self.assertEqual(a.run_candidates([self.row],self.cfg,time.monotonic()+300).success,1)
+        self.assertEqual(self.history.call_count,3)
+
+    def test_history_backoff_only_before_lock_once_and_with_budget(self):
+        from history import HistoryReadError
+        for code,hint,delay in (("HTTP_503",None,20),("HTTP_502","32",32),("HTTP_504","0",20),("TIMEOUT",None,5)):
+            failure=HistoryReadError("official history entry: "+code,retry_after=hint)
+            self.history.reset_mock()
+            self.history.side_effect=[failure,({self.key:1},set())]
+            with patch("history.time.sleep") as sleep:
+                report=a.run_candidates([self.row],self.cfg,time.monotonic()+300)
+            sleep.assert_called_once_with(delay)
+            self.assertEqual(self.history.call_count,2)
+            self.assertEqual(report.skipped,{"OCCUPIED":1})
+        self.history.side_effect=HistoryReadError("HTTP_503")
+        self.history.reset_mock()
+        with patch("history.time.sleep") as sleep, self.assertRaisesRegex(HistoryReadError,"HTTP_503"):
+            a.run_candidates([self.row],self.cfg,time.monotonic()+300)
+        sleep.assert_called_once_with(20)
+        self.assertEqual(self.history.call_count,2)
+        self.api.assert_not_called()
+
+    def test_unsafe_history_retry_stops_without_wait_or_submit(self):
+        from history import HistoryReadError
+        for code,hint,seconds in (("HTTP_503","61",300),("HTTP_503","?",300),("HTTP_503",None,60),
+                                 ("HTTP_403",None,300),("INVALID_RESERVATION_ROW",None,300)):
+            self.history.reset_mock()
+            self.history.side_effect=HistoryReadError(code,retry_after=hint)
+            with patch("history.time.sleep") as sleep, self.assertRaisesRegex(HistoryReadError,code):
+                a.run_candidates([self.row,self.row],self.cfg,time.monotonic()+seconds)
+            self.history.assert_called_once()
+            sleep.assert_not_called()
+        self.api.assert_not_called()
+
     def test_cloud_confirmed_and_unknown_state_do_not_submit(self):
         self.guard.return_value["phase"]="CONFIRMED"
         self.assertEqual(self.run_slot(),0)

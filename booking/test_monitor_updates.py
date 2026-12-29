@@ -261,6 +261,54 @@ class Offline(unittest.TestCase):
         self.assertFalse(h["slot_audit"]["listed"])
         self.assertFalse(json.loads(Path("booking_shared_run.json").read_text())["slots"])
 
+    def test_night_only_listing_survives_next_all_day_omission_without_duplicate(self):
+        os.environ["PUBLIC_DESKTOP_MONITOR"]="YES"
+        t=int(Clock.now(JST).timestamp())
+        name="志段味SL競技場"
+        identity=dict(date=DAY,time=ROW["time"],venue=name)
+        queued=dict(identity,at=t-3600)
+        prior=dict(timestamp=t-900,comparison_queue=[queued],
+                   comparison_history=[dict(identity,count=2,last=t-900,checks=1)])
+        listing=SLOT.replace(ROW["venue"],name).replace(ROW["area"],"守山区")
+        expected=[[DAY,"守山区",name,ROW["time"]]]
+        for i in range(2):
+            Path("monitor_channel_health.json").write_text(json.dumps(prior))
+            with patch.object(monitor.time,"time",return_value=t),patch.object(desktop,"run",return_value=None):
+                calls=self.scan(lambda c:listing if c[-1][:2]==("23","05") else EMPTY,days=(23,24))
+            self.assertEqual([c[1] for c in calls if c[0]=="23"],["07","05"])
+            prior=json.loads(Path("monitor_channel_health_run.json").read_text())
+            audit=prior["slot_audit"]
+            self.assertEqual(audit["listed"],expected)
+            self.assertEqual(audit["queued_recovered"],expected if i==0 else [])
+            self.assertEqual(audit["recovered"],[] if i==0 else expected)
+            self.assertEqual(audit["new"],expected if i==0 else [])
+            self.assertFalse(audit["removed"] or audit["pending"])
+            self.assertEqual(prior["comparison_queue"],[queued])
+            message=str(json.loads(self.open.call_args.args[0].data))
+            self.assertIn("本轮手机已列出",message)
+            self.assertIn("上次电脑实测 12/20 09:36 2 面（仅供复核）",message)
+            self.assertNotIn("手机未列出",message)
+
+    def test_mobile_pacing_counts_elapsed_time_and_preserves_budget(self):
+        pacer=monitor.MobilePacer()
+        clock=[0.]
+        def advance(delay):
+            clock[0]+=delay
+        with patch.object(monitor.time,"monotonic",side_effect=lambda:clock[0]), \
+             patch.object(monitor.time,"sleep",side_effect=advance) as sleep:
+            for _ in range(5):
+                self.assertTrue(pacer.ready(100,25))
+            sleep.assert_not_called()
+            advance(1)
+            self.assertFalse(pacer.ready(28,25))
+            sleep.assert_not_called()
+            self.assertTrue(pacer.ready(100,25))
+            sleep.assert_called_once_with(2)
+            advance(30)
+            self.assertTrue(pacer.ready(100,25))
+            self.assertEqual(sleep.call_count,1)
+            self.assertEqual((pacer.waited,pacer.starts),(2,7))
+
     def test_second_desktop_failure_keeps_first_success_and_its_complete_calendar(self):
         t=int(Clock.now(JST).timestamp())
         days={DAY,"2026-12-24"}
@@ -521,6 +569,43 @@ class Offline(unittest.TestCase):
         audit=json.loads(Path("monitor_channel_health_run.json").read_text())["slot_audit"]
         self.assertEqual(audit["recovered"],[list(ROW.values())])
         self.assertFalse(audit["new"])
+
+    def test_supplemental_page_keeps_primary_ids_without_mixing_visible_rows(self):
+        from monitor_identity_export import PATH
+        from smart_live_test import public_pair
+        import public_identity
+        os.environ["PUBLIC_VACANCY_EXPORT"]="YES"
+        name="第二体育館"
+        primary=SLOT.replace(ROW["venue"],name)
+        def identity(venue,number):
+            return (DAY,venue,number,"05",ROW["time"],venue,ROW["area"])
+        first=identity(name,"9901")
+        second=identity(ROW["venue"],"9902")
+        def extract(page,html,day):
+            # A hidden form for another venue on the recheck page must not
+            # contaminate the corresponding visible entry on the first page.
+            return [first] if name in html else [second,identity(name,"9903")]
+        with patch.object(public_identity,"sync_playwright"),patch.object(public_identity,"extract",side_effect=extract):
+            self.scan(lambda c:primary if len(c)==1 else SLOT,old={KEY:ROW})
+        evidence=[tuple(r) for r in json.loads(PATH.read_text())["rows"]]
+        self.assertCountEqual(evidence,[first,second])
+        self.assertEqual(public_pair(ROW,evidence),("9902","05"))
+        self.assertEqual(public_pair(dict(ROW,venue=name),evidence),("9901","05"))
+        with patch.object(public_identity,"sync_playwright"),patch.object(public_identity,"extract",
+                side_effect=[[first],[second,identity(name,"9903")]]):
+            self.scan(lambda c:primary if len(c)==1 else SLOT+primary,old={KEY:ROW})
+        evidence=[tuple(r) for r in json.loads(PATH.read_text())["rows"]]
+        self.assertIsNone(public_pair(dict(ROW,venue=name),evidence))
+
+    def test_previous_night_listing_missing_from_confirmed_pair_uses_night_recheck(self):
+        header="<p>バドミントン 全地域 希望日：12月23日とその翌日 供用区分1：全供用 供用区分2：－－</p>"
+        other=SLOT.replace(ROW["venue"],"第二体育館")
+        result=header+other+other.replace("23日","24日")
+        calls=self.scan(lambda c:result if len(c)==1 else SLOT,days=(23,24),pair=True,old={KEY:ROW})
+        self.assertEqual(calls,[("23","07","2"),("23","05","1")])
+        audit=json.loads(Path("monitor_channel_health_run.json").read_text())["slot_audit"]
+        self.assertEqual(audit["recovered"],[list(ROW.values())])
+        self.assertFalse(audit["removed"])
 
     def test_recovered_date_bypasses_pair_without_replaying_or_alerting_daytime(self):
         coord=list(ROW.values())

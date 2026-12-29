@@ -2,10 +2,47 @@
 import json
 from datetime import datetime
 from pathlib import Path
+import time
 from site_calendar import JST
 
 NOTICE = Path("monitor_year_end.json")
 PENDING_NOTICE = Path("monitor_year_end_run.json")
+
+
+class MobilePacer:
+    """Space public query starts across both transports, including retries.
+
+    A bucket holds five starts and refills one every three seconds.
+    Slow calls and cooldowns replenish it across transports. This local
+    pacing choice is independent of server-directed backoff.
+    """
+    BURST = 5
+    INTERVAL = 3.
+
+    def __init__(self):
+        self.starts = 0
+        self.last = None
+        self.tokens = self.BURST
+        self.waited = 0.
+
+    def ready(self, deadline, reserve):
+        now = time.monotonic()
+        tokens = self.tokens
+        if self.last is not None:
+            tokens = min(self.BURST, tokens + (now-self.last)/self.INTERVAL)
+        delay = max(0., (1-tokens)*self.INTERVAL)
+        if now+delay+reserve >= deadline:
+            return False
+        if delay:
+            time.sleep(delay)
+            self.waited += delay
+            now = time.monotonic()
+            if now+reserve >= deadline:
+                return False
+        self.last = now
+        self.tokens = max(0., tokens-1)
+        self.starts += 1
+        return True
 
 
 def notice_event(now):
@@ -99,13 +136,17 @@ def comparison_history(previous, queue, conflicts, calendars, now):
     return [history[k] for k in sorted(history)]
 
 
-def comparison_label(row, history, now):
+def comparison_label(row, history, now, *, listed=False):
     for item in history:
         if all(row[k]==item[k] for k in ("date","venue","time")):
             stamp=datetime.fromtimestamp(item["last"], JST)
             if not 0<=now.timestamp()-stamp.timestamp()<86400:
                 break
-            direction = "电脑有场、手机未列出" if item["count"] else "手机有场、电脑为零"
-            return (f" · {direction} {item['checks']} 次"
+            if listed and item["count"]>0:
+                direction = "本轮手机已列出，待电脑复核"
+            else:
+                prior = "电脑有场、手机未列出" if item["count"] else "手机有场、电脑为零"
+                direction = f"此前比对{prior} {item['checks']} 次"
+            return (f" · {direction}"
                     f" · 上次电脑实测 {stamp:%m/%d %H:%M} {item['count']} 面（仅供复核）")
-    return ""
+    return " · 本轮手机已列出，待电脑复核" if listed else ""
